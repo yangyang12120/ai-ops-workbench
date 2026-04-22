@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- 移动端优化 viewport -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="format-detection" content="telephone=no" />
+    <title>内容运营工作台</title>
+    <script type="module" crossorigin src="/assets/main-wpvaWSJ1.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/style-B8BytY5H.js">
+    <link rel="stylesheet" crossorigin href="/assets/style-CSyGMU0N.css">
+    <link rel="stylesheet" crossorigin href="/assets/main-Db8vsLp3.css">
+    <!-- 移动端适配 CSS -->
+    <link rel="stylesheet" href="/assets/mobile-fix.css">
+  </head>
+  <body class="overflow-x-hidden">
+    <!-- 移动端汉堡菜单按钮 -->
+    <button class="mobile-menu-btn" id="mobileMenuBtn" aria-label="打开菜单">
+      <span class="hamburger-line"></span>
+      <span class="hamburger-line"></span>
+      <span class="hamburger-line"></span>
+    </button>
+    <!-- 移动端遮罩层 -->
+    <div class="sidebar-overlay" id="sidebarOverlay"></div>
+    <div id="app"></div>
+    <!-- 移动端适配 JS -->
+    <script src="/assets/mobile-fix.js"></script>
+  </body>
+</html>

@@ -1,0 +1,104 @@
+{
+  "staff": [
+    {
+      "id": "staff-001",
+      "name": "员工A",
+      "position": "舆情分析师",
+      "department": "舆情监测部",
+      "entryDate": "2025-06-01",
+      "status": "active",
+      "performance": {
+        "month": "2026-04",
+        "score": 85,
+        "metrics": {
+          "reportCount": 12,
+          "alertAccuracy": 92,
+          "responseTime": "快速"
+        },
+        "notes": "表现优秀，超额完成指标"
+      },
+      "attendance": {
+        "month": "2026-04",
+        "workDays": 22,
+        "actualDays": 21,
+        "lateCount": 1,
+        "absenceCount": 0,
+        "leaveDays": 1
+      },
+      "promotion": {
+        "currentLevel": "L2",
+        "targetLevel": "L3",
+        "progress": 60,
+        "nextReview": "2026-07-01",
+        "requirements": ["完成高级培训", "独立完成项目数>=3"]
+      }
+    },
+    {
+      "id": "staff-002",
+      "name": "员工B",
+      "position": "舆情分析师",
+      "department": "舆情监测部",
+      "entryDate": "2025-09-15",
+      "status": "active",
+      "performance": {
+        "month": "2026-04",
+        "score": 78,
+        "metrics": {
+          "reportCount": 10,
+          "alertAccuracy": 88,
+          "responseTime": "正常"
+        },
+        "notes": "稳定输出"
+      },
+      "attendance": {
+        "month": "2026-04",
+        "workDays": 22,
+        "actualDays": 22,
+        "lateCount": 0,
+        "absenceCount": 0,
+        "leaveDays": 0
+      },
+      "promotion": {
+        "currentLevel": "L1",
+        "targetLevel": "L2",
+        "progress": 40,
+        "nextReview": "2026-09-01",
+        "requirements": ["完成中级培训", "客户满意度>=90%"]
+      }
+    },
+    {
+      "id": "staff-003",
+      "name": "员工C",
+      "position": "舆情分析师",
+      "department": "舆情监测部",
+      "entryDate": "2026-01-10",
+      "status": "active",
+      "performance": {
+        "month": "2026-04",
+        "score": 72,
+        "metrics": {
+          "reportCount": 8,
+          "alertAccuracy": 85,
+          "responseTime": "正常"
+        },
+        "notes": "新员工，还在适应期"
+      },
+      "attendance": {
+        "month": "2026-04",
+        "workDays": 22,
+        "actualDays": 22,
+        "lateCount": 0,
+        "absenceCount": 0,
+        "leaveDays": 0
+      },
+      "promotion": {
+        "currentLevel": "L1",
+        "targetLevel": "L2",
+        "progress": 20,
+        "nextReview": "2026-07-01",
+        "requirements": ["完成基础培训", "通过考核"]
+      }
+    }
+  ],
+  "lastUpdated": "2026-04-21T12:00:00.000Z"
+}

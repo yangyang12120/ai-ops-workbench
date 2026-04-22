@@ -1,0 +1,374 @@
+/* ============================================
+   舆情公关模块移动端布局修复
+   修复内容积压、布局错乱等问题
+   ============================================ */
+
+/* ============================================
+   1. 舆情公关场景 - 移动端核心修复
+   ============================================ */
+
+/* 手机端修复：舆情公关侧边栏和内容区 */
+@media screen and (max-width: 768px) {
+    /* 重置舆情公关特殊宽度 */
+    body.scene-operation .app-sidebar {
+        width: 100% !important;
+        max-width: 280px !important;
+        padding: 16px 12px !important;
+    }
+    
+    /* 工作区 padding 调整 */
+    body.scene-operation .app-workspace {
+        padding-left: 12px !important;
+        padding-right: 12px !important;
+    }
+    
+    /* 修复 flex:1 导致的内容拉伸问题 */
+    body.scene-operation .app-workspace > * {
+        flex: none !important;
+        width: 100%;
+    }
+    
+    /* 舆情公关模块的内容区域 */
+    body.scene-operation .pr-dashboard__grid,
+    body.scene-operation .dashboard-op,
+    body.scene-operation .kanban-container,
+    body.scene-operation .sop-engine-container,
+    body.scene-operation .training-vault-container,
+    body.scene-operation .crisis-radar-container {
+        max-width: 100% !important;
+        margin: 0 !important;
+        width: 100% !important;
+    }
+}
+
+/* ============================================
+   2. 舆情公关子页面 - 移动端网格布局修复
+   ============================================ */
+
+@media screen and (max-width: 768px) {
+    /* 危机雷达 */
+    body.scene-operation .crisis-radar-container {
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 12px !important;
+    }
+    
+    /* 危机雷达内部网格 */
+    body.scene-operation .crisis-radar-grid,
+    body.scene-operation .crisis-card,
+    body.scene-operation .crisis-list {
+        display: flex !important;
+        flex-direction: column !important;
+        width: 100% !important;
+        flex: none !important;
+    }
+    
+    /* SOP引擎 */
+    body.scene-operation .sop-engine-container {
+        display: flex !important;
+        flex-direction: column !important;
+    }
+    
+    body.scene-operation .sop-sidebar,
+    body.scene-operation .sop-content {
+        width: 100% !important;
+        flex: none !important;
+    }
+    
+    /* 任务看板 - 关键修复！ */
+    body.scene-operation .kanban-container {
+        display: flex !important;
+        flex-direction: column !important;
+        overflow-x: hidden !important;
+        overflow-y: auto !important;
+    }
+    
+    body.scene-operation .kanban-board {
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 12px !important;
+        width: 100% !important;
+        min-width: 0 !important;
+    }
+    
+    body.scene-operation .kanban-column {
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+        flex: none !important;
+    }
+    
+    body.scene-operation .kanban-column__cards {
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 8px !important;
+        max-height: none !important;
+        overflow: visible !important;
+    }
+    
+    body.scene-operation .kanban-card {
+        width: 100% !important;
+        flex: none !important;
+    }
+    
+    /* 培训文档库 */
+    body.scene-operation .training-vault-container {
+        display: flex !important;
+        flex-direction: column !important;
+    }
+    
+    body.scene-operation .training-sidebar,
+    body.scene-operation .training-content {
+        width: 100% !important;
+        flex: none !important;
+    }
+    
+    /* 在线文档 */
+    body.scene-operation .doc-editor-container {
+        display: flex !important;
+        flex-direction: column !important;
+    }
+    
+    body.scene-operation .doc-sidebar,
+    body.scene-operation .doc-content {
+        width: 100% !important;
+        flex: none !important;
+    }
+}
+
+/* ============================================
+   3. 小屏幕进一步优化 (< 480px)
+   ============================================ */
+
+@media screen and (max-width: 480px) {
+    /* 舆情公关整体间距 */
+    body.scene-operation {
+        padding: 8px !important;
+    }
+    
+    /* 减少所有内部元素间距 */
+    body.scene-operation .app-workspace {
+        padding: 60px 8px 8px 8px !important;
+        gap: 8px !important;
+    }
+    
+    /* 舆情公关头部区域 */
+    body.scene-operation .pr-header,
+    body.scene-operation .scene-header {
+        padding: 12px !important;
+        margin-bottom: 8px !important;
+    }
+    
+    /* 卡片式内容 */
+    body.scene-operation .pr-card,
+    body.scene-operation .crisis-card,
+    body.scene-operation .sop-item,
+    body.scene-operation .training-item {
+        padding: 12px !important;
+        margin-bottom: 8px !important;
+    }
+    
+    /* 看板列在小屏幕上全部堆叠 */
+    body.scene-operation .kanban-board {
+        gap: 8px !important;
+    }
+    
+    body.scene-operation .kanban-column {
+        padding: 8px !important;
+    }
+    
+    /* 舆情公关标题文字 */
+    body.scene-operation h1 {
+        font-size: 20px !important;
+    }
+    
+    body.scene-operation h2 {
+        font-size: 18px !important;
+    }
+    
+    body.scene-operation h3 {
+        font-size: 16px !important;
+    }
+}
+
+/* ============================================
+   4. 舆情公关导航项 - 移动端适配
+   ============================================ */
+
+@media screen and (max-width: 768px) {
+    /* 舆情公关侧边栏导航项 */
+    body.scene-operation .app-sidebar__item {
+        padding: 10px 12px !important;
+        font-size: 14px !important;
+        margin-bottom: 4px !important;
+    }
+    
+    /* 舆情公关快捷操作区 */
+    body.scene-operation .pr-quick-actions,
+    body.scene-operation .quick-actions {
+        display: grid !important;
+        grid-template-columns: repeat(2, 1fr) !important;
+        gap: 8px !important;
+    }
+    
+    /* 快捷操作按钮 */
+    body.scene-operation .quick-action-btn {
+        padding: 12px !important;
+        font-size: 12px !important;
+    }
+}
+
+/* ============================================
+   5. 防止内容溢出
+   ============================================ */
+
+@media screen and (max-width: 768px) {
+    /* 舆情公关所有容器都禁止横向溢出 */
+    body.scene-operation * {
+        overflow-wrap: break-word !important;
+        word-wrap: break-word !important;
+    }
+    
+    /* 工作区溢出保护 */
+    body.scene-operation .app-workspace {
+        overflow-x: hidden !important;
+    }
+    
+    /* 内容容器 */
+    body.scene-operation .content,
+    body.scene-operation .content-area,
+    body.scene-operation .main-content {
+        overflow-x: hidden !important;
+        max-width: 100% !important;
+    }
+    
+    /* 表格横向滚动 */
+    body.scene-operation .table-wrapper,
+    body.scene-operation table {
+        overflow-x: auto !important;
+        display: block !important;
+    }
+}
+
+/* ============================================
+   6. 按钮和输入框 - 移动端触摸友好
+   ============================================ */
+
+@media screen and (max-width: 768px) {
+    /* 舆情公关操作按钮 */
+    body.scene-operation button,
+    body.scene-operation .btn {
+        min-height: 44px !important;
+        min-width: 44px !important;
+        padding: 10px 16px !important;
+        font-size: 14px !important;
+        touch-action: manipulation !important;
+    }
+    
+    /* 舆情公关输入框 */
+    body.scene-operation input,
+    body.scene-operation textarea,
+    body.scene-operation select {
+        font-size: 16px !important; /* 防止iOS自动缩放 */
+        min-height: 44px !important;
+        padding: 10px 12px !important;
+    }
+    
+    /* 舆情公关搜索框 */
+    body.scene-operation .search-input,
+    body.scene-operation .search-box {
+        width: 100% !important;
+    }
+}
+
+/* ============================================
+   7. 修复汉堡菜单冲突
+   ============================================ */
+
+@media screen and (max-width: 768px) {
+    /* 确保舆情公关侧边栏能被正确覆盖 */
+    body.scene-operation .app-sidebar {
+        position: fixed !important;
+        top: 56px !important;
+        left: -100% !important;
+        bottom: 0 !important;
+        height: calc(100vh - 56px) !important;
+        transition: left 0.3s ease !important;
+        z-index: 95 !important;
+        overflow-y: auto !important;
+        -webkit-overflow-scrolling: touch !important;
+    }
+    
+    body.scene-operation .app-sidebar.is-open,
+    body.scene-operation .app-sidebar.active,
+    body.scene-operation .app-sidebar.mobile-open {
+        left: 0 !important;
+    }
+    
+    /* 舆情公关内容区域适配 */
+    body.scene-operation .app-workspace {
+        padding-left: 12px !important;
+        padding-right: 12px !important;
+    }
+}
+
+/* ============================================
+   8. 舆情公关数据列表修复
+   ============================================ */
+
+@media screen and (max-width: 768px) {
+    /* 舆情数据列表 */
+    body.scene-operation .data-list,
+    body.scene-operation .item-list,
+    body.scene-operation .record-list {
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 8px !important;
+    }
+    
+    body.scene-operation .data-item,
+    body.scene-operation .item,
+    body.scene-operation .record {
+        width: 100% !important;
+        flex: none !important;
+        padding: 12px !important;
+    }
+    
+    /* 舆情时间线 */
+    body.scene-operation .timeline {
+        padding-left: 16px !important;
+    }
+    
+    body.scene-operation .timeline-item {
+        padding-left: 20px !important;
+        margin-bottom: 16px !important;
+    }
+    
+    /* 舆情标签 */
+    body.scene-operation .tags,
+    body.scene-operation .tag-list {
+        display: flex !important;
+        flex-wrap: wrap !important;
+        gap: 6px !important;
+    }
+    
+    body.scene-operation .tag {
+        padding: 4px 8px !important;
+        font-size: 12px !important;
+    }
+}
+
+/* ============================================
+   9. 滚动性能优化
+   ============================================ */
+
+@media screen and (max-width: 768px) {
+    /* 舆情公关区域滚动优化 */
+    body.scene-operation .app-sidebar,
+    body.scene-operation .kanban-column__cards,
+    body.scene-operation .crisis-list,
+    body.scene-operation .training-content {
+        -webkit-overflow-scrolling: touch !important;
+        overflow-y: auto !important;
+    }
+}

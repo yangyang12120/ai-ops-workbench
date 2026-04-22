@@ -1,0 +1,45 @@
+{
+  "products": [
+    {
+      "id": "prod-001",
+      "name": "服务A",
+      "type": "service",
+      "description": "舆情监测基础服务",
+      "priceCode": "¥-A1",
+      "status": "active",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "prod-002",
+      "name": "服务B",
+      "type": "service",
+      "description": "危机公关处理",
+      "priceCode": "¥-B2",
+      "status": "active",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "prod-003",
+      "name": "套餐A",
+      "type": "package",
+      "description": "月度舆情监测套餐",
+      "priceCode": "¥-A3",
+      "status": "active",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "prod-004",
+      "name": "套餐B",
+      "type": "package",
+      "description": "年度舆情监测套餐",
+      "priceCode": "¥-B4",
+      "status": "active",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    }
+  ],
+  "lastUpdated": "2026-04-21T12:00:00.000Z"
+}

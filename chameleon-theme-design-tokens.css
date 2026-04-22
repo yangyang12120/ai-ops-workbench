@@ -1,0 +1,290 @@
+/*
+ * ============================================================
+ *  XY Workspace — Theme Design Tokens (全局样式变量库)
+ *  Owner: Chameleon
+ *  Version: 1.0.0
+ *  Date: 2026-04-21
+ *  
+ *  ⚠️ 强制约束：所有组件/页面/新功能，必须调用本文件定义的变量。
+ *     禁止在任何 CSS/JS 中硬编码色值。
+ *     如需新增变量，必须在本文件中声明后方可使用。
+ * ============================================================
+ */
+
+:root {
+  /* ──────────────────────────────────────────────
+   * 1. 品牌色系 (Brand Colors)
+   * 币安金 #F0B90B 为投资场景主品牌色
+   * 币安绿 #0ECB81 为运营场景主品牌色
+   * ────────────────────────────────────────────── */
+  --color-binance-gold:          #F0B90B;
+  --color-binance-gold-hover:    #E5AC00;
+  --color-binance-gold-dim:      rgba(240, 185, 11, 0.12);
+  --color-binance-gold-border:   rgba(240, 185, 11, 0.25);
+  --color-binance-gold-glow:     rgba(240, 185, 11, 0.40);
+
+  --color-binance-green:         #0ECB81;
+  --color-binance-green-hover:   #0AB874;
+  --color-binance-green-dim:     rgba(14, 203, 129, 0.12);
+  --color-binance-green-border:  rgba(14, 203, 129, 0.25);
+  --color-binance-green-glow:    rgba(14, 203, 129, 0.40);
+
+  --color-binance-red:           #F6465D;
+  --color-binance-red-hover:     #E53E54;
+  --color-binance-red-dim:       rgba(246, 70, 93, 0.12);
+  --color-binance-red-border:    rgba(246, 70, 93, 0.25);
+  --color-binance-red-glow:      rgba(246, 70, 93, 0.40);
+
+  /* 语义化品牌变量 — 由场景自动切换 */
+  --brand:             var(--color-binance-gold);
+  --brand-hover:       var(--color-binance-gold-hover);
+  --brand-dim:         var(--color-binance-gold-dim);
+  --brand-border:      var(--color-binance-gold-border);
+  --brand-glow:        var(--color-binance-gold-glow);
+
+
+  /* ──────────────────────────────────────────────
+   * 2. 背景色系 (Background Colors)
+   * ────────────────────────────────────────────── */
+  --color-bg-deep:       #0B0E11;   /* 最深背景 — 投资场景全局底色 */
+  --color-bg-base:       #0F0F19;   /* 面板底色 — 侧边栏/抽屉/弹窗 */
+  --color-bg-elevated:   #161625;   /* 浮起层 — 卡片悬浮态 */
+  --color-bg-surface:    rgba(255, 255, 255, 0.04);  /* 表面层 — 按钮底色 */
+  --color-bg-input:      rgba(0, 0, 0, 0.25);       /* 输入框底色 */
+
+  /* 运营场景白色系 */
+  --color-bg-op-base:    #FFFFFF;
+  --color-bg-op-subtle:  #FAFBFC;
+  --color-bg-op-muted:   #F5F5F5;
+
+  /* 语义化背景变量 */
+  --bg-base:       var(--color-bg-deep);
+  --bg-panel:      var(--color-bg-base);
+  --bg-elevated:   var(--color-bg-elevated);
+  --bg-surface:    var(--color-bg-surface);
+  --bg-input:      var(--color-bg-input);
+
+
+  /* ──────────────────────────────────────────────
+   * 3. 文字色系 (Text Colors)
+   * 投资场景基于 #EAECEF / #848E9C 体系
+   * 运营场景基于 #1E2329 / #5E6673 体系
+   * ────────────────────────────────────────────── */
+  --color-text-primary-inv:    #EAECEF;   /* 投资场景主文字（深底白字） */
+  --color-text-secondary-inv:  #848E9C;   /* 投资场景次文字 */
+  --color-text-tertiary-inv:   rgba(148, 163, 184, 0.5);  /* 投资场景弱文字 */
+
+  --color-text-primary-op:     #1E2329;   /* 运营场景主文字（白底黑字） */
+  --color-text-secondary-op:   #5E6673;   /* 运营场景次文字 */
+  --color-text-tertiary-op:    #848E9C;   /* 运营场景弱文字 */
+  --color-text-disabled-op:    #B7BDC6;   /* 运营场景禁用文字 */
+
+  /* 语义化文字变量 */
+  --text-primary:      var(--color-text-primary-inv);
+  --text-secondary:    var(--color-text-secondary-inv);
+  --text-tertiary:     var(--color-text-tertiary-inv);
+  --text-disabled:     rgba(148, 163, 184, 0.3);
+
+  /* 特殊文字色 */
+  --text-link:         var(--brand);
+  --text-accent:       var(--brand);
+  --text-danger:       var(--color-binance-red);
+  --text-success:      var(--color-binance-green);
+
+
+  /* ──────────────────────────────────────────────
+   * 4. 边框色系 (Border Colors)
+   * ────────────────────────────────────────────── */
+  --border-subtle:       rgba(255, 255, 255, 0.06);   /* 微弱分割线 */
+  --border-default:      rgba(255, 255, 255, 0.08);   /* 默认边框 */
+  --border-hover:        rgba(255, 255, 255, 0.16);   /* 悬浮态边框 */
+  --border-focus:        var(--brand-border);           /* 聚焦态边框 */
+
+  --border-subtle-op:    rgba(0, 0, 0, 0.06);
+  --border-default-op:   rgba(0, 0, 0, 0.08);
+  --border-hover-op:     rgba(0, 0, 0, 0.15);
+  --border-focus-op:     var(--brand-border);
+
+
+  /* ──────────────────────────────────────────────
+   * 5. 状态色系 (Status / Semantic Colors)
+   * ────────────────────────────────────────────── */
+  --color-danger:       #F6465D;
+  --color-danger-dim:   rgba(246, 70, 93, 0.12);
+  --color-warning:      #F0B90B;
+  --color-warning-dim:  rgba(240, 185, 11, 0.12);
+  --color-success:      #0ECB81;
+  --color-success-dim:  rgba(14, 203, 129, 0.12);
+  --color-info:         #60A5FA;
+  --color-info-dim:     rgba(96, 165, 250, 0.12);
+
+  /* 危机等级专用色 */
+  --color-crisis-red:       #F6465D;
+  --color-crisis-orange:    #F0B90B;
+  --color-crisis-yellow:    #FCD535;
+  --color-crisis-green:     #0ECB81;
+
+
+  /* ──────────────────────────────────────────────
+   * 6. 阴影/光效 (Shadows & Glows)
+   * ────────────────────────────────────────────── */
+  --shadow-xs:     0 1px 3px rgba(0, 0, 0, 0.12);
+  --shadow-sm:     0 2px 8px rgba(0, 0, 0, 0.12);
+  --shadow-md:     0 4px 16px rgba(0, 0, 0, 0.15);
+  --shadow-lg:     0 8px 32px rgba(0, 0, 0, 0.20);
+  --shadow-xl:     0 16px 48px rgba(0, 0, 0, 0.30);
+  --shadow-panel:  -8px 0 40px rgba(0, 0, 0, 0.50), 0 0 80px rgba(240, 185, 11, 0.04);
+
+  --glow-brand:    0 0 24px var(--brand-glow);
+  --glow-danger:   0 0 24px var(--color-binance-red-glow);
+  --glow-success:  0 0 24px var(--color-binance-green-glow);
+
+
+  /* ──────────────────────────────────────────────
+   * 7. 间距体系 (Spacing Scale)
+   * ────────────────────────────────────────────── */
+  --space-0:    0;
+  --space-1:    4px;
+  --space-2:    8px;
+  --space-3:    12px;
+  --space-4:    16px;
+  --space-5:    20px;
+  --space-6:    24px;
+  --space-8:    32px;
+  --space-10:   40px;
+  --space-12:   48px;
+  --space-16:   64px;
+
+
+  /* ──────────────────────────────────────────────
+   * 8. 圆角体系 (Border Radius Scale)
+   * ────────────────────────────────────────────── */
+  --radius-xs:    4px;
+  --radius-sm:    6px;
+  --radius-md:    8px;
+  --radius-lg:    10px;
+  --radius-xl:    12px;
+  --radius-2xl:   16px;
+  --radius-3xl:   20px;
+  --radius-full:  999px;
+
+
+  /* ──────────────────────────────────────────────
+   * 9. 字体体系 (Typography Scale)
+   * ────────────────────────────────────────────── */
+  --font-sans:     -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-mono:     'SF Mono', 'Cascadia Code', 'Fira Code', 'JetBrains Mono', monospace;
+
+  --text-xs:       10px;
+  --text-sm:       11px;
+  --text-base:     13px;
+  --text-md:       14px;
+  --text-lg:       16px;
+  --text-xl:       18px;
+  --text-2xl:      22px;
+  --text-3xl:      28px;
+
+  --weight-normal:  400;
+  --weight-medium:  500;
+  --weight-semibold: 600;
+  --weight-bold:    700;
+  --weight-black:   800;
+
+  --leading-tight:  1.3;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.75;
+
+
+  /* ──────────────────────────────────────────────
+   * 10. 动画曲线 (Motion / Easing)
+   * ────────────────────────────────────────────── */
+  --ease-out-expo:    cubic-bezier(0.16, 1, 0.3, 1);     /* 核心出场曲线 — 阻尼感 */
+  --ease-in-out:      cubic-bezier(0.4, 0, 0.2, 1);      /* 通用进出 */
+  --ease-spring:      cubic-bezier(0.34, 1.56, 0.64, 1);  /* 弹性感 */
+  --ease-bounce:      cubic-bezier(0.68, -0.55, 0.27, 1.55); /* 回弹 */
+
+  --duration-fast:    0.15s;
+  --duration-normal:  0.2s;
+  --duration-slow:    0.3s;
+  --duration-slower:  0.35s;
+
+
+  /* ──────────────────────────────────────────────
+   * 11. 层级体系 (Z-Index Scale)
+   * ────────────────────────────────────────────── */
+  --z-base:       1;
+  --z-sidebar:    50;
+  --z-header:     100;
+  --z-overlay:    200;
+  --z-dropdown:   300;
+  --z-modal:      500;
+  --z-drawer:     800;
+  --z-toast:      900;
+  --z-taskbar:    9000;
+  --z-cockpit:    9500;
+  --z-preview:    10000;
+  --z-login:      9999;
+}
+
+
+/* ============================================================
+ * 场景切换 — 运营模式覆盖
+ * body.scene-operation 下，品牌色/文字色/背景色自动切换
+ * ============================================================ */
+body.scene-operation {
+  --brand:             var(--color-binance-green);
+  --brand-hover:       var(--color-binance-green-hover);
+  --brand-dim:         var(--color-binance-green-dim);
+  --brand-border:      var(--color-binance-green-border);
+  --brand-glow:        var(--color-binance-green-glow);
+
+  --bg-base:           var(--color-bg-op-base);
+  --bg-panel:          var(--color-bg-op-subtle);
+  --bg-elevated:       #FFFFFF;
+  --bg-surface:        rgba(0, 0, 0, 0.03);
+  --bg-input:          rgba(0, 0, 0, 0.04);
+
+  --text-primary:      var(--color-text-primary-op);
+  --text-secondary:    var(--color-text-secondary-op);
+  --text-tertiary:     var(--color-text-tertiary-op);
+  --text-disabled:     var(--color-text-disabled-op);
+
+  --border-subtle:     var(--border-subtle-op);
+  --border-default:    var(--border-default-op);
+  --border-hover:      var(--border-hover-op);
+  --border-focus:      var(--border-focus-op);
+
+  --shadow-panel:      -4px 0 24px rgba(0, 0, 0, 0.06);
+  --glow-brand:        0 0 24px var(--color-binance-green-glow);
+}
+
+
+/* ============================================================
+ * 危机等级专用组合类
+ * ============================================================ */
+.crisis-level-red    { color: var(--color-crisis-red);    background: rgba(246, 70, 93, 0.12);  border-color: rgba(246, 70, 93, 0.25); }
+.crisis-level-orange { color: var(--color-crisis-orange); background: rgba(240, 185, 11, 0.12); border-color: rgba(240, 185, 11, 0.25); }
+.crisis-level-yellow { color: var(--color-crisis-yellow); background: rgba(252, 213, 53, 0.12); border-color: rgba(252, 213, 53, 0.25); }
+.crisis-level-green  { color: var(--color-crisis-green);  background: rgba(14, 203, 129, 0.12); border-color: rgba(14, 203, 129, 0.25); }
+
+
+/* ============================================================
+ * 使用规范 (Enforcement Rules)
+ * 
+ * ✅ 正确：
+ *   color: var(--text-primary);
+ *   background: var(--brand-dim);
+ *   border: 1px solid var(--border-default);
+ *   box-shadow: var(--glow-brand);
+ *   border-radius: var(--radius-lg);
+ *   transition: all var(--duration-normal) var(--ease-out-expo);
+ *
+ * ❌ 禁止：
+ *   color: #EAECEF;              ← 硬编码色值
+ *   background: rgba(255,255,255,0.04);  ← 硬编码透明度
+ *   border-radius: 10px;         ← 硬编码圆角
+ *   transition: 0.2s ease;       ← 硬编码动画
+ *
+ * 唯一例外：极特殊的单次样式（如 keyframe 内部），
+ * 但必须在注释中说明原因。
+ * ============================================================ */

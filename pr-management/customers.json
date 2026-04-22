@@ -1,0 +1,64 @@
+{
+  "customers": [
+    {
+      "id": "cust-001",
+      "name": "客户A公司",
+      "contact": "张三",
+      "phone": "138-0000-0001",
+      "email": "zhangsan@company-a.com",
+      "orderDate": "2026-01-15",
+      "products": ["prod-001"],
+      "isTrial": false,
+      "status": "active",
+      "followUp": {
+        "date": "2026-04-15",
+        "result": "有意向续订",
+        "nextStep": "待报价",
+        "notes": "对年度套餐感兴趣"
+      },
+      "createdAt": "2026-01-15T00:00:00.000Z",
+      "updatedAt": "2026-04-15T00:00:00.000Z"
+    },
+    {
+      "id": "cust-002",
+      "name": "客户B公司",
+      "contact": "李四",
+      "phone": "138-0000-0002",
+      "email": "lisi@company-b.com",
+      "orderDate": "2026-03-01",
+      "products": ["prod-002", "prod-003"],
+      "isTrial": true,
+      "trialEndDate": "2026-04-30",
+      "status": "trial",
+      "followUp": {
+        "date": "2026-04-10",
+        "result": "试用中，表现积极",
+        "nextStep": "试用结束前跟进",
+        "notes": "对危机公关服务评价高"
+      },
+      "createdAt": "2026-03-01T00:00:00.000Z",
+      "updatedAt": "2026-04-10T00:00:00.000Z"
+    },
+    {
+      "id": "cust-003",
+      "name": "客户C公司",
+      "contact": "王五",
+      "phone": "138-0000-0003",
+      "email": "wangwu@company-c.com",
+      "orderDate": "",
+      "products": [],
+      "isTrial": true,
+      "trialEndDate": "2026-04-25",
+      "status": "potential",
+      "followUp": {
+        "date": "2026-04-18",
+        "result": "刚完成演示",
+        "nextStep": "等待反馈",
+        "notes": "需要进一步沟通需求"
+      },
+      "createdAt": "2026-04-15T00:00:00.000Z",
+      "updatedAt": "2026-04-18T00:00:00.000Z"
+    }
+  ],
+  "lastUpdated": "2026-04-21T12:00:00.000Z"
+}
