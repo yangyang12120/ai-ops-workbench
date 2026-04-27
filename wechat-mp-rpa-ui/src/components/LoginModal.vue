@@ -153,7 +153,7 @@ async function handleLogin() {
 }
 </script>
 
-<style scoped>
+<style>
 .login-overlay {
   position: fixed;
   inset: 0;
@@ -161,6 +161,7 @@ async function handleLogin() {
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 24px;
   /* 亮色舆情场景用半透底色 + 毛玻璃，暗色新媒体场景亦兼容 */
   background: rgba(20, 40, 30, 0.45);
   backdrop-filter: blur(14px) saturate(140%);
@@ -168,8 +169,8 @@ async function handleLogin() {
 }
 
 .login-card {
-  width: 100%;
-  max-width: 23rem;
+  flex: none;
+  width: min(100%, 23rem);
   padding: 2rem 2rem 1.5rem;
   border-radius: 1.75rem;
   /* 亮白卡片，适配亮色场景 */
@@ -193,33 +194,33 @@ async function handleLogin() {
 }
 
 /* 修复弹窗内文字颜色（亮色模式） */
-.login-card :deep(h2) {
+.login-card h2 {
   color: #1e2329 !important;
 }
-.login-card :deep(.field-label) {
+.login-card .field-label {
   color: #474d56 !important;
 }
-.login-card :deep(.glass-input) {
+.login-card .glass-input {
   background: #f8fafb !important;
   border: 1.5px solid rgba(0,0,0,0.10) !important;
   color: #1e2329 !important;
   box-shadow: none !important;
 }
-.login-card :deep(.glass-input::placeholder) {
+.login-card .glass-input::placeholder {
   color: #aab0bc !important;
 }
-.login-card :deep(.glass-input:focus) {
+.login-card .glass-input:focus {
   border-color: #0ecb81 !important;
   box-shadow: 0 0 0 3px rgba(14,203,129,0.12) !important;
   background: #fff !important;
 }
-.login-card :deep(.btn-primary) {
+.login-card .btn-primary {
   background: linear-gradient(135deg, #0ecb81 0%, #0ab874 100%) !important;
   color: #fff !important;
   border-color: rgba(14,203,129,0.3) !important;
   box-shadow: 0 3px 12px rgba(14,203,129,0.25) !important;
 }
-.login-card :deep(.btn-primary:hover:not(:disabled)) {
+.login-card .btn-primary:hover:not(:disabled) {
   box-shadow: 0 6px 20px rgba(14,203,129,0.35) !important;
 }
 
@@ -240,5 +241,16 @@ async function handleLogin() {
 .login-fade-leave-to .login-card {
   transform: scale(0.95) translateY(14px);
   opacity: 0;
+}
+
+@media (max-width: 640px) {
+  .login-overlay {
+    padding: 16px;
+  }
+
+  .login-card {
+    width: min(100%, 28rem);
+    padding: 1.5rem 1.25rem 1.25rem;
+  }
 }
 </style>
