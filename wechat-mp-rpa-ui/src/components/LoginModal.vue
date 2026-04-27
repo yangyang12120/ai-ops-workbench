@@ -1,7 +1,7 @@
 <template>
   <Teleport to="body">
     <Transition name="login-fade">
-      <div v-if="show" class="login-overlay" @click.self="$emit('close')">
+      <div v-if="show" class="login-overlay">
         <div class="login-card glass-card-strong">
           <!-- 头部 -->
           <div class="text-center mb-6">
@@ -113,7 +113,7 @@ import { ref } from 'vue'
 import { tokenStorage } from '../services/http.js'
 
 defineProps({ show: Boolean })
-const emit = defineEmits(['close', 'success'])
+const emit = defineEmits(['success'])
 
 const username = ref('')
 const password = ref('')
@@ -122,6 +122,13 @@ const loading = ref(false)
 const errorMsg = ref('')
 
 async function handleLogin() {
+  const normalizedUsername = username.value.trim()
+  const normalizedPassword = password.value.trim()
+  if (!normalizedUsername || !normalizedPassword) {
+    errorMsg.value = '请输入账号和密码后再登录'
+    return
+  }
+
   loading.value = true
   errorMsg.value = ''
   try {
@@ -129,7 +136,7 @@ async function handleLogin() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ username: username.value, password: password.value }),
+      body: JSON.stringify({ username: normalizedUsername, password: normalizedPassword }),
     })
     const data = await res.json()
     if (data.ok) {

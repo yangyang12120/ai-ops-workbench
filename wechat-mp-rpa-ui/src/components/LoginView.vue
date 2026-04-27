@@ -173,19 +173,26 @@ onMounted(() => {
 })
 
 async function handleLogin() {
+  const normalizedUsername = username.value.trim()
+  const normalizedPassword = password.value.trim()
+  if (!normalizedUsername || !normalizedPassword) {
+    errorMsg.value = '请输入账号和密码后再登录'
+    return
+  }
+
   loading.value = true
   errorMsg.value = ''
   try {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: username.value, password: password.value }),
+      body: JSON.stringify({ username: normalizedUsername, password: normalizedPassword }),
     })
     const data = await res.json()
     if (data.ok) {
       // 记住密码处理
       if (rememberMe.value) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ u: username.value, p: password.value }))
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ u: normalizedUsername, p: normalizedPassword }))
       } else {
         localStorage.removeItem(STORAGE_KEY)
       }

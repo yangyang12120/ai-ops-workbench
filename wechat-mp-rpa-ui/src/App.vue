@@ -9,22 +9,21 @@
   <!-- 登录弹窗 -->
   <LoginModal
     :show="showLoginModal"
-    @close="showLoginModal = false"
     @success="onLoginSuccess"
   />
 
   <!-- 顶部导航 -->
   <AppHeader
-    v-if="!showLoginModal"
+    v-if="isAuthenticated"
     @logout="doLogout"
   />
 
   <!-- 左侧边栏 -->
-  <AppSidebar v-if="!showLoginModal" @open-ai-panel="aiPanelOpen = true" />
+  <AppSidebar v-if="isAuthenticated" @open-ai-panel="aiPanelOpen = true" />
 
   <!-- 主内容区 -->
   <div
-    v-if="!showLoginModal"
+    v-if="isAuthenticated"
     :key="`${ws.activeScene}-${ws.activePage}`"
     class="app-workspace"
   >
@@ -59,11 +58,11 @@
   <AiTaskBar />
 
   <!-- AI 助理侧滑对话面板（全局） -->
-  <AiAssistantFloat v-if="!showLoginModal" v-model="aiPanelOpen" />
+  <AiAssistantFloat v-if="isAuthenticated" v-model="aiPanelOpen" />
 </template>
 
 <script setup>
-import { defineAsyncComponent, ref, onMounted, onUnmounted, getCurrentInstance } from 'vue'
+import { computed, defineAsyncComponent, ref, onMounted, onUnmounted, watch, getCurrentInstance } from 'vue'
 import { onUnauthorized, tokenStorage } from './services/http.js'
 import { useAppStore } from './stores/app.js'
 import { useWorkspaceStore } from './stores/workspace.js'
@@ -85,22 +84,28 @@ const DashboardOperation = defineAsyncComponent(() => import('./components/scene
 
 const store = useAppStore()
 const ws = useWorkspaceStore()
-const showLoginModal = ref(false)
+const isAuthenticated = ref(false)
 const aiPanelOpen = ref(false)
 
 const needsLogin = getCurrentInstance()?.appContext?.config?.globalProperties?.$needsLogin
-if (needsLogin) showLoginModal.value = true
+isAuthenticated.value = !needsLogin
 
-const unsub401 = onUnauthorized(() => { showLoginModal.value = true })
+const showLoginModal = computed(() => !isAuthenticated.value)
 
-function onForceLogin() { showLoginModal.value = true }
+const unsub401 = onUnauthorized(() => {
+  isAuthenticated.value = false
+  aiPanelOpen.value = false
+})
+
+function onForceLogin() {
+  isAuthenticated.value = false
+  aiPanelOpen.value = false
+}
 window.addEventListener('app:force-login', onForceLogin)
 
 function onLoginSuccess() {
-  showLoginModal.value = false
+  isAuthenticated.value = true
   store.loadSettings()
-  store.fetchTemplates()
-  store.fetchHistory()
 }
 
 async function doLogout() {
@@ -110,11 +115,22 @@ async function doLogout() {
 }
 
 onMounted(async () => {
-  if (!showLoginModal.value) {
+  if (isAuthenticated.value) {
     store.startPolling(3000)
     await store.fetchTemplates()
     await store.fetchHistory()
   }
+})
+
+watch(isAuthenticated, async (authenticated) => {
+  if (!authenticated) {
+    store.stopPolling()
+    return
+  }
+
+  store.startPolling(3000)
+  await store.fetchTemplates()
+  await store.fetchHistory()
 })
 
 onUnmounted(() => {
