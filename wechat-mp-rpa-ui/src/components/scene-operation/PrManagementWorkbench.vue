@@ -1,0 +1,2617 @@
+<script setup>
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useWorkspaceStore } from '../../stores/workspace.js'
+import { saveOperationTaskSync } from '../../services/operationTaskSync.js'
+
+const props = defineProps({
+  /** 由路由指定初始 tab，为空则显示全部 tab 切换 */
+  initialTab: { type: String, default: '' },
+})
+
+const ws = useWorkspaceStore()
+
+const tabOptions = [
+  { key: 'products', label: '产品管理' },
+  { key: 'customers', label: '客户管理' },
+  { key: 'monitoring', label: '舆情监测' },
+  { key: 'operations', label: '运营工作' },
+]
+
+const productTypeOptions = [
+  { value: 'service', label: '服务' },
+  { value: 'software', label: '软件' },
+  { value: 'subscription', label: '订阅' },
+  { value: 'project', label: '项目' },
+]
+
+const productStatusOptions = [
+  { value: 'active', label: '在售' },
+  { value: 'pilot', label: '试点' },
+  { value: 'paused', label: '暂停' },
+  { value: 'retired', label: '下线' },
+]
+
+const customerStatusOptions = [
+  { value: 'active', label: '合作中' },
+  { value: 'trial', label: '试用中' },
+  { value: 'pending', label: '待推进' },
+  { value: 'lost', label: '已流失' },
+]
+
+const renewalIntentOptions = [
+  { value: 'interested', label: '有续费意向' },
+  { value: 'watching', label: '继续观察' },
+  { value: 'risk', label: '存在风险' },
+  { value: 'unknown', label: '待判断' },
+]
+
+const followStatusOptions = [
+  { value: 'done', label: '已跟进' },
+  { value: 'planned', label: '已计划' },
+  { value: 'pending', label: '待处理' },
+]
+
+const staffStatusOptions = [
+  { value: 'active', label: '在岗' },
+  { value: 'leave', label: '请假' },
+  { value: 'inactive', label: '停用' },
+]
+
+const priorityOptions = [
+  { value: 'critical', label: '高优先级' },
+  { value: 'high', label: '重点推进' },
+  { value: 'medium', label: '稳步推进' },
+  { value: 'low', label: '常规跟进' },
+]
+
+const currencyOptions = [
+  { value: 'CNY', label: '人民币' },
+  { value: 'USD', label: '美元' },
+]
+
+const billingCycleOptions = [
+  { value: 'month', label: '按月' },
+  { value: 'quarter', label: '按季度' },
+  { value: 'year', label: '按年' },
+  { value: 'project', label: '按项目' },
+]
+
+const scheduleTypeOptions = [
+  { value: 'monitoring', label: '舆情排班' },
+  { value: 'operations', label: '运营排班' },
+]
+
+const activeTab = ref('products')
+const loading = ref(false)
+const feedback = reactive({ type: '', text: '' })
+
+/** 通过 prop 锁定 tab 时，隐藏 tab 栏，直接显示指定板块 */
+const isSingleTab = computed(() => props.initialTab && tabOptions.some(t => t.key === props.initialTab))
+
+// prop 驱动 activeTab
+if (props.initialTab) activeTab.value = props.initialTab
+watch(() => props.initialTab, (val) => {
+  if (val) activeTab.value = val
+})
+
+const store = reactive({
+  products: [],
+  customers: [],
+  staff: [],
+  schedules: [],
+  lastUpdated: {
+    products: null,
+    customers: null,
+    staff: null,
+    schedule: null,
+  },
+})
+
+const pending = reactive({
+  products: false,
+  customers: false,
+  staff: false,
+  monitoring: false,
+  operations: false,
+})
+
+const filters = reactive({
+  products: { keyword: '', status: '', type: '' },
+  customers: { keyword: '', status: '', renewalIntent: '', trialOnly: false },
+  monitoring: { keyword: '' },
+  operations: { keyword: '', status: '', priority: '' },
+})
+
+const selections = reactive({
+  productId: null,
+  customerId: null,
+  staffId: null,
+  monitoringScheduleId: null,
+  operationsScheduleId: null,
+})
+
+const drafts = reactive({
+  product: createEmptyProduct(),
+  customer: createEmptyCustomer(),
+  staff: createEmptyStaff(),
+  monitoringSchedule: createEmptySchedule('monitoring'),
+  operationsSchedule: createEmptySchedule('operations'),
+})
+
+function cloneDeep(value) {
+  return JSON.parse(JSON.stringify(value))
+}
+
+function nowStamp() {
+  return Date.now().toString(36)
+}
+
+function todayString() {
+  const now = new Date()
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function currentMonthString() {
+  return todayString().slice(0, 7)
+}
+
+function normalizeTextList(values, fallback = []) {
+  const result = Array.isArray(values)
+    ? values.map((item) => String(item ?? '').trim()).filter(Boolean)
+    : []
+  return result.length ? result : fallback
+}
+
+function addDays(dateText, days) {
+  if (!dateText) return ''
+  const date = new Date(`${dateText}T00:00:00`)
+  if (Number.isNaN(date.getTime())) return ''
+  date.setDate(date.getDate() + days)
+  return date.toISOString().slice(0, 10)
+}
+
+function getWeekdayLabel(dateText) {
+  if (!dateText) return ''
+  const date = new Date(`${dateText}T00:00:00`)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleDateString('zh-CN', { weekday: 'short' }).replace('周', '星期')
+}
+
+function getThisWeekRange() {
+  const date = new Date()
+  const day = date.getDay() || 7
+  date.setHours(0, 0, 0, 0)
+  date.setDate(date.getDate() - day + 1)
+  const weekStart = date.toISOString().slice(0, 10)
+  const weekEnd = addDays(weekStart, 6)
+  return { weekStart, weekEnd }
+}
+
+function formatDateLabel(dateText) {
+  if (!dateText) return '未设置'
+  const date = new Date(`${dateText}T00:00:00`)
+  if (Number.isNaN(date.getTime())) return dateText
+  return date.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric', weekday: 'short' })
+}
+
+function formatDateTime(value) {
+  if (!value) return '未同步'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return String(value)
+  return date.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
+function daysUntil(dateText) {
+  if (!dateText) return Number.POSITIVE_INFINITY
+  const target = new Date(`${dateText}T00:00:00`)
+  if (Number.isNaN(target.getTime())) return Number.POSITIVE_INFINITY
+  const today = new Date(`${todayString()}T00:00:00`)
+  return Math.ceil((target.getTime() - today.getTime()) / 86400000)
+}
+
+function formatPrice(price) {
+  const amount = Number(price?.amount)
+  if (!Number.isFinite(amount)) return '未配置'
+  const currency = price?.currency === 'USD' ? '$' : '¥'
+  const cycleMap = { month: '/ 月', quarter: '/ 季', year: '/ 年', project: '/ 项目' }
+  return `${currency}${amount.toLocaleString('zh-CN')}${cycleMap[price?.billingCycle] || ''}`
+}
+
+function formatPercent(value) {
+  const number = Number(value)
+  return Number.isFinite(number) ? `${number}%` : '0%'
+}
+
+function showFeedback(type, text) {
+  feedback.type = type
+  feedback.text = text
+  if (typeof window !== 'undefined') {
+    window.clearTimeout(showFeedback.timer)
+    showFeedback.timer = window.setTimeout(() => {
+      feedback.type = ''
+      feedback.text = ''
+    }, 4000)
+  }
+}
+
+function createEmptyProduct() {
+  return {
+    id: '',
+    name: '',
+    type: 'service',
+    status: 'active',
+    description: '',
+    mainFunctions: [''],
+    priceCode: '',
+    price: {
+      amount: '',
+      currency: 'CNY',
+      billingCycle: 'month',
+      notes: '',
+    },
+  }
+}
+
+function createEmptyFollowUp() {
+  return {
+    id: `follow-${nowStamp()}`,
+    date: todayString(),
+    result: '',
+    nextStep: '',
+    notes: '',
+    owner: '',
+    status: 'planned',
+  }
+}
+
+function createEmptyCustomer() {
+  return {
+    id: '',
+    name: '',
+    contact: '',
+    phone: '',
+    email: '',
+    orderDate: todayString(),
+    products: [],
+    isTrial: false,
+    trialEndDate: '',
+    status: 'pending',
+    renewalIntent: 'unknown',
+    followUpRecords: [createEmptyFollowUp()],
+  }
+}
+
+function createEmptyStaff() {
+  return {
+    id: '',
+    name: '',
+    position: '',
+    department: '',
+    entryDate: todayString(),
+    status: 'active',
+    workStatus: {
+      currentFocus: '',
+      currentProjects: [''],
+      progressSummary: '',
+      blockers: '',
+      priority: 'medium',
+    },
+    performance: {
+      month: currentMonthString(),
+      score: 0,
+      metrics: {
+        reportCount: 0,
+        alertAccuracy: 0,
+        responseTime: '',
+      },
+      notes: '',
+    },
+    attendance: {
+      month: currentMonthString(),
+      workDays: 22,
+      actualDays: 22,
+      lateCount: 0,
+      absenceCount: 0,
+      leaveDays: 0,
+    },
+    promotion: {
+      currentLevel: '',
+      targetLevel: '',
+      progress: 0,
+      nextReview: '',
+      requirements: [''],
+    },
+  }
+}
+
+function createEmptyShift(index = 0) {
+  return {
+    id: `shift-${index}-${nowStamp()}`,
+    time: index === 0 ? '09:00-18:00' : '18:00-22:00',
+    staff: '',
+    role: '',
+    notes: '',
+  }
+}
+
+function createEmptyScheduleDay(dateText = '', index = 0) {
+  return {
+    id: `day-${index}-${nowStamp()}`,
+    date: dateText,
+    dayName: getWeekdayLabel(dateText),
+    handoverNotes: '',
+    shifts: [createEmptyShift(0)],
+  }
+}
+
+function createEmptySchedule(scheduleType = 'monitoring') {
+  const range = getThisWeekRange()
+  return {
+    id: '',
+    scheduleType,
+    summary: '',
+    weekStart: range.weekStart,
+    weekEnd: range.weekEnd,
+    shifts: [createEmptyScheduleDay(range.weekStart, 0)],
+  }
+}
+
+function extractItems(payload, key) {
+  if (Array.isArray(payload?.data?.items)) return payload.data.items
+  if (Array.isArray(payload?.[key])) return payload[key]
+  return []
+}
+
+async function requestJson(url, options = {}) {
+  const headers = { ...(options.headers || {}) }
+  if (options.body && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json'
+  }
+  const response = await fetch(url, {
+    credentials: 'include',
+    ...options,
+    headers,
+  })
+  const payload = await response.json().catch(() => ({}))
+  if (!response.ok || payload?.ok === false) {
+    throw new Error(payload?.error || `请求失败（${response.status}）`)
+  }
+  return payload
+}
+
+const productMap = computed(() => new Map(store.products.map((item) => [item.id, item])))
+
+const monitoringSchedules = computed(() =>
+  [...store.schedules]
+    .filter((item) => item.scheduleType === 'monitoring')
+    .sort((a, b) => String(b.weekStart || '').localeCompare(String(a.weekStart || ''))),
+)
+
+const operationsSchedules = computed(() =>
+  [...store.schedules]
+    .filter((item) => item.scheduleType === 'operations')
+    .sort((a, b) => String(b.weekStart || '').localeCompare(String(a.weekStart || ''))),
+)
+
+const filteredProducts = computed(() =>
+  store.products.filter((item) => {
+    const keyword = filters.products.keyword.trim()
+    const inKeyword = !keyword || [item.name, item.description, ...(item.mainFunctions || [])].join(' ').toLowerCase().includes(keyword.toLowerCase())
+    const inStatus = !filters.products.status || item.status === filters.products.status
+    const inType = !filters.products.type || item.type === filters.products.type
+    return inKeyword && inStatus && inType
+  }),
+)
+
+const filteredCustomers = computed(() =>
+  store.customers.filter((item) => {
+    const keyword = filters.customers.keyword.trim()
+    const inKeyword = !keyword || [item.name, item.contact, item.email, item.phone].join(' ').toLowerCase().includes(keyword.toLowerCase())
+    const inStatus = !filters.customers.status || item.status === filters.customers.status
+    const inIntent = !filters.customers.renewalIntent || item.renewalIntent === filters.customers.renewalIntent
+    const inTrial = !filters.customers.trialOnly || item.isTrial
+    return inKeyword && inStatus && inIntent && inTrial
+  }),
+)
+
+const filteredMonitoringSchedules = computed(() =>
+  monitoringSchedules.value.filter((item) => {
+    const keyword = filters.monitoring.keyword.trim().toLowerCase()
+    if (!keyword) return true
+    return [item.summary, item.weekStart, item.weekEnd].join(' ').toLowerCase().includes(keyword)
+  }),
+)
+
+const filteredStaff = computed(() =>
+  store.staff.filter((item) => {
+    const keyword = filters.operations.keyword.trim()
+    const inKeyword = !keyword || [item.name, item.position, item.department, item.workStatus?.currentFocus].join(' ').toLowerCase().includes(keyword.toLowerCase())
+    const inStatus = !filters.operations.status || item.status === filters.operations.status
+    const inPriority = !filters.operations.priority || item.workStatus?.priority === filters.operations.priority
+    return inKeyword && inStatus && inPriority
+  }),
+)
+
+const workbenchSummary = computed(() => ({
+  productCount: store.products.length,
+  customerCount: store.customers.length,
+  trialCount: store.customers.filter((item) => item.isTrial).length,
+  staffCount: store.staff.filter((item) => item.status === 'active').length,
+}))
+
+const currentStats = computed(() => {
+  if (activeTab.value === 'products') {
+    const pricedCount = store.products.filter((item) => Number.isFinite(Number(item.price?.amount))).length
+    const activeCount = store.products.filter((item) => item.status === 'active').length
+    const customerCoverage = new Set(store.customers.flatMap((item) => item.products || []))
+    return [
+      { label: '产品总数', value: store.products.length, tone: 'mint' },
+      { label: '在售产品', value: activeCount, tone: 'green' },
+      { label: '已配置报价', value: pricedCount, tone: 'gold' },
+      { label: '被客户引用', value: customerCoverage.size, tone: 'blue' },
+    ]
+  }
+  if (activeTab.value === 'customers') {
+    const trialCount = store.customers.filter((item) => item.isTrial).length
+    const interestedCount = store.customers.filter((item) => item.renewalIntent === 'interested').length
+    const dueCount = store.customers.filter((item) => {
+      const latest = getLatestFollowUp(item)
+      return latest && daysUntil(latest.date) <= 3
+    }).length
+    return [
+      { label: '客户总数', value: store.customers.length, tone: 'mint' },
+      { label: '试用中', value: trialCount, tone: 'blue' },
+      { label: '续费意向强', value: interestedCount, tone: 'green' },
+      { label: '近期需跟进', value: dueCount, tone: 'gold' },
+    ]
+  }
+  if (activeTab.value === 'monitoring') {
+    return [
+      { label: '舆情排班', value: monitoringSchedules.value.length, tone: 'mint' },
+      { label: '本周班次', value: sumScheduleShifts(monitoringSchedules.value), tone: 'green' },
+      { label: '交接备注', value: countHandoverNotes(monitoringSchedules.value), tone: 'gold' },
+      { label: '待看提醒', value: reminderCards.value.filter((item) => item.tab === 'monitoring').length, tone: 'blue' },
+    ]
+  }
+  return [
+    { label: '运营同事', value: store.staff.length, tone: 'mint' },
+    { label: '待处理阻塞', value: store.staff.filter((item) => item.workStatus?.blockers).length, tone: 'gold' },
+    { label: '晋升复盘', value: store.staff.filter((item) => daysUntil(item.promotion?.nextReview) <= 30).length, tone: 'blue' },
+    { label: '运营班次', value: sumScheduleShifts(operationsSchedules.value), tone: 'green' },
+  ]
+})
+
+const lastUpdatedText = computed(() => {
+  const values = Object.values(store.lastUpdated).filter(Boolean)
+  if (!values.length) return '尚未同步'
+  const latest = values.sort().slice(-1)[0]
+  return formatDateTime(latest)
+})
+
+const reminderCards = computed(() => {
+  const reminders = []
+
+  for (const product of store.products) {
+    const mainFunctions = normalizeTextList(product.mainFunctions)
+    const hasPrice = Number.isFinite(Number(product.price?.amount))
+
+    if (!mainFunctions.length) {
+      reminders.push({
+        id: `product-functions-${product.id}`,
+        tab: 'products',
+        tone: 'blue',
+        priority: 'mid',
+        title: `${product.name} 待补充核心功能`,
+        description: '补齐 mainFunctions，方便销售介绍和客户选择。',
+        targetId: product.id,
+        targetType: 'product',
+        owner: '产品负责人',
+      })
+    }
+
+    if (!hasPrice) {
+      reminders.push({
+        id: `product-price-${product.id}`,
+        tab: 'products',
+        tone: 'gold',
+        priority: 'high',
+        title: `${product.name} 待配置报价`,
+        description: '补齐价格和计费周期，避免客户跟进时缺失报价信息。',
+        targetId: product.id,
+        targetType: 'product',
+        owner: '产品负责人',
+      })
+    }
+
+    if (product.status === 'pilot') {
+      reminders.push({
+        id: `product-pilot-${product.id}`,
+        tab: 'products',
+        tone: 'mint',
+        priority: 'mid',
+        title: `${product.name} 仍处于试点状态`,
+        description: '建议确认是否进入正式售卖，或补充试点阶段说明。',
+        targetId: product.id,
+        targetType: 'product',
+        owner: '产品负责人',
+      })
+    }
+  }
+
+  for (const customer of store.customers) {
+    if (customer.isTrial && customer.trialEndDate) {
+      const remaining = daysUntil(customer.trialEndDate)
+      if (remaining <= 7) {
+        reminders.push({
+          id: `trial-${customer.id}`,
+          tab: 'customers',
+          tone: remaining <= 1 ? 'danger' : 'gold',
+          priority: remaining <= 1 ? 'urgent' : 'high',
+          title: `${customer.name} 试用即将到期`,
+          description: remaining < 0 ? '已超过试用到期日' : `${remaining} 天后到期`,
+          targetId: customer.id,
+          targetType: 'customer',
+          owner: customer.name,
+        })
+      }
+    }
+    if (customer.renewalIntent === 'interested') {
+      const latest = getLatestFollowUp(customer)
+      if (!latest || daysUntil(latest.date) <= 0) {
+        reminders.push({
+          id: `renewal-${customer.id}`,
+          tab: 'customers',
+          tone: 'mint',
+          priority: 'high',
+          title: `${customer.name} 需要推进续费`,
+          description: latest?.nextStep || '建议尽快更新下一步计划',
+          targetId: customer.id,
+          targetType: 'customer',
+          owner: customer.name,
+        })
+      }
+    }
+  }
+
+  for (const member of store.staff) {
+    if (member.workStatus?.blockers) {
+      reminders.push({
+        id: `blocker-${member.id}`,
+        tab: 'operations',
+        tone: 'danger',
+        priority: 'urgent',
+        title: `${member.name} 存在阻塞项`,
+        description: member.workStatus.blockers,
+        targetId: member.id,
+        targetType: 'staff',
+        owner: member.name,
+      })
+    }
+    if (daysUntil(member.promotion?.nextReview) <= 30) {
+      reminders.push({
+        id: `promotion-${member.id}`,
+        tab: 'operations',
+        tone: 'blue',
+        priority: 'mid',
+        title: `${member.name} 即将进行晋升复盘`,
+        description: `复盘时间：${formatDateLabel(member.promotion?.nextReview)}`,
+        targetId: member.id,
+        targetType: 'staff',
+        owner: member.name,
+      })
+    }
+  }
+
+  for (const schedule of store.schedules) {
+    reminders.push({
+      id: `schedule-${schedule.id}`,
+      tab: schedule.scheduleType === 'monitoring' ? 'monitoring' : 'operations',
+      tone: schedule.scheduleType === 'monitoring' ? 'mint' : 'green',
+      priority: schedule.scheduleType === 'monitoring' ? 'mid' : 'low',
+      title: `${schedule.scheduleType === 'monitoring' ? '舆情' : '运营'}排班周 ${formatDateLabel(schedule.weekStart)}`,
+      description: schedule.summary || '建议补充本周排班摘要',
+      targetId: schedule.id,
+      targetType: 'schedule',
+      owner: schedule.scheduleType === 'monitoring' ? '舆情排班' : '运营排班',
+    })
+  }
+
+  return reminders
+})
+
+const taskBoardSnapshot = computed(() => {
+  const missingFunctions = store.products.filter((item) => !normalizeTextList(item.mainFunctions).length)
+  const missingPrice = store.products.filter((item) => !Number.isFinite(Number(item.price?.amount)))
+  const pilotProducts = store.products.filter((item) => item.status === 'pilot')
+  const trialEndingSoon = store.customers.filter((item) => item.isTrial && item.trialEndDate && daysUntil(item.trialEndDate) <= 7)
+  const renewalFocused = store.customers.filter((item) => item.renewalIntent === 'interested')
+  const renewalRisk = store.customers.filter((item) => item.renewalIntent === 'risk')
+  const followUpPending = store.customers.filter((item) => {
+    const latest = getLatestFollowUp(item)
+    return !latest || daysUntil(latest.date) <= 0
+  })
+  const operationBlockers = store.staff.filter((item) => item.workStatus?.blockers)
+  const highPriorityStaff = store.staff.filter((item) => item.workStatus?.priority === 'critical' || item.workStatus?.priority === 'high')
+  const promotionReviews = store.staff.filter((item) => daysUntil(item.promotion?.nextReview) <= 30)
+
+  return {
+    products: {
+      total: store.products.length,
+      missingFunctions: missingFunctions.length,
+      missingPrice: missingPrice.length,
+      pilotCount: pilotProducts.length,
+      highlights: [...missingPrice, ...missingFunctions].slice(0, 4).map((item) => item.name),
+    },
+    customers: {
+      total: store.customers.length,
+      trialEndingSoon: trialEndingSoon.length,
+      renewalFocused: renewalFocused.length,
+      renewalRisk: renewalRisk.length,
+      followUpPending: followUpPending.length,
+      highlights: [...trialEndingSoon, ...renewalRisk, ...followUpPending].slice(0, 4).map((item) => item.name),
+    },
+    monitoring: {
+      scheduleCount: monitoringSchedules.value.length,
+      shiftCount: sumScheduleShifts(monitoringSchedules.value),
+      handoverCount: countHandoverNotes(monitoringSchedules.value),
+      reminderCount: reminderCards.value.filter((item) => item.tab === 'monitoring').length,
+      latestSummary: monitoringSchedules.value[0]?.summary || '',
+    },
+    operations: {
+      staffCount: store.staff.length,
+      blockerCount: operationBlockers.length,
+      highPriorityCount: highPriorityStaff.length,
+      reviewCount: promotionReviews.length,
+      scheduleShiftCount: sumScheduleShifts(operationsSchedules.value),
+      highlights: [...operationBlockers, ...promotionReviews].slice(0, 4).map((item) => item.name),
+    },
+  }
+})
+
+const taskPriorityRanking = computed(() => {
+  const snapshot = taskBoardSnapshot.value
+  const areaScores = [
+    {
+      key: 'customers',
+      label: '客户管理',
+      score: snapshot.customers.trialEndingSoon * 5 + snapshot.customers.renewalRisk * 4 + snapshot.customers.followUpPending * 3 + snapshot.customers.renewalFocused * 2,
+      reason: snapshot.customers.trialEndingSoon
+        ? `有 ${snapshot.customers.trialEndingSoon} 个试用客户即将到期`
+        : snapshot.customers.renewalRisk
+          ? `有 ${snapshot.customers.renewalRisk} 个客户存在续费风险`
+          : `待补跟进 ${snapshot.customers.followUpPending} 项`,
+    },
+    {
+      key: 'operations',
+      label: '运营工作',
+      score: snapshot.operations.blockerCount * 5 + snapshot.operations.highPriorityCount * 3 + snapshot.operations.reviewCount * 2,
+      reason: snapshot.operations.blockerCount
+        ? `有 ${snapshot.operations.blockerCount} 位同事存在阻塞`
+        : snapshot.operations.reviewCount
+          ? `${snapshot.operations.reviewCount} 位同事临近晋升复盘`
+          : `本周运营班次 ${snapshot.operations.scheduleShiftCount} 个`,
+    },
+    {
+      key: 'products',
+      label: '产品管理',
+      score: snapshot.products.missingPrice * 4 + snapshot.products.missingFunctions * 3 + snapshot.products.pilotCount * 2,
+      reason: snapshot.products.missingPrice
+        ? `${snapshot.products.missingPrice} 个产品未补齐报价`
+        : snapshot.products.missingFunctions
+          ? `${snapshot.products.missingFunctions} 个产品缺少核心功能描述`
+          : `${snapshot.products.pilotCount} 个产品仍处试点阶段`,
+    },
+    {
+      key: 'monitoring',
+      label: '舆情监测',
+      score: snapshot.monitoring.reminderCount * 4 + (snapshot.monitoring.scheduleCount ? 0 : 6) + snapshot.monitoring.handoverCount,
+      reason: snapshot.monitoring.reminderCount
+        ? `当前有 ${snapshot.monitoring.reminderCount} 条舆情排班提醒`
+        : snapshot.monitoring.scheduleCount
+          ? `本周排班 ${snapshot.monitoring.shiftCount} 个班次`
+          : '尚未配置舆情排班',
+    },
+  ]
+
+  return areaScores.sort((left, right) => right.score - left.score)
+})
+
+const taskHighlights = computed(() => {
+  const snapshot = taskBoardSnapshot.value
+  return [
+    snapshot.products.missingPrice ? `补齐 ${snapshot.products.missingPrice} 个产品报价，避免客户跟进时信息断层。` : '',
+    snapshot.customers.trialEndingSoon ? `优先推进 ${snapshot.customers.trialEndingSoon} 个即将到期的试用客户转化。` : '',
+    snapshot.operations.blockerCount ? `先清理 ${snapshot.operations.blockerCount} 个运营阻塞项，再安排本周班表。` : '',
+    !snapshot.monitoring.scheduleCount ? '补上本周舆情排班，避免监测窗口空档。' : '',
+  ].filter(Boolean)
+})
+
+const taskAreaSummary = computed(() =>
+  tabOptions.map((tab) => ({
+    ...tab,
+    count: reminderCards.value.filter((item) => item.tab === tab.key).length,
+  })),
+)
+
+const currentTaskCount = computed(
+  () => taskAreaSummary.value.find((item) => item.key === activeTab.value)?.count || 0,
+)
+
+const taskHubTitle = computed(() => {
+  if (!isSingleTab.value) return '统一任务中枢'
+  return `${tabOptions.find((item) => item.key === activeTab.value)?.label || '当前板块'}待处理任务`
+})
+
+const taskSyncPayload = computed(() => ({
+  activeTab: activeTab.value,
+  areas: taskAreaSummary.value.map((item) => ({
+    key: item.key,
+    label: item.label,
+    count: item.count,
+  })),
+  snapshot: taskBoardSnapshot.value,
+  priorityRanking: taskPriorityRanking.value.map((item, index) => ({
+    ...item,
+    rank: index + 1,
+  })),
+  highlights: taskHighlights.value,
+  tasks: reminderCards.value.map((item) => ({
+    externalId: `business-${item.id}`,
+    source: 'business',
+    area: item.tab,
+    areaLabel: tabOptions.find((tab) => tab.key === item.tab)?.label || '业务任务',
+    title: item.title,
+    owner: item.owner || '待分配',
+    priority: item.priority || mapReminderPriority(item.tone),
+    tag: tabOptions.find((tab) => tab.key === item.tab)?.label || '业务任务',
+    sop: '业务提醒',
+    desc: item.description || '',
+    col: 'todo',
+    targetId: item.targetId,
+    targetType: item.targetType || 'record',
+  })),
+  summaryText: taskPriorityRanking.value[0]
+    ? `当前优先处理 ${taskPriorityRanking.value[0].label}，其次关注 ${taskPriorityRanking.value[1]?.label || '其他板块'}。`
+    : '当前暂无待处理任务。',
+}))
+
+watch(taskSyncPayload, (payload) => {
+  saveOperationTaskSync({
+    ...payload,
+    updatedAt: new Date().toISOString(),
+  })
+}, { immediate: true })
+
+function mapReminderPriority(tone) {
+  if (tone === 'danger') return 'urgent'
+  if (tone === 'gold') return 'high'
+  if (tone === 'blue') return 'mid'
+  return 'low'
+}
+
+function getLatestFollowUp(customer) {
+  const items = Array.isArray(customer?.followUpRecords) ? customer.followUpRecords : []
+  return [...items].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))[0] || null
+}
+
+function countHandoverNotes(schedules) {
+  return schedules.reduce((count, schedule) => count + (schedule.shifts || []).filter((day) => day.handoverNotes).length, 0)
+}
+
+function sumScheduleShifts(schedules) {
+  return schedules.reduce((count, schedule) => {
+    const days = Array.isArray(schedule.shifts) ? schedule.shifts : []
+    return count + days.reduce((dayCount, day) => dayCount + (day.shifts?.length || 0), 0)
+  }, 0)
+}
+
+function customerProductNames(customer) {
+  return (customer.products || []).map((id) => productMap.value.get(id)?.name || id).filter(Boolean)
+}
+
+function selectProduct(id) {
+  selections.productId = id
+  const target = store.products.find((item) => item.id === id)
+  drafts.product = target ? cloneDeep(target) : createEmptyProduct()
+  if (!drafts.product.mainFunctions?.length) drafts.product.mainFunctions = ['']
+}
+
+function selectCustomer(id) {
+  selections.customerId = id
+  const target = store.customers.find((item) => item.id === id)
+  drafts.customer = target ? cloneDeep(target) : createEmptyCustomer()
+  if (!drafts.customer.followUpRecords?.length) drafts.customer.followUpRecords = [createEmptyFollowUp()]
+}
+
+function selectStaff(id) {
+  selections.staffId = id
+  const target = store.staff.find((item) => item.id === id)
+  drafts.staff = target ? cloneDeep(target) : createEmptyStaff()
+  if (!drafts.staff.workStatus?.currentProjects?.length) drafts.staff.workStatus.currentProjects = ['']
+  if (!drafts.staff.promotion?.requirements?.length) drafts.staff.promotion.requirements = ['']
+}
+
+function selectSchedule(kind, id) {
+  const source = kind === 'monitoring' ? monitoringSchedules.value : operationsSchedules.value
+  const key = kind === 'monitoring' ? 'monitoringScheduleId' : 'operationsScheduleId'
+  const draftKey = kind === 'monitoring' ? 'monitoringSchedule' : 'operationsSchedule'
+  selections[key] = id
+  const target = source.find((item) => item.id === id)
+  drafts[draftKey] = target ? cloneDeep(target) : createEmptySchedule(kind)
+  if (!drafts[draftKey].shifts?.length) {
+    drafts[draftKey].shifts = [createEmptyScheduleDay(drafts[draftKey].weekStart, 0)]
+  }
+}
+
+function createNewProduct() {
+  activeTab.value = 'products'
+  selections.productId = null
+  drafts.product = createEmptyProduct()
+}
+
+function createNewCustomer() {
+  activeTab.value = 'customers'
+  selections.customerId = null
+  drafts.customer = createEmptyCustomer()
+}
+
+function createNewStaff() {
+  activeTab.value = 'operations'
+  selections.staffId = null
+  drafts.staff = createEmptyStaff()
+}
+
+function createNewSchedule(kind) {
+  activeTab.value = kind === 'monitoring' ? 'monitoring' : 'operations'
+  const key = kind === 'monitoring' ? 'monitoringScheduleId' : 'operationsScheduleId'
+  const draftKey = kind === 'monitoring' ? 'monitoringSchedule' : 'operationsSchedule'
+  selections[key] = null
+  drafts[draftKey] = createEmptySchedule(kind)
+}
+
+function ensureSelections() {
+  if (store.products.length && !store.products.find((item) => item.id === selections.productId)) selectProduct(store.products[0].id)
+  if (!store.products.length) { selections.productId = null; drafts.product = createEmptyProduct() }
+
+  if (store.customers.length && !store.customers.find((item) => item.id === selections.customerId)) selectCustomer(store.customers[0].id)
+  if (!store.customers.length) { selections.customerId = null; drafts.customer = createEmptyCustomer() }
+
+  if (store.staff.length && !store.staff.find((item) => item.id === selections.staffId)) selectStaff(store.staff[0].id)
+  if (!store.staff.length) { selections.staffId = null; drafts.staff = createEmptyStaff() }
+
+  if (monitoringSchedules.value.length && !monitoringSchedules.value.find((item) => item.id === selections.monitoringScheduleId)) {
+    selectSchedule('monitoring', monitoringSchedules.value[0].id)
+  }
+  if (!monitoringSchedules.value.length) { selections.monitoringScheduleId = null; drafts.monitoringSchedule = createEmptySchedule('monitoring') }
+
+  if (operationsSchedules.value.length && !operationsSchedules.value.find((item) => item.id === selections.operationsScheduleId)) {
+    selectSchedule('operations', operationsSchedules.value[0].id)
+  }
+  if (!operationsSchedules.value.length) { selections.operationsScheduleId = null; drafts.operationsSchedule = createEmptySchedule('operations') }
+}
+
+async function loadResource(kind) {
+  if (kind === 'products') {
+    const payload = await requestJson('/api/pr/products')
+    store.products = extractItems(payload, 'products')
+    store.lastUpdated.products = payload?.data?.lastUpdated || payload?.lastUpdated || null
+    return
+  }
+  if (kind === 'customers') {
+    const payload = await requestJson('/api/pr/customers')
+    store.customers = extractItems(payload, 'customers')
+    store.lastUpdated.customers = payload?.data?.lastUpdated || payload?.lastUpdated || null
+    return
+  }
+  if (kind === 'staff') {
+    const payload = await requestJson('/api/pr/staff')
+    store.staff = extractItems(payload, 'staff')
+    store.lastUpdated.staff = payload?.data?.lastUpdated || payload?.lastUpdated || null
+    return
+  }
+  const payload = await requestJson('/api/pr/schedule')
+  store.schedules = extractItems(payload, 'schedules')
+  store.lastUpdated.schedule = payload?.data?.lastUpdated || payload?.lastUpdated || null
+}
+
+async function loadAllData() {
+  loading.value = true
+  try {
+    await Promise.all([loadResource('products'), loadResource('customers'), loadResource('staff'), loadResource('schedule')])
+    ensureSelections()
+  } catch (error) {
+    showFeedback('error', error.message || '加载失败，请稍后重试')
+  } finally {
+    loading.value = false
+  }
+}
+
+function normalizeProductPayload() {
+  const draft = cloneDeep(drafts.product)
+  return {
+    ...draft,
+    name: String(draft.name || '').trim(),
+    description: String(draft.description || '').trim(),
+    priceCode: String(draft.priceCode || '').trim(),
+    mainFunctions: normalizeTextList(draft.mainFunctions, []),
+    price: {
+      amount: String(draft.price?.amount ?? '').trim() === '' ? null : Number(draft.price.amount),
+      currency: draft.price?.currency || 'CNY',
+      billingCycle: draft.price?.billingCycle || 'month',
+      notes: String(draft.price?.notes || '').trim(),
+    },
+  }
+}
+
+function normalizeCustomerPayload() {
+  const draft = cloneDeep(drafts.customer)
+  return {
+    ...draft,
+    name: String(draft.name || '').trim(),
+    contact: String(draft.contact || '').trim(),
+    phone: String(draft.phone || '').trim(),
+    email: String(draft.email || '').trim(),
+    status: draft.status || (draft.isTrial ? 'trial' : 'pending'),
+    renewalIntent: draft.renewalIntent || 'unknown',
+    products: [...new Set((draft.products || []).filter(Boolean))],
+    followUpRecords: (draft.followUpRecords || []).map((item) => ({
+      id: item.id || `follow-${nowStamp()}`,
+      date: String(item.date || '').trim(),
+      result: String(item.result || '').trim(),
+      nextStep: String(item.nextStep || '').trim(),
+      notes: String(item.notes || '').trim(),
+      owner: String(item.owner || '').trim(),
+      status: item.status || 'planned',
+    })).filter((item) => item.date || item.result || item.nextStep || item.notes || item.owner),
+  }
+}
+
+function normalizeStaffPayload() {
+  const draft = cloneDeep(drafts.staff)
+  return {
+    ...draft,
+    name: String(draft.name || '').trim(),
+    position: String(draft.position || '').trim(),
+    department: String(draft.department || '').trim(),
+    status: draft.status || 'active',
+    workStatus: {
+      currentFocus: String(draft.workStatus?.currentFocus || '').trim(),
+      currentProjects: normalizeTextList(draft.workStatus?.currentProjects, []),
+      progressSummary: String(draft.workStatus?.progressSummary || '').trim(),
+      blockers: String(draft.workStatus?.blockers || '').trim(),
+      priority: draft.workStatus?.priority || 'medium',
+    },
+    performance: {
+      month: draft.performance?.month || currentMonthString(),
+      score: Number(draft.performance?.score || 0),
+      metrics: {
+        reportCount: Number(draft.performance?.metrics?.reportCount || 0),
+        alertAccuracy: Number(draft.performance?.metrics?.alertAccuracy || 0),
+        responseTime: String(draft.performance?.metrics?.responseTime || '').trim(),
+      },
+      notes: String(draft.performance?.notes || '').trim(),
+    },
+    attendance: {
+      month: draft.attendance?.month || currentMonthString(),
+      workDays: Number(draft.attendance?.workDays || 0),
+      actualDays: Number(draft.attendance?.actualDays || 0),
+      lateCount: Number(draft.attendance?.lateCount || 0),
+      absenceCount: Number(draft.attendance?.absenceCount || 0),
+      leaveDays: Number(draft.attendance?.leaveDays || 0),
+    },
+    promotion: {
+      currentLevel: String(draft.promotion?.currentLevel || '').trim(),
+      targetLevel: String(draft.promotion?.targetLevel || '').trim(),
+      progress: Number(draft.promotion?.progress || 0),
+      nextReview: String(draft.promotion?.nextReview || '').trim(),
+      requirements: normalizeTextList(draft.promotion?.requirements, []),
+    },
+  }
+}
+
+function normalizeSchedulePayload(kind) {
+  const draftKey = kind === 'monitoring' ? 'monitoringSchedule' : 'operationsSchedule'
+  const draft = cloneDeep(drafts[draftKey])
+  const weekStart = String(draft.weekStart || '').trim() || getThisWeekRange().weekStart
+  const weekEnd = String(draft.weekEnd || '').trim() || addDays(weekStart, 6)
+  return {
+    ...draft,
+    scheduleType: kind,
+    summary: String(draft.summary || '').trim(),
+    weekStart,
+    weekEnd,
+    shifts: (draft.shifts || []).map((day, index) => ({
+      id: day.id || `day-${index}-${nowStamp()}`,
+      date: String(day.date || '').trim(),
+      dayName: String(day.dayName || '').trim() || getWeekdayLabel(day.date),
+      handoverNotes: String(day.handoverNotes || '').trim(),
+      shifts: (day.shifts || []).map((shift, shiftIndex) => ({
+        id: shift.id || `shift-${shiftIndex}-${nowStamp()}`,
+        time: String(shift.time || '').trim(),
+        staff: String(shift.staff || '').trim(),
+        role: String(shift.role || '').trim(),
+        notes: String(shift.notes || '').trim(),
+      })),
+    })),
+  }
+}
+
+async function saveProduct() {
+  pending.products = true
+  try {
+    const payload = normalizeProductPayload()
+    const isEdit = Boolean(payload.id)
+    if (!payload.name) throw new Error('请先填写产品名称')
+    await requestJson(isEdit ? `/api/pr/products/${encodeURIComponent(payload.id)}` : '/api/pr/products', {
+      method: isEdit ? 'PUT' : 'POST',
+      body: JSON.stringify(payload),
+    })
+    await loadResource('products')
+    ensureSelections()
+    if (payload.id) selectProduct(payload.id)
+    showFeedback('success', '产品信息已保存')
+  } catch (error) {
+    showFeedback('error', error.message || '产品保存失败')
+  } finally {
+    pending.products = false
+  }
+}
+
+async function deleteProduct() {
+  if (!drafts.product.id) return createNewProduct()
+  pending.products = true
+  try {
+    await requestJson(`/api/pr/products/${encodeURIComponent(drafts.product.id)}`, { method: 'DELETE' })
+    await loadResource('products')
+    ensureSelections()
+    showFeedback('success', '产品已删除')
+  } catch (error) {
+    showFeedback('error', error.message || '产品删除失败')
+  } finally {
+    pending.products = false
+  }
+}
+
+async function saveCustomer() {
+  pending.customers = true
+  try {
+    const payload = normalizeCustomerPayload()
+    const isEdit = Boolean(payload.id)
+    if (!payload.name) throw new Error('请先填写客户名称')
+    await requestJson(isEdit ? `/api/pr/customers/${encodeURIComponent(payload.id)}` : '/api/pr/customers', {
+      method: isEdit ? 'PUT' : 'POST',
+      body: JSON.stringify(payload),
+    })
+    await loadResource('customers')
+    ensureSelections()
+    if (payload.id) selectCustomer(payload.id)
+    showFeedback('success', '客户信息已保存')
+  } catch (error) {
+    showFeedback('error', error.message || '客户保存失败')
+  } finally {
+    pending.customers = false
+  }
+}
+
+async function deleteCustomer() {
+  if (!drafts.customer.id) return createNewCustomer()
+  pending.customers = true
+  try {
+    await requestJson(`/api/pr/customers/${encodeURIComponent(drafts.customer.id)}`, { method: 'DELETE' })
+    await loadResource('customers')
+    ensureSelections()
+    showFeedback('success', '客户已删除')
+  } catch (error) {
+    showFeedback('error', error.message || '客户删除失败')
+  } finally {
+    pending.customers = false
+  }
+}
+
+async function saveStaff() {
+  pending.staff = true
+  try {
+    const payload = normalizeStaffPayload()
+    const isEdit = Boolean(payload.id)
+    if (!payload.name) throw new Error('请先填写成员姓名')
+    await requestJson(isEdit ? `/api/pr/staff/${encodeURIComponent(payload.id)}` : '/api/pr/staff', {
+      method: isEdit ? 'PUT' : 'POST',
+      body: JSON.stringify(payload),
+    })
+    await loadResource('staff')
+    ensureSelections()
+    if (payload.id) selectStaff(payload.id)
+    showFeedback('success', '运营成员信息已保存')
+  } catch (error) {
+    showFeedback('error', error.message || '运营成员保存失败')
+  } finally {
+    pending.staff = false
+  }
+}
+
+async function deleteStaff() {
+  if (!drafts.staff.id) return createNewStaff()
+  pending.staff = true
+  try {
+    await requestJson(`/api/pr/staff/${encodeURIComponent(drafts.staff.id)}`, { method: 'DELETE' })
+    await loadResource('staff')
+    ensureSelections()
+    showFeedback('success', '运营成员已删除')
+  } catch (error) {
+    showFeedback('error', error.message || '运营成员删除失败')
+  } finally {
+    pending.staff = false
+  }
+}
+
+async function saveSchedule(kind) {
+  const flag = kind === 'monitoring' ? 'monitoring' : 'operations'
+  pending[flag] = true
+  try {
+    const payload = normalizeSchedulePayload(kind)
+    if (!payload.weekStart) throw new Error('请先填写排班开始日期')
+    const nextSchedules = payload.id
+      ? [payload, ...store.schedules.filter((item) => item.id !== payload.id)]
+      : [payload, ...store.schedules]
+    await requestJson('/api/pr/schedule', {
+      method: 'PUT',
+      body: JSON.stringify({ schedules: nextSchedules }),
+    })
+    await loadResource('schedule')
+    ensureSelections()
+    showFeedback('success', `${kind === 'monitoring' ? '舆情' : '运营'}排班已保存`)
+  } catch (error) {
+    showFeedback('error', error.message || '排班保存失败')
+  } finally {
+    pending[flag] = false
+  }
+}
+
+async function deleteSchedule(kind) {
+  const draftKey = kind === 'monitoring' ? 'monitoringSchedule' : 'operationsSchedule'
+  if (!drafts[draftKey].id) return createNewSchedule(kind)
+  pending[kind === 'monitoring' ? 'monitoring' : 'operations'] = true
+  try {
+    await requestJson('/api/pr/schedule', {
+      method: 'PUT',
+      body: JSON.stringify({ schedules: store.schedules.filter((item) => item.id !== drafts[draftKey].id) }),
+    })
+    await loadResource('schedule')
+    ensureSelections()
+    showFeedback('success', `${kind === 'monitoring' ? '舆情' : '运营'}排班已删除`)
+  } catch (error) {
+    showFeedback('error', error.message || '排班删除失败')
+  } finally {
+    pending[kind === 'monitoring' ? 'monitoring' : 'operations'] = false
+  }
+}
+
+function toggleCustomerProduct(productId) {
+  const set = new Set(drafts.customer.products || [])
+  if (set.has(productId)) set.delete(productId)
+  else set.add(productId)
+  drafts.customer.products = [...set]
+}
+
+function addListRow(target, key, factory = () => '') {
+  if (!Array.isArray(target[key])) target[key] = []
+  target[key].push(factory())
+}
+
+function removeListRow(target, key, index) {
+  if (!Array.isArray(target[key])) return
+  if (target[key].length === 1) {
+    target[key] = [typeof target[key][0] === 'string' ? '' : createEmptyFollowUp()]
+    return
+  }
+  target[key].splice(index, 1)
+}
+
+function addFollowUpRecord() {
+  drafts.customer.followUpRecords.push(createEmptyFollowUp())
+}
+
+function removeFollowUpRecord(index) {
+  if (drafts.customer.followUpRecords.length === 1) {
+    drafts.customer.followUpRecords = [createEmptyFollowUp()]
+    return
+  }
+  drafts.customer.followUpRecords.splice(index, 1)
+}
+
+function addScheduleDay(kind) {
+  const draftKey = kind === 'monitoring' ? 'monitoringSchedule' : 'operationsSchedule'
+  const days = drafts[draftKey].shifts || []
+  const lastDate = days[days.length - 1]?.date || drafts[draftKey].weekStart
+  days.push(createEmptyScheduleDay(lastDate ? addDays(lastDate, 1) : '', days.length))
+}
+
+function removeScheduleDay(kind, index) {
+  const draftKey = kind === 'monitoring' ? 'monitoringSchedule' : 'operationsSchedule'
+  if (drafts[draftKey].shifts.length === 1) {
+    drafts[draftKey].shifts = [createEmptyScheduleDay(drafts[draftKey].weekStart, 0)]
+    return
+  }
+  drafts[draftKey].shifts.splice(index, 1)
+}
+
+function addScheduleShift(day) {
+  day.shifts.push(createEmptyShift(day.shifts.length))
+}
+
+function removeScheduleShift(day, index) {
+  if (day.shifts.length === 1) {
+    day.shifts = [createEmptyShift(0)]
+    return
+  }
+  day.shifts.splice(index, 1)
+}
+
+function syncScheduleWeek(kind) {
+  const draftKey = kind === 'monitoring' ? 'monitoringSchedule' : 'operationsSchedule'
+  if (!drafts[draftKey].weekStart) return
+  drafts[draftKey].weekEnd = addDays(drafts[draftKey].weekStart, 6)
+  drafts[draftKey].shifts = (drafts[draftKey].shifts || []).map((day, index) => {
+    const nextDate = addDays(drafts[draftKey].weekStart, index)
+    return { ...day, date: day.date || nextDate, dayName: day.dayName || getWeekdayLabel(day.date || nextDate) }
+  })
+}
+
+function openReminder(reminder) {
+  activeTab.value = reminder.tab
+  if (reminder.tab === 'products') return selectProduct(reminder.targetId)
+  if (reminder.tab === 'customers') return selectCustomer(reminder.targetId)
+  if (reminder.tab === 'monitoring') return selectSchedule('monitoring', reminder.targetId)
+  if (reminder.targetType === 'schedule') return selectSchedule('operations', reminder.targetId)
+  return selectStaff(reminder.targetId)
+}
+
+function openTaskBoard() {
+  saveOperationTaskSync({
+    ...taskSyncPayload.value,
+    updatedAt: new Date().toISOString(),
+  })
+  ws.setPage('kanban')
+}
+
+onMounted(() => {
+  loadAllData()
+})
+</script>
+
+<template>
+  <div class="pr-workbench">
+    <section v-if="!isSingleTab" class="pr-workbench__hero">
+      <div class="pr-workbench__hero-copy">
+        <p class="pr-workbench__eyebrow">{{ isSingleTab ? tabOptions.find(t => t.key === activeTab)?.label : 'Business Control Center' }}</p>
+        <h1 v-if="isSingleTab">{{ tabOptions.find(t => t.key === activeTab)?.label }}</h1>
+        <h1 v-else>业务协同工作台</h1>
+        <p class="pr-workbench__hero-text" v-if="isSingleTab">
+          管理数据实时同步至共享盘，变更自动持久化。
+        </p>
+        <p class="pr-workbench__hero-text" v-else>
+          产品、客户、舆情监测、运营工作统一管理，数据实时同步至共享盘。
+        </p>
+        <div class="pr-workbench__hero-actions" v-if="!isSingleTab">
+          <button type="button" class="pr-button pr-button--primary" @click="createNewProduct">新建产品</button>
+          <button type="button" class="pr-button" @click="createNewCustomer">新增客户</button>
+          <button type="button" class="pr-button" @click="createNewSchedule('monitoring')">新增舆情排班</button>
+          <button type="button" class="pr-button" :disabled="loading" @click="loadAllData">刷新数据</button>
+        </div>
+      </div>
+      <div class="pr-workbench__hero-metrics">
+        <article class="pr-mini-metric"><span>产品</span><strong>{{ workbenchSummary.productCount }}</strong></article>
+        <article class="pr-mini-metric"><span>客户</span><strong>{{ workbenchSummary.customerCount }}</strong></article>
+        <article class="pr-mini-metric"><span>试用</span><strong>{{ workbenchSummary.trialCount }}</strong></article>
+        <article class="pr-mini-metric"><span>在岗</span><strong>{{ workbenchSummary.staffCount }}</strong></article>
+      </div>
+    </section>
+
+    <section class="pr-workbench__toolbar">
+      <div class="pr-workbench__sync">
+        <span class="pr-workbench__sync-dot" />
+        <span>最近同步：{{ lastUpdatedText }}</span>
+      </div>
+      <div
+        v-if="feedback.text"
+        class="pr-workbench__feedback"
+        :class="feedback.type === 'error' ? 'is-error' : 'is-success'"
+      >
+        {{ feedback.text }}
+      </div>
+    </section>
+
+    <section v-if="false" class="pr-reminders">
+      <div class="pr-section-head">
+        <div>
+          <p class="pr-section-kicker">Reminder Board</p>
+          <h2>提醒看板</h2>
+        </div>
+        <span class="pr-section-tag">{{ reminderCards.length }} 条提醒</span>
+      </div>
+      <div class="pr-reminders__grid">
+        <button
+          v-for="reminder in reminderCards"
+          :key="reminder.id"
+          type="button"
+          class="pr-reminder"
+          :class="`tone-${reminder.tone}`"
+          @click="openReminder(reminder)"
+        >
+          <span class="pr-reminder__title">{{ reminder.title }}</span>
+          <span class="pr-reminder__desc">{{ reminder.description }}</span>
+        </button>
+        <div v-if="!reminderCards.length" class="pr-reminders__empty">当前没有待处理提醒。</div>
+      </div>
+    </section>
+
+    <section class="pr-task-hub">
+      <div class="pr-task-hub__copy">
+        <p class="pr-section-kicker">Task Hub</p>
+        <h2>{{ taskHubTitle }}</h2>
+        <p class="pr-task-hub__text">
+          {{ isSingleTab
+            ? `当前板块还有 ${currentTaskCount} 项待处理，AI 推送和危机预警会同步进入任务看板。`
+            : '业务提醒、AI 推送和危机预警已统一并入任务看板，不再拆成独立提醒看板。' }}
+        </p>
+      </div>
+      <div class="pr-task-hub__chips">
+        <span
+          v-for="item in taskAreaSummary"
+          :key="item.key"
+          class="pr-task-hub__chip"
+          :class="{ 'is-active': item.key === activeTab, 'is-empty': !item.count }"
+        >
+          {{ item.label }} · {{ item.count }}
+        </span>
+      </div>
+      <button type="button" class="pr-button pr-button--primary" @click="openTaskBoard">打开任务看板</button>
+    </section>
+
+    <nav v-if="!isSingleTab" class="pr-tabs">
+      <button
+        v-for="tab in tabOptions"
+        :key="tab.key"
+        type="button"
+        class="pr-tabs__item"
+        :class="{ 'is-active': activeTab === tab.key }"
+        @click="activeTab = tab.key"
+      >
+        {{ tab.label }}
+      </button>
+    </nav>
+
+    <section class="pr-stats">
+      <article
+        v-for="stat in currentStats"
+        :key="`${activeTab}-${stat.label}`"
+        class="pr-stat-card"
+        :class="`tone-${stat.tone}`"
+      >
+        <span>{{ stat.label }}</span>
+        <strong>{{ stat.value }}</strong>
+      </article>
+    </section>
+
+    <div class="pr-layout">
+      <aside class="pr-panel pr-list-panel">
+        <div class="pr-section-head">
+          <div>
+            <p class="pr-section-kicker">List & Filter</p>
+            <h2>{{ tabOptions.find((item) => item.key === activeTab)?.label }}</h2>
+          </div>
+          <button
+            type="button"
+            class="pr-link-btn"
+            @click="activeTab === 'products' ? createNewProduct() : activeTab === 'customers' ? createNewCustomer() : activeTab === 'monitoring' ? createNewSchedule('monitoring') : createNewStaff()"
+          >
+            新建
+          </button>
+        </div>
+
+        <template v-if="activeTab === 'products'">
+          <div class="pr-filter-grid">
+            <label class="pr-field">
+              <span>关键词</span>
+              <input v-model="filters.products.keyword" class="pr-input" type="text" placeholder="搜索产品名或功能" />
+            </label>
+            <label class="pr-field">
+              <span>状态</span>
+              <select v-model="filters.products.status" class="pr-input">
+                <option value="">全部</option>
+                <option v-for="item in productStatusOptions" :key="item.value" :value="item.value">{{ item.label }}</option>
+              </select>
+            </label>
+            <label class="pr-field">
+              <span>类型</span>
+              <select v-model="filters.products.type" class="pr-input">
+                <option value="">全部</option>
+                <option v-for="item in productTypeOptions" :key="item.value" :value="item.value">{{ item.label }}</option>
+              </select>
+            </label>
+          </div>
+          <div class="pr-list">
+            <button
+              v-for="item in filteredProducts"
+              :key="item.id"
+              type="button"
+              class="pr-list-item"
+              :class="{ 'is-active': selections.productId === item.id }"
+              @click="selectProduct(item.id)"
+            >
+              <div class="pr-list-item__top">
+                <strong>{{ item.name }}</strong>
+                <span class="pr-pill">{{ item.status }}</span>
+              </div>
+              <p>{{ formatPrice(item.price) }}</p>
+              <small>{{ (item.mainFunctions || []).slice(0, 2).join(' / ') || '待补充功能描述' }}</small>
+            </button>
+            <div v-if="!filteredProducts.length" class="pr-empty">暂无匹配的产品记录。</div>
+          </div>
+        </template>
+
+        <template v-else-if="activeTab === 'customers'">
+          <div class="pr-filter-grid">
+            <label class="pr-field">
+              <span>关键词</span>
+              <input v-model="filters.customers.keyword" class="pr-input" type="text" placeholder="搜索客户、联系人、邮箱" />
+            </label>
+            <label class="pr-field">
+              <span>合作状态</span>
+              <select v-model="filters.customers.status" class="pr-input">
+                <option value="">全部</option>
+                <option v-for="item in customerStatusOptions" :key="item.value" :value="item.value">{{ item.label }}</option>
+              </select>
+            </label>
+            <label class="pr-field">
+              <span>续费意向</span>
+              <select v-model="filters.customers.renewalIntent" class="pr-input">
+                <option value="">全部</option>
+                <option v-for="item in renewalIntentOptions" :key="item.value" :value="item.value">{{ item.label }}</option>
+              </select>
+            </label>
+            <label class="pr-toggle">
+              <input v-model="filters.customers.trialOnly" type="checkbox" />
+              <span>只看试用客户</span>
+            </label>
+          </div>
+          <div class="pr-list">
+            <button
+              v-for="item in filteredCustomers"
+              :key="item.id"
+              type="button"
+              class="pr-list-item"
+              :class="{ 'is-active': selections.customerId === item.id }"
+              @click="selectCustomer(item.id)"
+            >
+              <div class="pr-list-item__top">
+                <strong>{{ item.name }}</strong>
+                <span class="pr-pill">{{ item.isTrial ? '试用' : item.status }}</span>
+              </div>
+              <p>{{ item.contact || '未填写联系人' }}</p>
+              <small>{{ customerProductNames(item).join(' / ') || '未关联产品' }}</small>
+            </button>
+            <div v-if="!filteredCustomers.length" class="pr-empty">暂无匹配的客户记录。</div>
+          </div>
+        </template>
+
+        <template v-else-if="activeTab === 'monitoring'">
+          <div class="pr-filter-grid">
+            <label class="pr-field">
+              <span>搜索排班</span>
+              <input v-model="filters.monitoring.keyword" class="pr-input" type="text" placeholder="按周次或摘要搜索" />
+            </label>
+          </div>
+          <div class="pr-list">
+            <button
+              v-for="item in filteredMonitoringSchedules"
+              :key="item.id"
+              type="button"
+              class="pr-list-item"
+              :class="{ 'is-active': selections.monitoringScheduleId === item.id }"
+              @click="selectSchedule('monitoring', item.id)"
+            >
+              <div class="pr-list-item__top">
+                <strong>{{ formatDateLabel(item.weekStart) }}</strong>
+                <span class="pr-pill">舆情</span>
+              </div>
+              <p>{{ item.summary || '未填写排班摘要' }}</p>
+              <small>{{ sumScheduleShifts([item]) }} 个班次</small>
+            </button>
+            <div v-if="!filteredMonitoringSchedules.length" class="pr-empty">暂无舆情排班记录。</div>
+          </div>
+        </template>
+
+        <template v-else>
+          <div class="pr-filter-grid">
+            <label class="pr-field">
+              <span>关键词</span>
+              <input v-model="filters.operations.keyword" class="pr-input" type="text" placeholder="搜索姓名、岗位或重点工作" />
+            </label>
+            <label class="pr-field">
+              <span>在岗状态</span>
+              <select v-model="filters.operations.status" class="pr-input">
+                <option value="">全部</option>
+                <option v-for="item in staffStatusOptions" :key="item.value" :value="item.value">{{ item.label }}</option>
+              </select>
+            </label>
+            <label class="pr-field">
+              <span>优先级</span>
+              <select v-model="filters.operations.priority" class="pr-input">
+                <option value="">全部</option>
+                <option v-for="item in priorityOptions" :key="item.value" :value="item.value">{{ item.label }}</option>
+              </select>
+            </label>
+          </div>
+          <div class="pr-list">
+            <button
+              v-for="item in filteredStaff"
+              :key="item.id"
+              type="button"
+              class="pr-list-item"
+              :class="{ 'is-active': selections.staffId === item.id }"
+              @click="selectStaff(item.id)"
+            >
+              <div class="pr-list-item__top">
+                <strong>{{ item.name }}</strong>
+                <span class="pr-pill">{{ item.status }}</span>
+              </div>
+              <p>{{ item.position || '未填写岗位' }}</p>
+              <small>{{ item.workStatus?.currentFocus || '待补充本周重点' }}</small>
+            </button>
+            <div v-if="!filteredStaff.length" class="pr-empty">暂无匹配的运营成员。</div>
+          </div>
+        </template>
+      </aside>
+
+      <section class="pr-panel pr-detail-panel">
+        <template v-if="activeTab === 'products'">
+          <div class="pr-detail-head">
+            <div>
+              <p class="pr-section-kicker">Structured Form</p>
+              <h2>{{ drafts.product.id ? '编辑产品' : '新建产品' }}</h2>
+            </div>
+            <div class="pr-detail-head__actions">
+              <button type="button" class="pr-button" :disabled="pending.products" @click="deleteProduct">删除</button>
+              <button type="button" class="pr-button pr-button--primary" :disabled="pending.products" @click="saveProduct">
+                {{ pending.products ? '保存中...' : '保存产品' }}
+              </button>
+            </div>
+          </div>
+
+          <div class="pr-form-grid">
+            <label class="pr-field"><span>产品名称</span><input v-model="drafts.product.name" class="pr-input" type="text" placeholder="例如：产品A" /></label>
+            <label class="pr-field">
+              <span>产品类型</span>
+              <select v-model="drafts.product.type" class="pr-input"><option v-for="item in productTypeOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
+            </label>
+            <label class="pr-field">
+              <span>销售状态</span>
+              <select v-model="drafts.product.status" class="pr-input"><option v-for="item in productStatusOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
+            </label>
+            <label class="pr-field"><span>报价编码</span><input v-model="drafts.product.priceCode" class="pr-input" type="text" placeholder="例如：PR-A1" /></label>
+          </div>
+
+          <label class="pr-field">
+            <span>产品描述</span>
+            <textarea v-model="drafts.product.description" class="pr-input pr-textarea" rows="3" placeholder="简要描述产品定位与适用场景" />
+          </label>
+
+          <div class="pr-block">
+            <div class="pr-block__head">
+              <h3>主要功能</h3>
+              <button type="button" class="pr-link-btn" @click="addListRow(drafts.product, 'mainFunctions')">新增功能</button>
+            </div>
+            <div class="pr-repeater">
+              <div v-for="(item, index) in drafts.product.mainFunctions" :key="`product-func-${index}`" class="pr-inline-row">
+                <input v-model="drafts.product.mainFunctions[index]" class="pr-input" type="text" placeholder="输入一条核心功能" />
+                <button type="button" class="pr-icon-btn" @click="removeListRow(drafts.product, 'mainFunctions', index)">移除</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="pr-block">
+            <div class="pr-block__head">
+              <h3>价格配置</h3>
+              <span class="pr-section-tag">{{ formatPrice(drafts.product.price) }}</span>
+            </div>
+            <div class="pr-form-grid">
+              <label class="pr-field"><span>金额</span><input v-model="drafts.product.price.amount" class="pr-input" type="number" min="0" placeholder="9800" /></label>
+              <label class="pr-field">
+                <span>币种</span>
+                <select v-model="drafts.product.price.currency" class="pr-input"><option v-for="item in currencyOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
+              </label>
+              <label class="pr-field">
+                <span>计费周期</span>
+                <select v-model="drafts.product.price.billingCycle" class="pr-input"><option v-for="item in billingCycleOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
+              </label>
+              <label class="pr-field"><span>价格备注</span><input v-model="drafts.product.price.notes" class="pr-input" type="text" placeholder="例如：含基础服务包" /></label>
+            </div>
+          </div>
+        </template>
+
+        <template v-else-if="activeTab === 'customers'">
+          <div class="pr-detail-head">
+            <div>
+              <p class="pr-section-kicker">Customer 360</p>
+              <h2>{{ drafts.customer.id ? '编辑客户' : '新建客户' }}</h2>
+            </div>
+            <div class="pr-detail-head__actions">
+              <button type="button" class="pr-button" :disabled="pending.customers" @click="deleteCustomer">删除</button>
+              <button type="button" class="pr-button pr-button--primary" :disabled="pending.customers" @click="saveCustomer">
+                {{ pending.customers ? '保存中...' : '保存客户' }}
+              </button>
+            </div>
+          </div>
+
+          <div class="pr-form-grid">
+            <label class="pr-field"><span>客户名称</span><input v-model="drafts.customer.name" class="pr-input" type="text" placeholder="输入客户名称" /></label>
+            <label class="pr-field"><span>联系人</span><input v-model="drafts.customer.contact" class="pr-input" type="text" placeholder="联系人姓名" /></label>
+            <label class="pr-field"><span>联系电话</span><input v-model="drafts.customer.phone" class="pr-input" type="text" placeholder="联系电话" /></label>
+            <label class="pr-field"><span>联系邮箱</span><input v-model="drafts.customer.email" class="pr-input" type="email" placeholder="联系人邮箱" /></label>
+            <label class="pr-field"><span>下单日期</span><input v-model="drafts.customer.orderDate" class="pr-input" type="date" /></label>
+            <label class="pr-field">
+              <span>合作状态</span>
+              <select v-model="drafts.customer.status" class="pr-input"><option v-for="item in customerStatusOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
+            </label>
+            <label class="pr-field">
+              <span>续费意向</span>
+              <select v-model="drafts.customer.renewalIntent" class="pr-input"><option v-for="item in renewalIntentOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
+            </label>
+            <label class="pr-field"><span>试用到期</span><input v-model="drafts.customer.trialEndDate" class="pr-input" type="date" /></label>
+          </div>
+
+          <label class="pr-toggle pr-toggle--inline">
+            <input v-model="drafts.customer.isTrial" type="checkbox" />
+            <span>当前处于系统试用期</span>
+          </label>
+
+          <div class="pr-block">
+            <div class="pr-block__head">
+              <h3>已购产品</h3>
+              <span class="pr-section-tag">{{ drafts.customer.products.length }} 项</span>
+            </div>
+            <div class="pr-chip-grid">
+              <button
+                v-for="product in store.products"
+                :key="product.id"
+                type="button"
+                class="pr-chip"
+                :class="{ 'is-active': drafts.customer.products.includes(product.id) }"
+                @click="toggleCustomerProduct(product.id)"
+              >
+                {{ product.name }}
+              </button>
+              <div v-if="!store.products.length" class="pr-empty pr-empty--compact">请先创建产品后再关联客户。</div>
+            </div>
+          </div>
+
+          <div class="pr-block">
+            <div class="pr-block__head">
+              <h3>跟进记录</h3>
+              <button type="button" class="pr-link-btn" @click="addFollowUpRecord">新增跟进</button>
+            </div>
+            <div class="pr-stack">
+              <article v-for="(record, index) in drafts.customer.followUpRecords" :key="record.id || index" class="pr-card-sub">
+                <div class="pr-block__head">
+                  <strong>跟进 {{ index + 1 }}</strong>
+                  <button type="button" class="pr-icon-btn" @click="removeFollowUpRecord(index)">移除</button>
+                </div>
+                <div class="pr-form-grid">
+                  <label class="pr-field"><span>日期</span><input v-model="record.date" class="pr-input" type="date" /></label>
+                  <label class="pr-field"><span>负责人</span><input v-model="record.owner" class="pr-input" type="text" placeholder="负责人" /></label>
+                  <label class="pr-field">
+                    <span>跟进状态</span>
+                    <select v-model="record.status" class="pr-input"><option v-for="item in followStatusOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
+                  </label>
+                  <label class="pr-field"><span>跟进结果</span><input v-model="record.result" class="pr-input" type="text" placeholder="本次沟通结果" /></label>
+                </div>
+                <label class="pr-field"><span>下一步计划</span><input v-model="record.nextStep" class="pr-input" type="text" placeholder="下一步动作与计划时间" /></label>
+                <label class="pr-field"><span>备注</span><textarea v-model="record.notes" class="pr-input pr-textarea" rows="2" placeholder="补充背景、风险和机会点" /></label>
+              </article>
+            </div>
+          </div>
+        </template>
+
+        <template v-else-if="activeTab === 'monitoring'">
+          <div class="pr-detail-head">
+            <div>
+              <p class="pr-section-kicker">Monitoring Schedule</p>
+              <h2>{{ drafts.monitoringSchedule.id ? '编辑舆情排班' : '新建舆情排班' }}</h2>
+            </div>
+            <div class="pr-detail-head__actions">
+              <button type="button" class="pr-button" :disabled="pending.monitoring" @click="deleteSchedule('monitoring')">删除</button>
+              <button type="button" class="pr-button pr-button--primary" :disabled="pending.monitoring" @click="saveSchedule('monitoring')">
+                {{ pending.monitoring ? '保存中...' : '保存排班' }}
+              </button>
+            </div>
+          </div>
+
+          <div class="pr-form-grid">
+            <label class="pr-field">
+              <span>排班类型</span>
+              <select v-model="drafts.monitoringSchedule.scheduleType" class="pr-input" disabled><option v-for="item in scheduleTypeOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
+            </label>
+            <label class="pr-field"><span>周起始日</span><input v-model="drafts.monitoringSchedule.weekStart" class="pr-input" type="date" @change="syncScheduleWeek('monitoring')" /></label>
+            <label class="pr-field"><span>周结束日</span><input v-model="drafts.monitoringSchedule.weekEnd" class="pr-input" type="date" /></label>
+          </div>
+
+          <label class="pr-field">
+            <span>排班摘要</span>
+            <textarea v-model="drafts.monitoringSchedule.summary" class="pr-input pr-textarea" rows="3" placeholder="写明本周监测重点、重点品牌和风险窗口" />
+          </label>
+
+          <div class="pr-block">
+            <div class="pr-block__head">
+              <h3>每日值班安排</h3>
+              <button type="button" class="pr-link-btn" @click="addScheduleDay('monitoring')">新增日期</button>
+            </div>
+            <div class="pr-stack">
+              <article v-for="(day, index) in drafts.monitoringSchedule.shifts" :key="day.id || index" class="pr-card-sub">
+                <div class="pr-block__head">
+                  <strong>{{ day.dayName || `第 ${index + 1} 天` }}</strong>
+                  <button type="button" class="pr-icon-btn" @click="removeScheduleDay('monitoring', index)">移除日期</button>
+                </div>
+                <div class="pr-form-grid">
+                  <label class="pr-field"><span>日期</span><input v-model="day.date" class="pr-input" type="date" /></label>
+                  <label class="pr-field"><span>星期</span><input v-model="day.dayName" class="pr-input" type="text" placeholder="例如：星期二" /></label>
+                </div>
+                <label class="pr-field"><span>交接备注</span><textarea v-model="day.handoverNotes" class="pr-input pr-textarea" rows="2" placeholder="记录当天热点、预警和交接事项" /></label>
+                <div class="pr-inline-head">
+                  <h4>班次</h4>
+                  <button type="button" class="pr-link-btn" @click="addScheduleShift(day)">新增班次</button>
+                </div>
+                <div class="pr-stack">
+                  <div v-for="(shift, shiftIndex) in day.shifts" :key="shift.id || shiftIndex" class="pr-shift-row">
+                    <div class="pr-form-grid">
+                      <label class="pr-field"><span>时段</span><input v-model="shift.time" class="pr-input" type="text" placeholder="08:00-16:00" /></label>
+                      <label class="pr-field"><span>值班人</span><input v-model="shift.staff" class="pr-input" type="text" placeholder="填写成员姓名" /></label>
+                      <label class="pr-field"><span>职责</span><input v-model="shift.role" class="pr-input" type="text" placeholder="例如：监测、复核、响应" /></label>
+                    </div>
+                    <label class="pr-field"><span>班次备注</span><input v-model="shift.notes" class="pr-input" type="text" placeholder="补充重点平台、品牌或联动说明" /></label>
+                    <button type="button" class="pr-icon-btn" @click="removeScheduleShift(day, shiftIndex)">移除班次</button>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </div>
+        </template>
+
+        <template v-else>
+          <div class="pr-operations-layout">
+            <section class="pr-card-sub pr-card-sub--large">
+              <div class="pr-detail-head">
+                <div>
+                  <p class="pr-section-kicker">Team Status</p>
+                  <h2>{{ drafts.staff.id ? '编辑成员' : '新增成员' }}</h2>
+                </div>
+                <div class="pr-detail-head__actions">
+                  <button type="button" class="pr-button" :disabled="pending.staff" @click="deleteStaff">删除</button>
+                  <button type="button" class="pr-button pr-button--primary" :disabled="pending.staff" @click="saveStaff">
+                    {{ pending.staff ? '保存中...' : '保存成员' }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="pr-form-grid">
+                <label class="pr-field"><span>姓名</span><input v-model="drafts.staff.name" class="pr-input" type="text" placeholder="成员姓名" /></label>
+                <label class="pr-field"><span>岗位</span><input v-model="drafts.staff.position" class="pr-input" type="text" placeholder="岗位名称" /></label>
+                <label class="pr-field"><span>部门</span><input v-model="drafts.staff.department" class="pr-input" type="text" placeholder="所属部门" /></label>
+                <label class="pr-field"><span>入职日期</span><input v-model="drafts.staff.entryDate" class="pr-input" type="date" /></label>
+                <label class="pr-field">
+                  <span>在岗状态</span>
+                  <select v-model="drafts.staff.status" class="pr-input"><option v-for="item in staffStatusOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
+                </label>
+                <label class="pr-field">
+                  <span>优先级</span>
+                  <select v-model="drafts.staff.workStatus.priority" class="pr-input"><option v-for="item in priorityOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
+                </label>
+              </div>
+
+              <div class="pr-block">
+                <div class="pr-block__head"><h3>工作状态</h3><span class="pr-section-tag">{{ drafts.staff.workStatus.priority || '未设置' }}</span></div>
+                <label class="pr-field"><span>当前重点</span><input v-model="drafts.staff.workStatus.currentFocus" class="pr-input" type="text" placeholder="当前最重要的推进事项" /></label>
+                <div class="pr-block__head pr-block__head--compact">
+                  <h3>当前项目</h3>
+                  <button type="button" class="pr-link-btn" @click="addListRow(drafts.staff.workStatus, 'currentProjects')">新增项目</button>
+                </div>
+                <div class="pr-repeater">
+                  <div v-for="(item, index) in drafts.staff.workStatus.currentProjects" :key="`staff-project-${index}`" class="pr-inline-row">
+                    <input v-model="drafts.staff.workStatus.currentProjects[index]" class="pr-input" type="text" placeholder="项目名称或专题" />
+                    <button type="button" class="pr-icon-btn" @click="removeListRow(drafts.staff.workStatus, 'currentProjects', index)">移除</button>
+                  </div>
+                </div>
+                <label class="pr-field"><span>进展概述</span><textarea v-model="drafts.staff.workStatus.progressSummary" class="pr-input pr-textarea" rows="2" placeholder="概述本周推进进度与产出" /></label>
+                <label class="pr-field"><span>阻塞项</span><textarea v-model="drafts.staff.workStatus.blockers" class="pr-input pr-textarea" rows="2" placeholder="记录需要协调的阻塞、风险和支持事项" /></label>
+              </div>
+
+              <div class="pr-block">
+                <div class="pr-block__head"><h3>绩效与考勤</h3><span class="pr-section-tag">绩效 {{ drafts.staff.performance.score }}</span></div>
+                <div class="pr-form-grid">
+                  <label class="pr-field"><span>绩效月份</span><input v-model="drafts.staff.performance.month" class="pr-input" type="month" /></label>
+                  <label class="pr-field"><span>绩效得分</span><input v-model="drafts.staff.performance.score" class="pr-input" type="number" min="0" max="100" /></label>
+                  <label class="pr-field"><span>报告产出</span><input v-model="drafts.staff.performance.metrics.reportCount" class="pr-input" type="number" min="0" /></label>
+                  <label class="pr-field"><span>预警准确率</span><input v-model="drafts.staff.performance.metrics.alertAccuracy" class="pr-input" type="number" min="0" max="100" /></label>
+                  <label class="pr-field"><span>平均响应时长</span><input v-model="drafts.staff.performance.metrics.responseTime" class="pr-input" type="text" placeholder="例如：18 分钟" /></label>
+                  <label class="pr-field"><span>考勤月份</span><input v-model="drafts.staff.attendance.month" class="pr-input" type="month" /></label>
+                  <label class="pr-field"><span>应出勤天数</span><input v-model="drafts.staff.attendance.workDays" class="pr-input" type="number" min="0" /></label>
+                  <label class="pr-field"><span>实出勤天数</span><input v-model="drafts.staff.attendance.actualDays" class="pr-input" type="number" min="0" /></label>
+                  <label class="pr-field"><span>迟到次数</span><input v-model="drafts.staff.attendance.lateCount" class="pr-input" type="number" min="0" /></label>
+                  <label class="pr-field"><span>缺勤次数</span><input v-model="drafts.staff.attendance.absenceCount" class="pr-input" type="number" min="0" /></label>
+                  <label class="pr-field"><span>请假天数</span><input v-model="drafts.staff.attendance.leaveDays" class="pr-input" type="number" min="0" /></label>
+                </div>
+                <label class="pr-field"><span>绩效备注</span><textarea v-model="drafts.staff.performance.notes" class="pr-input pr-textarea" rows="2" placeholder="记录本月亮点、问题和建议" /></label>
+              </div>
+
+              <div class="pr-block">
+                <div class="pr-block__head"><h3>晋升管理</h3><span class="pr-section-tag">{{ formatPercent(drafts.staff.promotion.progress) }}</span></div>
+                <div class="pr-form-grid">
+                  <label class="pr-field"><span>当前等级</span><input v-model="drafts.staff.promotion.currentLevel" class="pr-input" type="text" placeholder="例如：L2" /></label>
+                  <label class="pr-field"><span>目标等级</span><input v-model="drafts.staff.promotion.targetLevel" class="pr-input" type="text" placeholder="例如：L3" /></label>
+                  <label class="pr-field"><span>完成进度</span><input v-model="drafts.staff.promotion.progress" class="pr-input" type="number" min="0" max="100" /></label>
+                  <label class="pr-field"><span>下次复盘</span><input v-model="drafts.staff.promotion.nextReview" class="pr-input" type="date" /></label>
+                </div>
+                <div class="pr-block__head pr-block__head--compact">
+                  <h3>晋升要求</h3>
+                  <button type="button" class="pr-link-btn" @click="addListRow(drafts.staff.promotion, 'requirements')">新增要求</button>
+                </div>
+                <div class="pr-repeater">
+                  <div v-for="(item, index) in drafts.staff.promotion.requirements" :key="`promotion-${index}`" class="pr-inline-row">
+                    <input v-model="drafts.staff.promotion.requirements[index]" class="pr-input" type="text" placeholder="填写晋升要求或达成条件" />
+                    <button type="button" class="pr-icon-btn" @click="removeListRow(drafts.staff.promotion, 'requirements', index)">移除</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+            <section class="pr-card-sub">
+              <div class="pr-detail-head">
+                <div>
+                  <p class="pr-section-kicker">Operations Schedule</p>
+                  <h2>{{ drafts.operationsSchedule.id ? '编辑运营排班' : '新建运营排班' }}</h2>
+                </div>
+                <div class="pr-detail-head__actions">
+                  <button type="button" class="pr-button" :disabled="pending.operations" @click="deleteSchedule('operations')">删除</button>
+                  <button type="button" class="pr-button pr-button--primary" :disabled="pending.operations" @click="saveSchedule('operations')">
+                    {{ pending.operations ? '保存中...' : '保存排班' }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="pr-chip-grid pr-chip-grid--dense">
+                <button
+                  v-for="item in operationsSchedules"
+                  :key="item.id"
+                  type="button"
+                  class="pr-chip"
+                  :class="{ 'is-active': selections.operationsScheduleId === item.id }"
+                  @click="selectSchedule('operations', item.id)"
+                >
+                  {{ formatDateLabel(item.weekStart) }}
+                </button>
+                <button type="button" class="pr-chip pr-chip--ghost" @click="createNewSchedule('operations')">+ 新建周排班</button>
+              </div>
+
+              <div class="pr-form-grid">
+                <label class="pr-field"><span>周起始日</span><input v-model="drafts.operationsSchedule.weekStart" class="pr-input" type="date" @change="syncScheduleWeek('operations')" /></label>
+                <label class="pr-field"><span>周结束日</span><input v-model="drafts.operationsSchedule.weekEnd" class="pr-input" type="date" /></label>
+              </div>
+
+              <label class="pr-field">
+                <span>排班摘要</span>
+                <textarea v-model="drafts.operationsSchedule.summary" class="pr-input pr-textarea" rows="3" placeholder="补充本周运营重点、节点活动与交付事项" />
+              </label>
+
+              <div class="pr-block">
+                <div class="pr-block__head">
+                  <h3>运营值班安排</h3>
+                  <button type="button" class="pr-link-btn" @click="addScheduleDay('operations')">新增日期</button>
+                </div>
+                <div class="pr-stack">
+                  <article v-for="(day, index) in drafts.operationsSchedule.shifts" :key="day.id || index" class="pr-card-sub pr-card-sub--nested">
+                    <div class="pr-block__head">
+                      <strong>{{ day.dayName || `第 ${index + 1} 天` }}</strong>
+                      <button type="button" class="pr-icon-btn" @click="removeScheduleDay('operations', index)">移除日期</button>
+                    </div>
+                    <div class="pr-form-grid">
+                      <label class="pr-field"><span>日期</span><input v-model="day.date" class="pr-input" type="date" /></label>
+                      <label class="pr-field"><span>星期</span><input v-model="day.dayName" class="pr-input" type="text" placeholder="例如：星期三" /></label>
+                    </div>
+                    <label class="pr-field"><span>交接备注</span><textarea v-model="day.handoverNotes" class="pr-input pr-textarea" rows="2" placeholder="记录活动节奏、协同依赖和风险点" /></label>
+                    <div class="pr-inline-head">
+                      <h4>班次</h4>
+                      <button type="button" class="pr-link-btn" @click="addScheduleShift(day)">新增班次</button>
+                    </div>
+                    <div class="pr-stack">
+                      <div v-for="(shift, shiftIndex) in day.shifts" :key="shift.id || shiftIndex" class="pr-shift-row">
+                        <div class="pr-form-grid">
+                          <label class="pr-field"><span>时段</span><input v-model="shift.time" class="pr-input" type="text" placeholder="09:00-18:00" /></label>
+                          <label class="pr-field"><span>值班人</span><input v-model="shift.staff" class="pr-input" type="text" placeholder="填写成员姓名" /></label>
+                          <label class="pr-field"><span>职责</span><input v-model="shift.role" class="pr-input" type="text" placeholder="例如：排班、复盘、活动执行" /></label>
+                        </div>
+                        <label class="pr-field"><span>班次备注</span><input v-model="shift.notes" class="pr-input" type="text" placeholder="补充任务、协同对象和交付物" /></label>
+                        <button type="button" class="pr-icon-btn" @click="removeScheduleShift(day, shiftIndex)">移除班次</button>
+                      </div>
+                    </div>
+                  </article>
+                </div>
+              </div>
+            </section>
+          </div>
+        </template>
+      </section>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.pr-workbench {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  color: var(--text-primary, #1e2329);
+}
+
+.pr-workbench__hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(280px, 0.9fr);
+  gap: 20px;
+  padding: 28px;
+  border-radius: 28px;
+  border: 1px solid rgba(11, 151, 108, 0.12);
+  background:
+    radial-gradient(circle at top right, rgba(15, 159, 110, 0.16), transparent 35%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(240, 251, 247, 0.92));
+  box-shadow: 0 18px 48px rgba(15, 159, 110, 0.08);
+}
+
+.pr-workbench__eyebrow,
+.pr-section-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #0f9f6e;
+}
+
+.pr-workbench__hero h1,
+.pr-section-head h2,
+.pr-detail-head h2 {
+  margin: 6px 0 0;
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+}
+
+.pr-workbench__hero-text {
+  max-width: 720px;
+  margin-top: 14px;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--text-secondary, #5e6673);
+}
+
+.pr-workbench__hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.pr-workbench__hero-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pr-mini-metric,
+.pr-stat-card,
+.pr-panel,
+.pr-reminders,
+.pr-card-sub {
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 12px 28px rgba(17, 24, 39, 0.05);
+}
+
+.pr-mini-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px;
+  border-radius: 22px;
+}
+
+.pr-mini-metric span {
+  font-size: 12px;
+  color: var(--text-secondary, #5e6673);
+}
+
+.pr-mini-metric strong {
+  font-size: 34px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+
+.pr-workbench__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pr-workbench__sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: rgba(15, 159, 110, 0.08);
+  color: #0f9f6e;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.pr-workbench__sync-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: currentColor;
+  box-shadow: 0 0 0 6px rgba(15, 159, 110, 0.12);
+}
+
+.pr-workbench__feedback {
+  padding: 9px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.pr-workbench__feedback.is-success {
+  background: rgba(15, 159, 110, 0.1);
+  color: #0f9f6e;
+}
+
+.pr-workbench__feedback.is-error {
+  background: rgba(239, 68, 68, 0.1);
+  color: #dc2626;
+}
+
+.pr-reminders {
+  padding: 22px;
+  border-radius: 24px;
+}
+
+.pr-task-hub {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+  padding: 22px;
+  border-radius: 24px;
+  border: 1px solid rgba(15, 159, 110, 0.12);
+  background:
+    radial-gradient(circle at top right, rgba(15, 159, 110, 0.14), transparent 38%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(240, 251, 247, 0.92));
+  box-shadow: 0 16px 36px rgba(15, 159, 110, 0.08);
+}
+
+.pr-task-hub__copy h2 {
+  margin: 6px 0 0;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.pr-task-hub__text {
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text-secondary, #5e6673);
+}
+
+.pr-task-hub__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.pr-task-hub__chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 9px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.82);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary, #5e6673);
+}
+
+.pr-task-hub__chip.is-active {
+  border-color: rgba(15, 159, 110, 0.28);
+  color: #0f9f6e;
+  background: rgba(15, 159, 110, 0.1);
+}
+
+.pr-task-hub__chip.is-empty {
+  opacity: 0.56;
+}
+
+.pr-section-head,
+.pr-detail-head,
+.pr-block__head,
+.pr-inline-head,
+.pr-list-item__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pr-section-head h2,
+.pr-detail-head h2 {
+  font-size: 22px;
+}
+
+.pr-section-tag,
+.pr-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary, #5e6673);
+  background: rgba(15, 23, 42, 0.05);
+}
+
+.pr-reminders__grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.pr-reminder {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid transparent;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(248, 250, 252, 0.95), rgba(255, 255, 255, 0.92));
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.pr-reminder:hover,
+.pr-list-item:hover,
+.pr-chip:hover,
+.pr-button:hover,
+.pr-link-btn:hover,
+.pr-icon-btn:hover,
+.pr-tabs__item:hover {
+  transform: translateY(-1px);
+}
+
+.pr-reminder__title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary, #1e2329);
+}
+
+.pr-reminder__desc {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-secondary, #5e6673);
+}
+
+.tone-mint { border-color: rgba(15, 159, 110, 0.14); }
+.tone-green { border-color: rgba(34, 197, 94, 0.14); }
+.tone-gold { border-color: rgba(234, 179, 8, 0.18); }
+.tone-blue { border-color: rgba(59, 130, 246, 0.16); }
+.tone-danger { border-color: rgba(239, 68, 68, 0.18); }
+
+.pr-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pr-tabs__item {
+  border: none;
+  border-radius: 18px;
+  padding: 14px 16px;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--text-secondary, #5e6673);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.pr-tabs__item.is-active {
+  background: linear-gradient(135deg, #0f9f6e, #22c55e);
+  color: white;
+  box-shadow: 0 16px 30px rgba(15, 159, 110, 0.22);
+}
+
+.pr-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pr-stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+  border-radius: 20px;
+}
+
+.pr-stat-card span {
+  font-size: 12px;
+  color: var(--text-secondary, #5e6673);
+}
+
+.pr-stat-card strong {
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+
+.pr-layout {
+  display: grid;
+  grid-template-columns: 360px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.pr-panel {
+  padding: 22px;
+  border-radius: 24px;
+}
+
+.pr-list-panel {
+  position: sticky;
+  top: 72px;
+}
+
+.pr-filter-grid,
+.pr-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pr-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+  max-height: calc(100vh - 260px);
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.pr-list-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 14px;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  border-radius: 18px;
+  background: rgba(248, 250, 252, 0.92);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+}
+
+.pr-list-item.is-active {
+  border-color: rgba(15, 159, 110, 0.36);
+  box-shadow: 0 0 0 4px rgba(15, 159, 110, 0.08);
+}
+
+.pr-list-item strong {
+  font-size: 14px;
+}
+
+.pr-list-item p,
+.pr-list-item small,
+.pr-empty,
+.pr-reminders__empty {
+  color: var(--text-secondary, #5e6673);
+}
+
+.pr-list-item p {
+  font-size: 12px;
+}
+
+.pr-list-item small {
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.pr-empty,
+.pr-reminders__empty {
+  padding: 24px 12px;
+  text-align: center;
+  font-size: 12px;
+}
+
+.pr-empty--compact {
+  padding: 10px 0;
+  text-align: left;
+}
+
+.pr-detail-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.pr-detail-head__actions,
+.pr-button,
+.pr-inline-row,
+.pr-chip-grid,
+.pr-toggle,
+.pr-toggle--inline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pr-button,
+.pr-link-btn,
+.pr-icon-btn,
+.pr-chip {
+  border: none;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.pr-button {
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.06);
+  color: var(--text-primary, #1e2329);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.pr-button--primary {
+  background: linear-gradient(135deg, #0f9f6e, #22c55e);
+  color: white;
+}
+
+.pr-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.pr-link-btn {
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: rgba(15, 159, 110, 0.08);
+  color: #0f9f6e;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.pr-icon-btn {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.06);
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.pr-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.pr-field span {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary, #5e6673);
+}
+
+.pr-input {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 16px;
+  background: rgba(248, 250, 252, 0.9);
+  color: var(--text-primary, #1e2329);
+  font-size: 13px;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+}
+
+.pr-input:focus {
+  outline: none;
+  border-color: rgba(15, 159, 110, 0.34);
+  box-shadow: 0 0 0 4px rgba(15, 159, 110, 0.08);
+  background: white;
+}
+
+.pr-textarea {
+  min-height: 92px;
+  resize: vertical;
+}
+
+.pr-block,
+.pr-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pr-block {
+  margin-top: 18px;
+}
+
+.pr-block__head h3,
+.pr-inline-head h4 {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text-primary, #1e2329);
+}
+
+.pr-block__head--compact {
+  margin-top: 2px;
+}
+
+.pr-repeater,
+.pr-stack {
+  gap: 10px;
+}
+
+.pr-inline-row {
+  align-items: stretch;
+}
+
+.pr-inline-row .pr-input {
+  flex: 1;
+}
+
+.pr-chip-grid {
+  flex-wrap: wrap;
+}
+
+.pr-chip-grid--dense {
+  margin-bottom: 12px;
+}
+
+.pr-chip {
+  padding: 10px 14px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.06);
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.pr-chip.is-active,
+.pr-chip--ghost {
+  background: rgba(15, 159, 110, 0.12);
+  color: #0f9f6e;
+}
+
+.pr-toggle {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: rgba(15, 159, 110, 0.06);
+  font-size: 12px;
+  font-weight: 700;
+  color: #0f9f6e;
+}
+
+.pr-toggle--inline {
+  width: fit-content;
+}
+
+.pr-card-sub {
+  padding: 18px;
+  border-radius: 22px;
+}
+
+.pr-card-sub--large {
+  padding: 22px;
+}
+
+.pr-card-sub--nested {
+  box-shadow: none;
+}
+
+/* 运营工作详情面板间距优化 */
+.pr-operations-layout .pr-card-sub--large {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.pr-operations-layout .pr-card-sub--large .pr-block {
+  margin-top: 0;
+}
+.pr-operations-layout .pr-card-sub--large .pr-block__head {
+  margin-bottom: 4px;
+}
+.pr-operations-layout .pr-form-grid {
+  gap: 14px 16px;
+}
+.pr-operations-layout .pr-field {
+  gap: 8px;
+}
+.pr-operations-layout .pr-field span {
+  letter-spacing: 0.02em;
+}
+.pr-operations-layout .pr-detail-head h2 {
+  letter-spacing: 0.01em;
+}
+
+.pr-shift-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 18px;
+  background: rgba(248, 250, 252, 0.88);
+  border: 1px solid rgba(0, 0, 0, 0.05);
+}
+
+.pr-operations-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
+  gap: 18px;
+}
+
+@media (max-width: 1320px) {
+  .pr-task-hub,
+  .pr-workbench__hero,
+  .pr-layout,
+  .pr-operations-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .pr-list-panel {
+    position: static;
+  }
+}
+
+@media (max-width: 960px) {
+  .pr-reminders__grid,
+  .pr-stats,
+  .pr-tabs,
+  .pr-workbench__hero-metrics,
+  .pr-form-grid,
+  .pr-filter-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .pr-task-hub,
+  .pr-workbench__toolbar,
+  .pr-detail-head,
+  .pr-workbench__hero-actions {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .pr-task-hub,
+  .pr-panel,
+  .pr-reminders,
+  .pr-workbench__hero {
+    padding: 18px;
+    border-radius: 20px;
+  }
+}
+</style>

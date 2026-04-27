@@ -1,0 +1,2542 @@
+<script setup>
+/**
+ * DocEditor.vue
+ * 鑸嗘儏鍏叧鍦烘櫙 鈥?鍦ㄧ嚎鏂囨。缂栬緫鍣紙鐙珛椤甸潰绾х粍浠讹級
+ *
+ * 鏋舵瀯锛?
+ *  宸︿晶锛氭枃妗ｅ垪琛ㄤ晶鏍忥紙宸茬粦瀹氶涔︽枃妗?+ 鏈湴鍒涘缓鏂囨。锛?
+ *  鍙充晶锛歍ipTap 瀵屾枃鏈紪杈戝櫒涓讳綋
+ *
+ * 鏁版嵁娴侊細
+ *  椋炰功鏂囨。 鈫?Webhook 鈫?鍚庣 JSON 鈫?鍓嶇缂栬緫鍣紙瀹炴椂锛?
+ *  鍓嶇缂栬緫 鈫?debounce 2s 鈫?鍚庣 JSON 瀛樺偍
+ *  鏈湴鍒涘缓 鈫?鐩存帴瀛樺悗绔?JSON
+ *
+ * 椋炰功 API 瀵规帴鐘舵€侊細宸插鎺ワ紙Token 鑷姩鍒锋柊 + raw_content/blocks 鍙岃矾鎷夊彇 + Webhook 瀹炴椂鎺ㄩ€?+ 鎵嬪姩鍚屾鎸夐挳锛?
+ */
+import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
+import { useEditor, EditorContent } from '@tiptap/vue-3'
+import StarterKit from '@tiptap/starter-kit'
+import Placeholder from '@tiptap/extension-placeholder'
+import Underline from '@tiptap/extension-underline'
+import TextAlign from '@tiptap/extension-text-align'
+import Highlight from '@tiptap/extension-highlight'
+import Image from '@tiptap/extension-image'
+import Link from '@tiptap/extension-link'
+import TaskList from '@tiptap/extension-task-list'
+import TaskItem from '@tiptap/extension-task-item'
+import { Table } from '@tiptap/extension-table'
+import TableRow from '@tiptap/extension-table-row'
+import TableCell from '@tiptap/extension-table-cell'
+import TableHeader from '@tiptap/extension-table-header'
+import { tokenStorage } from '../../services/http.js'
+import DocEditorFeishuBindModal from './DocEditorFeishuBindModal.vue'
+
+// 鈹€鈹€ 鏂囨。鍒楄〃鏁版嵁 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+const docs = ref([])
+const docsLoading = ref(true)
+const activeDocId = ref(null)
+const saving = ref(false)
+const syncing = ref(false)
+const syncFeedback = ref('')
+const lastSyncFromFeishu = ref(null) // 椋炰功鍚屾鏃堕棿鎴?
+
+// 鈹€鈹€ 鏂板缓鏂囨。寮圭獥 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+const showNewDocModal = ref(false)
+const newDocTitle = ref('')
+
+// 鈹€鈹€ 缁戝畾椋炰功鏂囨。寮圭獥 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+const showBindModal = ref(false)
+const feishuDocUrl = ref('')
+const binding = ref(false) // 缁戝畾涓?loading 鐘舵€?
+
+// 鐭ヨ瘑搴撴壒閲忕粦瀹氱姸鎬?
+const wikiParsing = ref(false)        // 姝ｅ湪瑙ｆ瀽鐭ヨ瘑搴撻摼鎺?
+const wikiDocs = ref([])              // 鐭ヨ瘑搴撹В鏋愬嚭鐨勬枃妗ｅ垪琛?
+const wikiChecked = ref(new Set())    // 宸插嬀閫夌殑鏂囨。 objToken 闆嗗悎
+const bindMode = ref('single')        // 'single' | 'wiki'
+const wikiError = ref('')             // 鐭ヨ瘑搴撹В鏋愰敊璇俊鎭?
+
+// 鈹€鈹€ 鎼滅储 / 杩囨护 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+const feishuSessionLoading = ref(false)
+const feishuLoginStarting = ref(false)
+const feishuSessionReady = ref(false)
+const feishuSessionHint = ref('灏氭湭妫€鏌ラ涔﹀叡浜洏鐧诲綍鐘舵€?)
+const feishuLoginMode = ref('qr')
+const feishuLoginTaskId = ref('')
+const feishuLoginPreviewPath = ref('')
+const feishuLoginPreviewUrl = ref('')
+const feishuLoginTaskState = ref('')
+const feishuLoginTaskMessage = ref('')
+const feishuLoginImageError = ref('')
+let feishuSessionPollTimer = null
+let feishuLoginPreviewObjectUrl = ''
+
+const searchQuery = ref('')
+const docSourceFilter = ref('all')
+const docsSummary = computed(() => {
+  const total = docs.value.length
+  const feishu = docs.value.filter((doc) => doc.source === 'feishu').length
+  const local = docs.value.filter((doc) => doc.source !== 'feishu').length
+  const issues = docs.value.filter((doc) => doc.lastSyncError).length
+  return { total, feishu, local, issues }
+})
+const filteredDocs = computed(() => {
+  const keyword = searchQuery.value.trim().toLowerCase()
+  return docs.value.filter((doc) => {
+    const inSource = docSourceFilter.value === 'all' || doc.source === docSourceFilter.value
+    const inKeyword = !keyword
+      || (doc.title || '').toLowerCase().includes(keyword)
+      || (doc.source || '').toLowerCase().includes(keyword)
+    return inSource && inKeyword
+  })
+})
+
+// 鈹€鈹€ 褰撳墠鏂囨。 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+const activeDoc = computed(() =>
+  docs.value.find(d => d.id === activeDocId.value) || null
+)
+const activeDocSyncError = computed(() => activeDoc.value?.lastSyncError || '')
+const activeDocSourceText = computed(() =>
+  activeDoc.value?.source === 'feishu' ? '椋炰功鏂囨。' : '鏈湴鏂囨。'
+)
+const activeDocSummaryText = computed(() => {
+  if (!activeDoc.value) return '閫夋嫨鏂囨。鍚庡嵆鍙户缁紪杈?
+  if (activeDoc.value.source === 'feishu') {
+    return feishuSessionReady.value
+      ? '鏈嶅姟绔涔︿細璇濆凡灏辩华锛屽彲浠ョ洿鎺ュ悓姝ュ叡浜枃妗ｆ垨鏂囦欢澶瑰唴瀹广€?
+      : '杩欐槸椋炰功瀵煎叆鏂囨。锛屾敮鎸佹墜鍔ㄥ悓姝ワ紝涔熶細鎺ユ敹瀹炴椂鏇存柊鍥炲啓銆?
+  }
+  return '鏈湴鏂囨。閫傚悎琛ュ厖鎬荤粨銆佹暣鐞嗚崏绋垮拰杩愯惀璁板綍锛屼笉渚濊禆椋炰功浼氳瘽銆?
+})
+const activeDocMetaItems = computed(() => {
+  if (!activeDoc.value) return []
+  return [
+    { label: '鏉ユ簮', value: activeDocSourceText.value },
+    { label: '鏈€杩戜繚瀛?, value: activeDoc.value.lastSaved ? formatTime(activeDoc.value.lastSaved) : '鏈繚瀛? },
+    { label: '鏈€杩戝悓姝?, value: lastSyncFromFeishu.value || (activeDoc.value.lastSync ? formatTime(activeDoc.value.lastSync) : '鏈悓姝?) },
+  ]
+})
+const currentShareUrl = computed(() => feishuDocUrl.value.trim() || undefined)
+const shouldShowFeishuLoginPreview = computed(() => {
+  if (feishuLoginStarting.value || feishuLoginTaskMessage.value || feishuLoginImageError.value) return true
+  if (!feishuLoginTaskId.value) return false
+  return !feishuSessionReady.value || feishuLoginTaskState.value !== 'completed'
+})
+const feishuSessionTagText = computed(() => {
+  if (feishuSessionLoading.value) return '妫€鏌ヤ腑'
+  return feishuSessionReady.value ? '宸茬櫥褰? : '寰呯櫥褰?
+})
+const feishuSessionPanelText = computed(() => {
+  if (feishuSessionLoading.value) return '姝ｅ湪妫€鏌ユ湇鍔＄椋炰功鍏变韩鐩樹細璇?..'
+  return feishuSessionHint.value
+})
+const bindGuideSteps = computed(() => ([
+  {
+    key: 'login',
+    index: '01',
+    title: '杩炴帴椋炰功浼氳瘽',
+    description: feishuSessionReady.value
+      ? '褰撳墠鏈嶅姟绔細璇濆凡缁忓氨缁紝鍙互鐩存帴瀵煎叆鍏变韩閾炬帴銆?
+      : '鍏堝缓绔嬫湇鍔＄鐧诲綍鎬侊紝鍚庣画瀵煎叆鍏变韩鏂囦欢澶瑰拰鏂囨。浼氭洿绋冲畾銆?,
+    state: feishuSessionReady.value ? 'done' : (feishuLoginStarting.value || shouldShowFeishuLoginPreview.value ? 'active' : 'idle'),
+  },
+  {
+    key: 'link',
+    index: '02',
+    title: '绮樿创鍏变韩閾炬帴',
+    description: '鏀寔 docx銆亀iki銆乨rive 鏂囦欢澶圭瓑椋炰功閾炬帴锛岀郴缁熶細鑷姩璇嗗埆绫诲瀷銆?,
+    state: feishuDocUrl.value.trim() ? 'active' : 'idle',
+  },
+  {
+    key: 'import',
+    index: '03',
+    title: '瀵煎叆骞惰繘鍏ユ枃妗ｅ垪琛?,
+    description: '鎴愬姛鍚庝細鑷姩杩涘叆宸︿晶鍒楄〃锛屽悗缁彲浠ョ户缁悓姝ャ€佺紪杈戝拰鏌ョ湅寮傚父銆?,
+    state: binding.value ? 'active' : ((wikiDocs.value.length || syncFeedback.value) ? 'done' : 'idle'),
+  },
+]))
+const wikiSelectedCount = computed(() => wikiChecked.value.size)
+const wikiCheckedTokens = computed(() => Array.from(wikiChecked.value))
+
+function buildAuthorizedHeaders(headers = {}) {
+  const nextHeaders = new Headers(headers)
+  const token = tokenStorage.get()
+  if (token && !nextHeaders.has('Authorization')) {
+    nextHeaders.set('Authorization', `Bearer ${token}`)
+  }
+  return nextHeaders
+}
+
+async function authorizedFetch(input, init = {}) {
+  return fetch(input, {
+    credentials: 'include',
+    ...init,
+    headers: buildAuthorizedHeaders(init.headers),
+  })
+}
+
+async function fetchFeishuLoginTaskSummary(taskId = feishuLoginTaskId.value) {
+  if (!taskId) return null
+  try {
+    const res = await authorizedFetch(`/api/history/${encodeURIComponent(taskId)}`)
+    if (!res.ok) return null
+    return await res.json().catch(() => null)
+  } catch {
+    return null
+  }
+}
+
+function revokeFeishuLoginPreviewObjectUrl() {
+  if (feishuLoginPreviewObjectUrl) {
+    URL.revokeObjectURL(feishuLoginPreviewObjectUrl)
+    feishuLoginPreviewObjectUrl = ''
+  }
+}
+
+async function loadFeishuLoginPreview(previewPath = feishuLoginPreviewPath.value, allowFallback = true) {
+  if (!previewPath) {
+    revokeFeishuLoginPreviewObjectUrl()
+    feishuLoginPreviewUrl.value = ''
+    return false
+  }
+  const cacheBust = `t=${Date.now()}`
+  const url = previewPath.includes('?') ? `${previewPath}&${cacheBust}` : `${previewPath}?${cacheBust}`
+  try {
+    const res = await authorizedFetch(url)
+    if (!res.ok) throw new Error(`浜岀淮鐮侀瑙堣姹傚け璐ワ紙HTTP ${res.status}锛塦)
+    const blob = await res.blob()
+    if (!blob.type.startsWith('image/')) {
+      throw new Error('鏈嶅姟绔繑鍥炵殑涓嶆槸鍥剧墖鏂囦欢')
+    }
+    revokeFeishuLoginPreviewObjectUrl()
+    feishuLoginPreviewObjectUrl = URL.createObjectURL(blob)
+    feishuLoginPreviewUrl.value = feishuLoginPreviewObjectUrl
+    feishuLoginImageError.value = ''
+    return true
+  } catch (error) {
+    const summary = await fetchFeishuLoginTaskSummary()
+    const screenshots = Array.isArray(summary?.screenshots) ? summary.screenshots : []
+    const fallbackPath = allowFallback
+      ? (screenshots.find((item) => item?.url && item.url !== previewPath)?.url || '')
+      : ''
+    if (fallbackPath) {
+      feishuLoginPreviewPath.value = fallbackPath
+      return loadFeishuLoginPreview(fallbackPath, false)
+    }
+    if (summary?.error) {
+      feishuLoginTaskState.value = 'failed'
+      feishuLoginTaskMessage.value = summary.error
+      feishuSessionHint.value = `鏈嶅姟绔櫥褰曞け璐ワ細${summary.error}`
+    }
+    revokeFeishuLoginPreviewObjectUrl()
+    feishuLoginPreviewUrl.value = ''
+    feishuLoginImageError.value = error?.message || '浜岀淮鐮佹埅鍥炬殏鏃舵棤娉曡鍙?
+    return false
+  }
+}
+
+function upsertDocMeta(docMeta) {
+  if (!docMeta?.id) return
+  const index = docs.value.findIndex(doc => doc.id === docMeta.id)
+  if (index === -1) {
+    docs.value.unshift(docMeta)
+    return
+  }
+  docs.value[index] = { ...docs.value[index], ...docMeta }
+}
+
+function buildSyncSuccessMessage(content) {
+  const method = content?.importSource?.method || ''
+  if (method === 'browser-download') return '宸查€氳繃鍒嗕韩椤典笅杞藉苟瀵煎叆鏈湴鍐呭'
+  if (method === 'browser-dom') return '宸查€氳繃鍒嗕韩椤靛吋瀹规姄鍙栧悓姝ュ唴瀹?
+  return ''
+}
+
+// 鈹€鈹€ TipTap 缂栬緫鍣?鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+function resolveSyncSuccessMessage(content) {
+  const method = content?.importSource?.method || ''
+  if (method === 'browser-folder') return '宸查€氳繃椋炰功鍏变韩鐩樹細璇濇灇涓惧苟瀵煎叆鏂囦欢澶瑰唴瀹?
+  return buildSyncSuccessMessage(content)
+}
+
+async function fetchFeishuShareSession(url = currentShareUrl.value) {
+  feishuSessionLoading.value = true
+  try {
+    const query = url ? `?url=${encodeURIComponent(url)}` : ''
+    const res = await authorizedFetch(`/api/feishu/share-session${query}`)
+    const json = await res.json().catch(() => ({}))
+    if (res.ok && json.ok) {
+      feishuSessionReady.value = !!json.data?.ready
+      feishuSessionHint.value = json.data?.message || (feishuSessionReady.value ? '椋炰功鍏变韩鐩樼櫥褰曞凡灏辩华' : '椋炰功鍏变韩鐩樼櫥褰曚粛涓嶅彲鐢?)
+      return feishuSessionReady.value
+    }
+    feishuSessionReady.value = false
+    feishuSessionHint.value = json.error || `妫€鏌ュけ璐ワ紙HTTP ${res.status}锛塦
+  } catch (e) {
+    feishuSessionReady.value = false
+    feishuSessionHint.value = e?.message || '妫€鏌ラ涔﹀叡浜洏鐧诲綍鐘舵€佸け璐?
+  } finally {
+    feishuSessionLoading.value = false
+  }
+  return false
+}
+
+function stopFeishuShareSessionPolling() {
+  if (feishuSessionPollTimer) {
+    clearInterval(feishuSessionPollTimer)
+    feishuSessionPollTimer = null
+  }
+}
+
+function startFeishuShareSessionPolling() {
+  stopFeishuShareSessionPolling()
+  let polling = false
+  feishuSessionPollTimer = setInterval(async () => {
+    if (polling) return
+    polling = true
+    try {
+      const task = await refreshFeishuLoginTask()
+      if (task?.ok || feishuLoginTaskState.value === 'completed' || feishuLoginTaskState.value === 'failed') {
+        stopFeishuShareSessionPolling()
+      }
+    } finally {
+      polling = false
+    }
+  }, 3000)
+}
+
+function setFeishuLoginPreview(taskId, previewUrl = '') {
+  feishuLoginTaskId.value = taskId || ''
+  if (!feishuLoginTaskId.value) {
+    feishuLoginPreviewPath.value = ''
+    revokeFeishuLoginPreviewObjectUrl()
+    feishuLoginPreviewUrl.value = ''
+    feishuLoginImageError.value = ''
+    return
+  }
+  const fallback = `/logs/${encodeURIComponent(feishuLoginTaskId.value)}/feishu-share-login-start.png`
+  feishuLoginPreviewPath.value = previewUrl || fallback
+}
+
+async function refreshFeishuLoginTask(taskId = feishuLoginTaskId.value) {
+  if (!taskId) return null
+  try {
+    const res = await authorizedFetch(`/api/history/${encodeURIComponent(taskId)}`)
+    if (!res.ok) return null
+    const json = await res.json().catch(() => ({}))
+    feishuLoginTaskState.value = json?.ok ? 'completed' : (json?.error ? 'failed' : 'running')
+    feishuLoginTaskMessage.value = json?.error || ''
+    const screenshots = Array.isArray(json?.screenshots) ? json.screenshots : []
+    const readyShot = screenshots.find((item) => item?.name === 'feishu-share-login-ready.png')?.url || ''
+    const startShot = screenshots.find((item) => item?.name === 'feishu-share-login-start.png')?.url
+      || screenshots.find((item) => item?.name === 'feishu-share-login-timeout.png')?.url
+      || readyShot
+      || screenshots[0]?.url
+      || ''
+    if (json?.ok) {
+      feishuSessionReady.value = true
+      feishuSessionHint.value = '宸叉娴嬪埌鏈嶅姟绔紦瀛樼櫥褰曟€侊紝鍙洿鎺ュ悓姝ワ紝鏃犻渶鍐嶆鎵爜'
+      feishuLoginImageError.value = ''
+      if (readyShot) {
+        setFeishuLoginPreview(taskId, readyShot)
+      }
+      revokeFeishuLoginPreviewObjectUrl()
+      feishuLoginPreviewUrl.value = ''
+      return json
+    }
+    if (startShot) {
+      setFeishuLoginPreview(taskId, startShot)
+      await loadFeishuLoginPreview(startShot)
+    }
+    if (json?.error) {
+      feishuSessionHint.value = `鏈嶅姟绔櫥褰曞け璐ワ細${json.error}`
+    } else if (startShot) {
+      feishuSessionHint.value = '鏈嶅姟绔簩缁寸爜宸茬敓鎴愶紝璇风洿鎺ユ壂鐮佺櫥褰曢涔?
+    } else if (!feishuSessionReady.value) {
+      feishuSessionHint.value = '鐧诲綍浠诲姟宸插垱寤猴紝姝ｅ湪鐢熸垚鏈嶅姟绔簩缁寸爜...'
+    }
+    return json
+  } catch {
+    return null
+  }
+}
+
+function handleFeishuPreviewError() {
+  feishuLoginImageError.value = '浜岀淮鐮佹埅鍥炬殏鏈敓鎴愩€傞€氬父鏄湇鍔＄娴忚鍣ㄥ惎鍔ㄥけ璐ワ紝鎴栫櫥褰曚换鍔′粛鍦ㄥ垵濮嬪寲涓€?
+}
+
+function handleFeishuPreviewLoad() {
+  feishuLoginImageError.value = ''
+}
+
+async function loadLatestFeishuLoginHistory() {
+  try {
+    const res = await authorizedFetch('/api/state')
+    const json = await res.json().catch(() => ({}))
+    const history = Array.isArray(json?.history) ? json.history : []
+    const latest = history.find((item) => item?.command === 'feishu-share-login')
+    if (!latest?.id) return
+    feishuLoginTaskId.value = latest.id
+    feishuLoginTaskState.value = latest?.ok ? 'completed' : (latest?.error ? 'failed' : 'running')
+    feishuLoginTaskMessage.value = latest.error || ''
+    const preview = Array.isArray(latest.screenshots) ? latest.screenshots[0]?.url : ''
+    if (latest?.ok) {
+      feishuSessionReady.value = true
+      feishuSessionHint.value = '宸叉仮澶嶆渶杩戜竴娆℃湇鍔＄鐧诲綍鎬侊紝鍙洿鎺ュ悓姝ワ紝鏃犻渶鍐嶆鎵爜'
+      revokeFeishuLoginPreviewObjectUrl()
+      feishuLoginPreviewUrl.value = ''
+      return
+    }
+    if (preview) {
+      setFeishuLoginPreview(latest.id, preview)
+      await loadFeishuLoginPreview(preview)
+    }
+    if (!latest.error && preview) {
+      feishuSessionHint.value = '宸叉仮澶嶆渶杩戜竴娆℃湇鍔＄浜岀淮鐮侊紝璇风洿鎺ユ壂鐮佺户缁櫥褰曘€?
+    }
+    if (latest.error) {
+      feishuSessionHint.value = `鏈€杩戜竴娆℃湇鍔＄鐧诲綍澶辫触锛?{latest.error}`
+    }
+  } catch {
+    // ignore
+  }
+}
+
+async function startFeishuShareLogin() {
+  feishuLoginStarting.value = true
+  feishuLoginTaskState.value = 'starting'
+  feishuLoginTaskMessage.value = ''
+  feishuLoginImageError.value = ''
+  feishuSessionHint.value = '姝ｅ湪鍒涘缓鏈嶅姟绔涔︾櫥褰曚换鍔?..'
+  try {
+    const existingReady = await fetchFeishuShareSession(currentShareUrl.value)
+    if (existingReady) {
+      feishuLoginTaskState.value = 'completed'
+      feishuLoginTaskMessage.value = ''
+      feishuSessionHint.value = '宸叉娴嬪埌鏈嶅姟绔紦瀛樼櫥褰曟€侊紝鍙洿鎺ュ悓姝ワ紝鏃犻渶鍐嶆鎵爜'
+      setFeishuLoginPreview('')
+      return
+    }
+    const res = await authorizedFetch('/api/feishu/share-login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        url: currentShareUrl.value || undefined,
+        mode: 'qr',
+      }),
+    })
+    const json = await res.json().catch(() => ({}))
+    if (res.ok && json.ok) {
+      feishuLoginMode.value = json?.task?.loginMode || 'qr'
+      feishuLoginTaskState.value = 'running'
+      setFeishuLoginPreview(json?.task?.id, json?.task?.previewUrl)
+      await loadFeishuLoginPreview()
+      feishuSessionHint.value = feishuLoginMode.value === 'interactive'
+        ? '鏈嶅姟绔鍦ㄥ皾璇曟墦寮€椋炰功娴忚鍣ㄧ獥鍙ｏ紝璇峰湪鏈嶅姟鍣ㄦ闈㈠畬鎴愭壂鐮佺櫥褰?
+        : '宸插垏鎹负鏈嶅姟绔簩缁寸爜鐧诲綍妯″紡锛岃鐩存帴鎵弿涓嬫柟浜岀淮鐮佸畬鎴愰涔︾櫥褰?
+      await refreshFeishuLoginTask(json?.task?.id)
+      startFeishuShareSessionPolling()
+      return
+    }
+    feishuLoginTaskState.value = 'failed'
+    feishuLoginTaskMessage.value = json.error || ''
+    feishuSessionHint.value = json.error || `鍚姩椋炰功鐧诲綍澶辫触锛圚TTP ${res.status}锛塦
+  } catch (e) {
+    feishuSessionHint.value = e?.message || '鍚姩椋炰功鐧诲綍澶辫触'
+  } finally {
+    if (feishuLoginTaskState.value === 'starting') {
+      feishuLoginTaskState.value = 'failed'
+      feishuLoginTaskMessage.value = feishuSessionHint.value || '鏈嶅姟绔櫥褰曚换鍔″惎鍔ㄥけ璐?
+    }
+    feishuLoginStarting.value = false
+  }
+}
+
+const editor = useEditor({
+  content: '<p>寮€濮嬬紪杈?..</p>',
+  extensions: [
+    StarterKit.configure({
+      heading: { levels: [1, 2, 3, 4] },
+    }),
+    Placeholder.configure({ placeholder: '寮€濮嬭緭鍏ュ唴瀹?..' }),
+    Underline,
+    TextAlign.configure({ types: ['heading', 'paragraph'] }),
+    Highlight.configure({ multicolor: true }),
+    Image.configure({ inline: false, allowBase64: true }),
+    Link.configure({ openOnClick: true, autolink: true }),
+    TaskList,
+    TaskItem.configure({ nested: true }),
+    Table.configure({ resizable: true }),
+    TableRow,
+    TableCell,
+    TableHeader,
+  ],
+  onUpdate: () => {
+    // 闃叉姈淇濆瓨锛?s 鍚庤嚜鍔ㄤ繚瀛?
+    debounceSave()
+  },
+})
+
+// 鈹€鈹€ 闃叉姈淇濆瓨 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+let saveTimer = null
+function debounceSave() {
+  if (saveTimer) clearTimeout(saveTimer)
+  saveTimer = setTimeout(saveCurrentDoc, 2000)
+}
+
+async function saveCurrentDoc() {
+  if (!editor.value || !activeDocId.value) return
+  saving.value = true
+  try {
+    const html = editor.value.getHTML()
+    const text = editor.value.getText()
+    await fetch(`/api/feishu/docs/${encodeURIComponent(activeDocId.value)}/content`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ html, text }),
+    })
+    // 鏇存柊鏂囨。鍏冩暟鎹殑 lastSaved
+    const doc = docs.value.find(d => d.id === activeDocId.value)
+    if (doc) doc.lastSaved = new Date().toISOString()
+  } catch (e) {
+    console.error('[DocEditor] save failed:', e)
+  } finally {
+    saving.value = false
+  }
+}
+
+// 鈹€鈹€ 鍔犺浇鏂囨。鍒楄〃 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+async function loadDocs() {
+  docsLoading.value = true
+  try {
+    const res = await fetch('/api/feishu/docs')
+    if (res.ok) {
+      const json = await res.json()
+      docs.value = json?.data ?? json?.docs ?? []
+    }
+  } catch (e) {
+    console.error('[DocEditor] loadDocs failed:', e)
+  } finally {
+    docsLoading.value = false
+  }
+}
+
+// 鈹€鈹€ 閫変腑鏂囨。 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+async function selectDoc(docId) {
+  // 鍏堜繚瀛樺綋鍓嶆枃妗?
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
+  if (activeDocId.value && editor.value) {
+    await saveCurrentDoc()
+  }
+
+  syncFeedback.value = ''
+  activeDocId.value = docId
+
+  // 鍔犺浇鏂囨。鍐呭
+  try {
+    const res = await fetch(`/api/feishu/docs/${encodeURIComponent(docId)}/content`)
+    if (res.ok) {
+      const json = await res.json()
+      const html = json?.html || json?.content || '<p>绌烘枃妗?/p>'
+      if (editor.value) {
+        editor.value.commands.setContent(html)
+      }
+    }
+  } catch (e) {
+    console.error('[DocEditor] loadDocContent failed:', e)
+    if (editor.value) editor.value.commands.setContent('<p>鍔犺浇鏂囨。鍐呭澶辫触</p>')
+  }
+}
+
+// 鈹€鈹€ 鏂板缓鏈湴鏂囨。 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+async function createLocalDoc() {
+  if (!newDocTitle.value.trim()) return
+  const title = newDocTitle.value.trim()
+  newDocTitle.value = ''
+  showNewDocModal.value = false
+
+  try {
+    const res = await fetch('/api/feishu/docs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, source: 'local' }),
+    })
+    if (res.ok) {
+      const json = await res.json()
+      const newDoc = json?.data ?? json?.doc
+      if (newDoc) {
+        upsertDocMeta(newDoc)
+        selectDoc(newDoc.id)
+      }
+    }
+  } catch (e) {
+    console.error('[DocEditor] createDoc failed:', e)
+  }
+}
+
+// 鈹€鈹€ 缁戝畾椋炰功鏂囨。 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+async function bindFeishuDoc() {
+  const url = feishuDocUrl.value.trim()
+  if (!url) return
+  binding.value = true
+  wikiError.value = ''
+
+  try {
+    // 鍏堥€氳繃鍚庣瑙ｆ瀽閾炬帴绫诲瀷
+    const parseRes = await fetch('/api/feishu/wiki/parse', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    })
+
+    if (!parseRes.ok) {
+      const errBody = await parseRes.json().catch(() => ({}))
+      throw new Error(errBody.error || `HTTP ${parseRes.status}`)
+    }
+
+    const parseJson = await parseRes.json()
+    console.log('[DocEditor] wiki/parse response:', parseJson)
+
+    if (parseJson.type === 'doc') {
+      // 鍗曟枃妗ｉ摼鎺?鈫?鐩存帴缁戝畾
+      await doBindSingleDoc(url)
+    } else if (parseJson.type === 'wiki') {
+      // 鐭ヨ瘑搴撻摼鎺?鈫?灞曠ず鏂囨。鍒楄〃渚涘嬀閫?
+      wikiDocs.value = parseJson.docs || []
+      wikiChecked.value = new Set(wikiDocs.value.map(d => d.objToken))
+      bindMode.value = 'wiki'
+      if (wikiDocs.value.length === 0) {
+        wikiError.value = '璇ョ煡璇嗗簱涓嬫病鏈夋壘鍒版枃妗?
+      }
+    }
+  } catch (e) {
+    console.error('[DocEditor] parse feishu url failed:', e)
+    wikiError.value = e.message
+  } finally {
+    binding.value = false
+  }
+}
+
+// 瀹為檯鎵ц鍗曟枃妗ｇ粦瀹?
+async function doBindSingleDoc(url) {
+  try {
+    const res = await fetch('/api/feishu/docs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source: 'feishu', feishuUrl: url }),
+    })
+    if (res.ok) {
+      const json = await res.json()
+      console.log('[DocEditor] bindFeishuDoc response:', json)
+      const newDoc = json?.data ?? json?.doc
+      if (newDoc) {
+        closeBindModal()
+        upsertDocMeta(newDoc)
+        if (json.pending) {
+          await selectDoc(newDoc.id)
+          syncFeedback.value = json.message || '鏂囦欢澶瑰悓姝ュ凡杞叆鍚庡彴澶勭悊锛屽畬鎴愬悗褰撳墠椤甸潰浼氳嚜鍔ㄥ埛鏂板唴瀹?
+        } else if (json.content) {
+          activeDocId.value = newDoc.id
+          if (editor.value) {
+            editor.value.commands.setContent(json.content.html || '')
+          }
+          lastSyncFromFeishu.value = new Date().toLocaleTimeString('zh-CN')
+          syncFeedback.value = resolveSyncSuccessMessage(json.content)
+        } else {
+          await selectDoc(newDoc.id)
+          if (json.syncError) {
+            syncFeedback.value = json.syncError
+            alert(json.syncError)
+          } else {
+            syncFeedback.value = '姝ｅ湪鎷夊彇椋炰功鏂囨。鍐呭...'
+            const synced = await syncFromFeishu(newDoc.id)
+            if (!synced && syncFeedback.value) {
+              alert(syncFeedback.value)
+            }
+          }
+        }
+      } else {
+        alert('缁戝畾杩斿洖鏁版嵁寮傚父锛? + JSON.stringify(json).substring(0, 200))
+      }
+    } else {
+      const errBody = await res.json().catch(() => ({}))
+      alert('缁戝畾澶辫触锛? + (errBody.error || `HTTP ${res.status}`))
+    }
+  } catch (e) {
+    console.error('[DocEditor] bindFeishuDoc failed:', e)
+    alert('缁戝畾澶辫触锛氬悗绔湇鍔℃湭鍝嶅簲锛岃妫€鏌ユ湇鍔℃槸鍚﹀惎鍔紙绔彛 3088锛?)
+  }
+}
+
+// 鎵归噺缁戝畾鐭ヨ瘑搴撴枃妗?
+async function bindWikiDocs() {
+  const selected = wikiDocs.value.filter(d => wikiChecked.value.has(d.objToken))
+  if (selected.length === 0) {
+    alert('璇疯嚦灏戦€夋嫨涓€涓枃妗?)
+    return
+  }
+
+  binding.value = true
+  try {
+    const res = await fetch('/api/feishu/wiki/bind-batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: selected.map(d => ({ objToken: d.objToken, title: d.title })) }),
+    })
+    if (res.ok) {
+      const json = await res.json()
+      console.log('[DocEditor] bind-batch response:', json)
+      if (json.data && json.data.length > 0) {
+        closeBindModal()
+        docs.value = [...json.data, ...docs.value]
+        // 鍔犺浇绗竴涓枃妗?
+        if (json.data[0]) {
+          selectDoc(json.data[0].id)
+        }
+      }
+    } else {
+      const errBody = await res.json().catch(() => ({}))
+      alert('鎵归噺缁戝畾澶辫触锛? + (errBody.error || `HTTP ${res.status}`))
+    }
+  } catch (e) {
+    console.error('[DocEditor] bindWikiDocs failed:', e)
+    alert('鎵归噺缁戝畾澶辫触锛? + e.message)
+  } finally {
+    binding.value = false
+  }
+}
+
+// 鍏抽棴缁戝畾寮圭獥锛岄噸缃姸鎬?
+function closeBindModal() {
+  showBindModal.value = false
+  feishuDocUrl.value = ''
+  bindMode.value = 'single'
+  wikiDocs.value = []
+  wikiChecked.value = new Set()
+  wikiError.value = ''
+  feishuLoginMode.value = 'qr'
+  feishuLoginTaskId.value = ''
+  feishuLoginPreviewPath.value = ''
+  revokeFeishuLoginPreviewObjectUrl()
+  feishuLoginPreviewUrl.value = ''
+  feishuLoginTaskState.value = ''
+  feishuLoginTaskMessage.value = ''
+  feishuLoginImageError.value = ''
+  stopFeishuShareSessionPolling()
+}
+
+// 鍏ㄩ€?鍙栨秷鍏ㄩ€夌煡璇嗗簱鏂囨。
+function toggleWikiSelectAll() {
+  if (wikiChecked.value.size === wikiDocs.value.length) {
+    wikiChecked.value = new Set()
+  } else {
+    wikiChecked.value = new Set(wikiDocs.value.map(d => d.objToken))
+  }
+}
+
+function toggleWikiCheckedToken(token) {
+  const next = new Set(wikiChecked.value)
+  if (next.has(token)) {
+    next.delete(token)
+  } else {
+    next.add(token)
+  }
+  wikiChecked.value = next
+}
+
+// 鈹€鈹€ 鍒犻櫎鏂囨。 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+async function deleteDoc(docId) {
+  try {
+    await fetch(`/api/feishu/docs/${encodeURIComponent(docId)}`, { method: 'DELETE' })
+    docs.value = docs.value.filter(d => d.id !== docId)
+    if (activeDocId.value === docId) {
+      activeDocId.value = docs.value.length ? docs.value[0].id : null
+      if (editor.value) editor.value.commands.setContent('<p>璇烽€夋嫨涓€涓枃妗ｅ紑濮嬬紪杈?/p>')
+    }
+  } catch (e) {
+    console.error('[DocEditor] deleteDoc failed:', e)
+  }
+}
+
+// 鈹€鈹€ 鎵嬪姩鍚屾椋炰功鏂囨。 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+async function syncFromFeishu(targetDocId = activeDocId.value) {
+  if (!targetDocId) return false
+  const doc = docs.value.find(d => d.id === targetDocId)
+  if (!doc || doc.source !== 'feishu') return false
+
+  syncing.value = true
+  syncFeedback.value = ''
+  try {
+    const res = await fetch(`/api/feishu/docs/${encodeURIComponent(targetDocId)}/sync`, {
+      method: 'POST',
+    })
+    const json = await res.json().catch(() => ({}))
+    if (res.ok) {
+      if (json.pending) {
+        if (json.data) {
+          upsertDocMeta(json.data)
+        }
+        if (json.content && targetDocId === activeDocId.value && editor.value) {
+          editor.value.commands.setContent(json.content.html || '')
+        }
+        syncFeedback.value = json.message || '鏂囦欢澶瑰悓姝ュ凡杞叆鍚庡彴澶勭悊锛屽畬鎴愬悗褰撳墠椤甸潰浼氳嚜鍔ㄥ埛鏂板唴瀹?
+        return true
+      }
+      if (json.ok && json.content) {
+        // 鏇存柊缂栬緫鍣ㄥ唴瀹?        if (targetDocId === activeDocId.value && editor.value) {
+          editor.value.commands.setContent(json.content.html || '')
+        }
+        // 鏇存柊鏂囨。鍏冩暟鎹?        if (json.data) {
+          upsertDocMeta(json.data)
+        }
+        lastSyncFromFeishu.value = new Date().toLocaleTimeString('zh-CN')
+        syncFeedback.value = resolveSyncSuccessMessage(json.content)
+        return true
+      }
+      syncFeedback.value = json.error || '鍚屾杩斿洖涓虹┖锛岃绋嶅悗閲嶈瘯'
+    } else { /*
+      console.error('[DocEditor] sync failed:', res.status)
+      syncFeedback.value = json.error || `鍚屾澶辫触锛圚TTP ${res.status}锛塦
+*/
+      syncFeedback.value = json.error || `Sync failed (HTTP ${res.status})`
+    }
+  } catch (e) {
+    console.error('[DocEditor] syncFromFeishu failed:', e)
+    syncFeedback.value = e?.message || '鍚屾澶辫触锛岃绋嶅悗閲嶈瘯'
+  } finally {
+    syncing.value = false
+  }
+  return false
+}
+
+// 鈹€鈹€ SSE 鐩戝惉椋炰功鍙樻洿 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+let sseSource = null
+function connectSSE() {
+  try {
+    sseSource = new EventSource('/api/feishu/sse')
+    sseSource.addEventListener('doc-update', (e) => {
+      try {
+        const data = JSON.parse(e.data)
+        // 濡傛灉褰撳墠姝ｅ湪缂栬緫杩欎釜鏂囨。锛屾洿鏂板唴瀹?
+        if (data.docId === activeDocId.value && editor.value) {
+          editor.value.commands.setContent(data.html || data.content || '')
+          lastSyncFromFeishu.value = new Date().toLocaleTimeString('zh-CN')
+          syncFeedback.value = ''
+        }
+        // 鏇存柊鍒楄〃涓殑 lastSync
+        const doc = docs.value.find(d => d.id === data.docId)
+        if (doc) doc.lastSync = new Date().toISOString()
+      } catch { /* skip */ }
+    })
+    sseSource.addEventListener('doc-created', (e) => {
+      try {
+        const data = JSON.parse(e.data)
+        if (!docs.value.find(d => d.id === data.id)) {
+          docs.value.unshift(data)
+        }
+      } catch { /* skip */ }
+    })
+    sseSource.addEventListener('doc-sync-error', (e) => {
+      try {
+        const data = JSON.parse(e.data)
+        const doc = docs.value.find(d => d.id === data.docId)
+        if (doc) doc.lastSyncError = data.error || ''
+        if (data.docId === activeDocId.value) {
+          syncFeedback.value = data.error || '鍚屾澶辫触锛岃绋嶅悗閲嶈瘯'
+        }
+      } catch { /* skip */ }
+    })
+  } catch { /* SSE not available, mock mode */ }
+}
+
+// 鈹€鈹€ 宸ュ叿鏍忔搷浣?鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+const showLinkInput = ref(false)
+const linkUrl = ref('')
+
+function setLink() {
+  if (linkUrl.value.trim() && editor.value) {
+    editor.value.chain().focus().setLink({ href: linkUrl.value.trim() }).run()
+  }
+  showLinkInput.value = false
+  linkUrl.value = ''
+}
+
+function insertImage() {
+  const url = prompt('璇疯緭鍏ュ浘鐗?URL锛?)
+  if (url && editor.value) {
+    editor.value.chain().focus().setImage({ src: url }).run()
+  }
+}
+
+function insertTable() {
+  if (editor.value) {
+    editor.value.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
+  }
+}
+
+// 鈹€鈹€ 宸ュ叿鍑芥暟 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+function formatTime(ts) {
+  if (!ts) return ''
+  const d = new Date(ts)
+  if (isNaN(d.getTime())) return ''
+  return d.toLocaleString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
+function sourceLabel(source) {
+  return source === 'feishu' ? '椋炰功' : source === 'local' ? '鏈湴' : source || '鏈湴'
+}
+
+function sourceColor(source) {
+  return source === 'feishu' ? '#0ecb81' : '#848e9c'
+}
+
+// 鈹€鈹€ 鐢熷懡鍛ㄦ湡 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+onMounted(async () => {
+  await loadDocs()
+  await fetchFeishuShareSession()
+  await loadLatestFeishuLoginHistory()
+  // 榛樿閫変腑绗竴涓枃妗?
+  if (docs.value.length && !activeDocId.value) {
+    selectDoc(docs.value[0].id)
+  }
+  connectSSE()
+})
+
+watch(showBindModal, async (open) => {
+  if (open) {
+    await fetchFeishuShareSession()
+    await loadLatestFeishuLoginHistory()
+    await refreshFeishuLoginTask()
+    if (feishuLoginTaskId.value && !feishuSessionReady.value && feishuLoginTaskState.value !== 'failed') {
+      startFeishuShareSessionPolling()
+    }
+    return
+  }
+  stopFeishuShareSessionPolling()
+})
+
+onBeforeUnmount(() => {
+  if (saveTimer) clearTimeout(saveTimer)
+  if (sseSource) sseSource.close()
+  stopFeishuShareSessionPolling()
+  revokeFeishuLoginPreviewObjectUrl()
+})
+</script>
+
+<template>
+  <div class="doc-editor">
+    <!-- 鈺愨晲鈺?宸︿晶锛氭枃妗ｅ垪琛?鈺愨晲鈺?-->
+        <aside class="doc-editor__sidebar">
+      <div class="doc-editor__sidebar-header">
+        <p class="doc-editor__sidebar-kicker">Feishu Workspace</p>
+        <h2 class="doc-editor__sidebar-title">
+          <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/>
+          </svg>
+          鏂囨。宸ヤ綔鍙?        </h2>
+        <p class="doc-editor__sidebar-subtitle">椋炰功瀵煎叆銆佹湰鍦拌崏绋裤€佸悓姝ョ姸鎬侀兘闆嗕腑鍦ㄨ繖閲岋紝涓嶇敤鍐嶉潬闆舵暎鎸夐挳鎵惧叆鍙ｃ€?/p>
+      </div>
+
+      <section class="doc-editor__sidebar-panel">
+        <div class="doc-editor__sidebar-panel-top">
+          <div>
+            <strong>椋炰功瀵煎叆涓績</strong>
+            <p>{{ feishuSessionPanelText }}</p>
+          </div>
+          <span class="doc-editor__status-pill" :class="{ 'is-ready': feishuSessionReady }">
+            {{ feishuSessionTagText }}
+          </span>
+        </div>
+        <div class="doc-editor__sidebar-cta">
+          <button class="doc-editor__action-btn doc-editor__action-btn--primary" type="button" @click="showBindModal = true">
+            缁戝畾椋炰功鏂囨。
+          </button>
+          <button class="doc-editor__action-btn" type="button" @click="showNewDocModal = true">
+            鏂板缓鏈湴鏂囨。
+          </button>
+        </div>
+        <div class="doc-editor__sidebar-stats">
+          <div class="doc-editor__stat-chip">
+            <span>鍏ㄩ儴</span>
+            <strong>{{ docsSummary.total }}</strong>
+          </div>
+          <div class="doc-editor__stat-chip">
+            <span>椋炰功</span>
+            <strong>{{ docsSummary.feishu }}</strong>
+          </div>
+          <div class="doc-editor__stat-chip">
+            <span>鏈湴</span>
+            <strong>{{ docsSummary.local }}</strong>
+          </div>
+          <div class="doc-editor__stat-chip">
+            <span>寮傚父</span>
+            <strong>{{ docsSummary.issues }}</strong>
+          </div>
+        </div>
+      </section>
+
+      <div class="doc-editor__search">
+        <svg class="doc-editor__search-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+        </svg>
+        <input
+          v-model="searchQuery"
+          type="text"
+          placeholder="鎸夋爣棰樻垨鏉ユ簮鎼滅储鏂囨。..."
+          class="doc-editor__search-input"
+        />
+      </div>
+
+      <div class="doc-editor__list-head">
+        <span>鏂囨。鍒楄〃</span>
+        <small>{{ filteredDocs.length }} / {{ docsSummary.total }}</small>
+      </div>
+
+      <div class="doc-editor__source-switch">
+        <button
+          type="button"
+          class="doc-editor__source-switch-btn"
+          :class="{ 'is-active': docSourceFilter === 'all' }"
+          @click="docSourceFilter = 'all'"
+        >
+          鍏ㄩ儴
+        </button>
+        <button
+          type="button"
+          class="doc-editor__source-switch-btn"
+          :class="{ 'is-active': docSourceFilter === 'feishu' }"
+          @click="docSourceFilter = 'feishu'"
+        >
+          椋炰功
+        </button>
+        <button
+          type="button"
+          class="doc-editor__source-switch-btn"
+          :class="{ 'is-active': docSourceFilter === 'local' }"
+          @click="docSourceFilter = 'local'"
+        >
+          鏈湴
+        </button>
+      </div>
+
+      <div class="doc-editor__doc-list">
+        <div v-if="docsLoading" class="doc-editor__empty">
+          <svg class="w-5 h-5 animate-spin" style="color: var(--brand, #0ecb81);" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
+          </svg>
+        </div>
+
+        <div v-else-if="!filteredDocs.length" class="doc-editor__empty">
+          <svg class="doc-editor__empty-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/>
+          </svg>
+          <p>褰撳墠绛涢€変笅娌℃湁鏂囨。</p>
+          <p class="doc-editor__empty-hint">鍙互鍒囨崲鏉ユ簮绛涢€夛紝鎴栫洿鎺ヤ粠涓婃柟瀵煎叆椋炰功鏂囨。銆?/p>
+        </div>
+
+        <div
+          v-for="doc in filteredDocs"
+          :key="doc.id"
+          class="doc-editor__doc-item"
+          :class="{ 'doc-editor__doc-item--active': doc.id === activeDocId }"
+          @click="selectDoc(doc.id)"
+        >
+          <div class="doc-editor__doc-item-icon">
+            <svg v-if="doc.source === 'feishu'" class="w-4 h-4" style="color: #0ecb81;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+            </svg>
+            <svg v-else class="w-4 h-4" style="color: #848e9c;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/>
+            </svg>
+          </div>
+          <div class="doc-editor__doc-item-body">
+            <div class="doc-editor__doc-item-top">
+              <p class="doc-editor__doc-item-title">{{ doc.title || '鏈懡鍚嶆枃妗? }}</p>
+              <span v-if="doc.lastSyncError" class="doc-editor__doc-issue-tag">寮傚父</span>
+            </div>
+            <div class="doc-editor__doc-item-meta">
+              <span class="doc-editor__doc-source" :style="{ color: sourceColor(doc.source) }">
+                {{ sourceLabel(doc.source) }}
+              </span>
+              <span v-if="doc.lastSaved">淇濆瓨浜?{{ formatTime(doc.lastSaved) }}</span>
+            </div>
+          </div>
+          <button
+            class="doc-editor__doc-delete"
+            title="鍒犻櫎鏂囨。"
+            @click.stop="deleteDoc(doc.id)"
+          >
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="doc-editor__sidebar-footer">
+        <span>{{ docsSummary.feishu }} 涓涔︽枃妗?/span>
+        <span>{{ docsSummary.local }} 涓湰鍦版枃妗?/span>
+      </div>
+    </aside>
+
+        <main class="doc-editor__main">
+      <div v-if="!activeDoc" class="doc-editor__no-doc">
+        <div class="doc-editor__no-doc-card">
+          <p class="doc-editor__sidebar-kicker">Document Workspace</p>
+          <h3>鍏堥€夋嫨涓€浠芥枃妗ｏ紝鍐嶅紑濮嬬紪杈?/h3>
+          <p>椋炰功瀵煎叆鏇撮€傚悎鍏变韩璧勬枡鍜屽湪绾垮崗浣滐紝鏈湴鏂囨。鏇撮€傚悎琛ュ厖鎬荤粨銆佷細璁邯瑕佸拰鑽夌鏁寸悊銆?/p>
+          <div class="doc-editor__empty-actions">
+            <button class="doc-editor__action-btn doc-editor__action-btn--primary" type="button" @click="showBindModal = true">缁戝畾椋炰功鏂囨。</button>
+            <button class="doc-editor__action-btn" type="button" @click="showNewDocModal = true">鏂板缓鏈湴鏂囨。</button>
+          </div>
+        </div>
+      </div>
+
+      <template v-else>
+        <div class="doc-editor__doc-hero">
+          <div class="doc-editor__doc-hero-main">
+            <p class="doc-editor__doc-kicker">{{ activeDocSourceText }}</p>
+            <h1 class="doc-editor__doc-name">{{ activeDoc.title || '鏈懡鍚嶆枃妗? }}</h1>
+            <p class="doc-editor__doc-summary">{{ activeDocSummaryText }}</p>
+            <div class="doc-editor__doc-meta-grid">
+              <div v-for="item in activeDocMetaItems" :key="item.label" class="doc-editor__meta-card">
+                <span>{{ item.label }}</span>
+                <strong>{{ item.value }}</strong>
+              </div>
+            </div>
+          </div>
+          <div class="doc-editor__doc-hero-actions">
+            <span v-if="saving" class="doc-editor__saving">
+              <svg class="w-3 h-3 animate-spin" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
+              </svg>
+              鑷姩淇濆瓨涓?..
+            </span>
+            <button
+              v-if="activeDoc.source === 'feishu'"
+              class="doc-editor__action-btn doc-editor__action-btn--primary"
+              :disabled="syncing"
+              @click="syncFromFeishu()"
+            >
+              {{ syncing ? '鍚屾涓?..' : '绔嬪嵆鍚屾椋炰功' }}
+            </button>
+            <button class="doc-editor__action-btn" type="button" @click="showBindModal = true">瀵煎叆鏇村鏂囨。</button>
+          </div>
+        </div>
+
+        <div v-if="syncFeedback || activeDocSyncError" class="doc-editor__notice-stack">
+          <div v-if="syncFeedback" class="doc-editor__sync-feedback">
+            {{ syncFeedback }}
+          </div>
+          <div v-if="activeDocSyncError" class="doc-editor__sync-feedback doc-editor__sync-feedback--error">
+            {{ activeDocSyncError }}
+          </div>
+        </div>
+
+        <div class="doc-editor__toolbar">
+
+          <!-- 鏍囬 -->
+          <select class="doc-editor__tool-select" @change="e => editor?.chain().focus().toggleHeading({ level: parseInt(e.target.value) || 0 }).run()">
+            <option value="0">姝ｆ枃</option>
+            <option value="1">鏍囬 1</option>
+            <option value="2">鏍囬 2</option>
+            <option value="3">鏍囬 3</option>
+          </select>
+          <div class="doc-editor__tool-divider" />
+          <!-- 鍩虹鏍煎紡 -->
+          <button
+            class="doc-editor__tool-btn"
+            :class="{ 'doc-editor__tool-btn--active': editor?.isActive('bold') }"
+            title="鍔犵矖"
+            @click="editor?.chain().focus().toggleBold().run()"
+          ><b>B</b></button>
+          <button
+            class="doc-editor__tool-btn"
+            :class="{ 'doc-editor__tool-btn--active': editor?.isActive('italic') }"
+            title="鏂滀綋"
+            @click="editor?.chain().focus().toggleItalic().run()"
+          ><i>I</i></button>
+          <button
+            class="doc-editor__tool-btn"
+            :class="{ 'doc-editor__tool-btn--active': editor?.isActive('underline') }"
+            title="涓嬪垝绾?
+            @click="editor?.chain().focus().toggleUnderline().run()"
+          ><u>U</u></button>
+          <button
+            class="doc-editor__tool-btn"
+            :class="{ 'doc-editor__tool-btn--active': editor?.isActive('strike') }"
+            title="鍒犻櫎绾?
+            @click="editor?.chain().focus().toggleStrike().run()"
+          ><s>S</s></button>
+          <button
+            class="doc-editor__tool-btn"
+            :class="{ 'doc-editor__tool-btn--active': editor?.isActive('highlight') }"
+            title="楂樹寒"
+            @click="editor?.chain().focus().toggleHighlight().run()"
+          ><mark>H</mark></button>
+          <button
+            class="doc-editor__tool-btn"
+            :class="{ 'doc-editor__tool-btn--active': editor?.isActive('code') }"
+            title="琛屽唴浠ｇ爜"
+            @click="editor?.chain().focus().toggleCode().run()"
+          ><code>&lt;/&gt;</code></button>
+          <div class="doc-editor__tool-divider" />
+          <!-- 瀵归綈 -->
+          <button
+            class="doc-editor__tool-btn"
+            :class="{ 'doc-editor__tool-btn--active': editor?.isActive({ textAlign: 'left' }) }"
+            title="宸﹀榻?
+            @click="editor?.chain().focus().setTextAlign('left').run()"
+          >猥?/button>
+          <button
+            class="doc-editor__tool-btn"
+            :class="{ 'doc-editor__tool-btn--active': editor?.isActive({ textAlign: 'center' }) }"
+            title="灞呬腑"
+            @click="editor?.chain().focus().setTextAlign('center').run()"
+          >鈽?/button>
+          <button
+            class="doc-editor__tool-btn"
+            :class="{ 'doc-editor__tool-btn--active': editor?.isActive({ textAlign: 'right' }) }"
+            title="鍙冲榻?
+            @click="editor?.chain().focus().setTextAlign('right').run()"
+          >猥?/button>
+          <div class="doc-editor__tool-divider" />
+          <!-- 鍒楄〃 -->
+          <button
+            class="doc-editor__tool-btn"
+            :class="{ 'doc-editor__tool-btn--active': editor?.isActive('bulletList') }"
+            title="鏃犲簭鍒楄〃"
+            @click="editor?.chain().focus().toggleBulletList().run()"
+          >鈥⑩墶</button>
+          <button
+            class="doc-editor__tool-btn"
+            :class="{ 'doc-editor__tool-btn--active': editor?.isActive('orderedList') }"
+            title="鏈夊簭鍒楄〃"
+            @click="editor?.chain().focus().toggleOrderedList().run()"
+          >1.</button>
+          <button
+            class="doc-editor__tool-btn"
+            :class="{ 'doc-editor__tool-btn--active': editor?.isActive('taskList') }"
+            title="浠诲姟鍒楄〃"
+            @click="editor?.chain().focus().toggleTaskList().run()"
+          >鈽?/button>
+          <div class="doc-editor__tool-divider" />
+          <!-- 鎻掑叆 -->
+          <button class="doc-editor__tool-btn" title="寮曠敤鍧? @click="editor?.chain().focus().toggleBlockquote().run()">鉂?/button>
+          <button class="doc-editor__tool-btn" title="浠ｇ爜鍧? @click="editor?.chain().focus().toggleCodeBlock().run()">鉄ㄢ煩</button>
+          <button class="doc-editor__tool-btn" title="鍒嗗壊绾? @click="editor?.chain().focus().setHorizontalRule().run()">鈥?/button>
+          <button class="doc-editor__tool-btn" title="琛ㄦ牸" @click="insertTable()">鈯?/button>
+          <button class="doc-editor__tool-btn" title="鍥剧墖" @click="insertImage()">馃柤</button>
+          <!-- 閾炬帴 -->
+          <template v-if="!showLinkInput">
+            <button
+              class="doc-editor__tool-btn"
+              :class="{ 'doc-editor__tool-btn--active': editor?.isActive('link') }"
+              title="鎻掑叆閾炬帴"
+              @click="showLinkInput = true"
+            >馃敆</button>
+          </template>
+          <template v-else>
+            <input
+              v-model="linkUrl"
+              type="url"
+              placeholder="杈撳叆閾炬帴 URL"
+              class="doc-editor__link-input"
+              @keydown.enter="setLink"
+              @keydown.escape="showLinkInput = false; linkUrl = ''"
+            />
+            <button class="doc-editor__tool-btn" title="纭" @click="setLink">鉁?/button>
+          </template>
+          <div class="doc-editor__tool-divider" />
+          <!-- 鎾ら攢/閲嶅仛 -->
+          <button class="doc-editor__tool-btn" title="鎾ら攢" @click="editor?.chain().focus().undo().run()">鈫?/button>
+          <button class="doc-editor__tool-btn" title="閲嶅仛" @click="editor?.chain().focus().redo().run()">鈫?/button>
+        </div>
+
+        <!-- TipTap 缂栬緫鍖哄煙 -->
+        <div class="doc-editor__editor-area">
+          <EditorContent :editor="editor" class="doc-editor__content" />
+        </div>
+      </template>
+    </main>
+
+    <!-- 鈺愨晲鈺?鏂板缓鏂囨。寮圭獥 鈺愨晲鈺?-->
+    <Teleport to="body">
+      <div v-if="showNewDocModal" class="doc-editor__overlay" @click.self="showNewDocModal = false">
+        <div class="doc-editor__modal">
+          <h3 class="doc-editor__modal-title">鏂板缓鏈湴鏂囨。</h3>
+          <input
+            v-model="newDocTitle"
+            type="text"
+            placeholder="鏂囨。鏍囬"
+            class="doc-editor__modal-input"
+            @keydown.enter="createLocalDoc"
+          />
+          <div class="doc-editor__modal-actions">
+            <button class="doc-editor__modal-btn doc-editor__modal-btn--cancel" @click="showNewDocModal = false">鍙栨秷</button>
+            <button class="doc-editor__modal-btn doc-editor__modal-btn--primary" @click="createLocalDoc">鍒涘缓</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- 鈺愨晲鈺?缁戝畾椋炰功鏂囨。寮圭獥 鈺愨晲鈺?-->
+            <DocEditorFeishuBindModal
+      :open="showBindModal"
+      :bind-mode="bindMode"
+      :bind-guide-steps="bindGuideSteps"
+      :feishu-session-panel-text="feishuSessionPanelText"
+      :feishu-session-tag-text="feishuSessionTagText"
+      :feishu-session-ready="feishuSessionReady"
+      :feishu-session-loading="feishuSessionLoading"
+      :feishu-login-starting="feishuLoginStarting"
+      :should-show-feishu-login-preview="shouldShowFeishuLoginPreview"
+      :feishu-login-task-id="feishuLoginTaskId"
+      :feishu-login-task-state="feishuLoginTaskState"
+      :feishu-login-task-message="feishuLoginTaskMessage"
+      :feishu-login-image-error="feishuLoginImageError"
+      :feishu-login-preview-url="feishuLoginPreviewUrl"
+      :feishu-doc-url="feishuDocUrl"
+      :binding="binding"
+      :wiki-error="wikiError"
+      :wiki-docs="wikiDocs"
+      :wiki-selected-count="wikiSelectedCount"
+      :wiki-checked-tokens="wikiCheckedTokens"
+      @close="closeBindModal"
+      @update:bind-mode="bindMode = $event"
+      @update:feishu-doc-url="feishuDocUrl = $event"
+      @start-login="startFeishuShareLogin"
+      @refresh-session="fetchFeishuShareSession(currentShareUrl)"
+      @refresh-login-task="refreshFeishuLoginTask()"
+      @bind="bindFeishuDoc"
+      @bind-wiki="bindWikiDocs"
+      @toggle-wiki-select-all="toggleWikiSelectAll"
+      @toggle-wiki-token="toggleWikiCheckedToken"
+      @preview-error="handleFeishuPreviewError"
+      @preview-load="handleFeishuPreviewLoad"
+    />
+  </div>
+</template>
+
+<style scoped>
+/* 鈹€鈹€ 涓诲竷灞€ 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
+.doc-editor {
+  display: flex;
+  height: 100%;
+  gap: 0;
+}
+
+/* 鈹€鈹€ 宸︿晶鏂囨。鍒楄〃 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
+.doc-editor__sidebar {
+  width: 260px;
+  min-width: 260px;
+  border-right: 1px solid rgba(0, 0, 0, 0.08);
+  display: flex;
+  flex-direction: column;
+  background: #fafbfc;
+}
+
+.doc-editor__sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 14px 12px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.doc-editor__sidebar-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #1e2329;
+}
+
+.doc-editor__sidebar-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.doc-editor__icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: #474d56;
+  cursor: pointer;
+  transition: all 0.12s;
+}
+.doc-editor__icon-btn:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: #1e2329;
+}
+
+/* 鈹€鈹€ 鎼滅储 鈹€鈹€ */
+.doc-editor__search {
+  position: relative;
+  padding: 8px 14px;
+}
+.doc-editor__search-icon {
+  position: absolute;
+  left: 24px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 14px;
+  height: 14px;
+  color: #848e9c;
+}
+.doc-editor__search-input {
+  width: 100%;
+  padding: 6px 8px 6px 30px;
+  font-size: 12px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 6px;
+  background: #fff;
+  color: #1e2329;
+  outline: none;
+  transition: border-color 0.15s;
+}
+.doc-editor__search-input:focus {
+  border-color: var(--brand, #0ecb81);
+}
+.doc-editor__search-input::placeholder {
+  color: #848e9c;
+}
+
+/* 鈹€鈹€ 鏂囨。鍒楄〃 鈹€鈹€ */
+.doc-editor__doc-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 8px;
+}
+
+.doc-editor__doc-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.12s;
+  position: relative;
+}
+.doc-editor__doc-item:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+.doc-editor__doc-item--active {
+  background: rgba(14, 203, 129, 0.08);
+}
+.doc-editor__doc-item--active .doc-editor__doc-item-title {
+  color: #0ecb81;
+  font-weight: 600;
+}
+
+.doc-editor__doc-item-icon {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.doc-editor__doc-item-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.doc-editor__doc-item-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: #1e2329;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.doc-editor__doc-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 10px;
+  color: #848e9c;
+}
+
+.doc-editor__doc-source {
+  font-weight: 600;
+  font-size: 10px;
+}
+
+.doc-editor__doc-delete {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  border: none;
+  background: transparent;
+  color: #848e9c;
+  cursor: pointer;
+  transition: all 0.12s;
+}
+.doc-editor__doc-item:hover .doc-editor__doc-delete {
+  display: flex;
+}
+.doc-editor__doc-delete:hover {
+  background: rgba(246, 70, 93, 0.1);
+  color: #f6465d;
+}
+
+/* 鈹€鈹€ 绌烘€?鈹€鈹€ */
+.doc-editor__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 20px;
+  color: #848e9c;
+  font-size: 12px;
+  text-align: center;
+  gap: 4px;
+}
+.doc-editor__empty-icon {
+  width: 32px;
+  height: 32px;
+  margin-bottom: 4px;
+  opacity: 0.4;
+}
+.doc-editor__empty-hint {
+  font-size: 11px;
+  opacity: 0.6;
+  margin-top: 4px;
+}
+
+/* 鈹€鈹€ 渚ф爮搴曢儴 鈹€鈹€ */
+.doc-editor__sidebar-footer {
+  padding: 10px 14px;
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+  font-size: 11px;
+  color: #848e9c;
+  text-align: center;
+}
+
+/* 鈹€鈹€ 鍙充晶缂栬緫鍣ㄤ富浣?鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
+.doc-editor__main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: #fff;
+}
+
+/* 鏃犳枃妗ｉ€変腑 */
+.doc-editor__no-doc {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #848e9c;
+}
+.doc-editor__no-doc-icon {
+  width: 48px;
+  height: 48px;
+  opacity: 0.25;
+}
+
+/* 鈹€鈹€ 鏂囨。鏍囬鏍?鈹€鈹€ */
+.doc-editor__doc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 20px 0;
+}
+
+.doc-editor__doc-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.doc-editor__sync-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 10px;
+  font-weight: 600;
+  background: rgba(14, 203, 129, 0.08);
+  color: #0ecb81;
+}
+.doc-editor__sync-badge--local {
+  background: rgba(132, 142, 156, 0.08);
+  color: #848e9c;
+}
+.doc-editor__sync-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(14, 203, 129, 0.3);
+  background: rgba(14, 203, 129, 0.06);
+  color: #0ecb81;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.doc-editor__sync-btn:hover:not(:disabled) {
+  background: rgba(14, 203, 129, 0.12);
+  border-color: rgba(14, 203, 129, 0.5);
+}
+.doc-editor__sync-btn--loading {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.doc-editor__sync-time {
+  font-size: 10px;
+  color: #848e9c;
+}
+
+.doc-editor__saving {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--brand, #0ecb81);
+  font-weight: 500;
+}
+
+/* 鈹€鈹€ 宸ュ叿鏍?鈹€鈹€ */
+.doc-editor__sync-feedback {
+  margin: 8px 20px 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(14, 203, 129, 0.08);
+  color: #0d7a53;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.doc-editor__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 20px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  flex-wrap: wrap;
+}
+
+.doc-editor__tool-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 28px;
+  border-radius: 5px;
+  border: none;
+  background: transparent;
+  color: #474d56;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.1s;
+  font-family: inherit;
+}
+.doc-editor__tool-btn:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: #1e2329;
+}
+.doc-editor__tool-btn--active {
+  background: rgba(14, 203, 129, 0.1);
+  color: #0ecb81;
+}
+
+.doc-editor__tool-select {
+  padding: 3px 6px;
+  font-size: 11px;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: 5px;
+  background: #fff;
+  color: #474d56;
+  outline: none;
+  cursor: pointer;
+}
+.doc-editor__tool-select:focus {
+  border-color: var(--brand, #0ecb81);
+}
+
+.doc-editor__tool-divider {
+  width: 1px;
+  height: 18px;
+  background: rgba(0, 0, 0, 0.08);
+  margin: 0 4px;
+}
+
+.doc-editor__link-input {
+  width: 160px;
+  padding: 3px 8px;
+  font-size: 11px;
+  border: 1px solid var(--brand, #0ecb81);
+  border-radius: 5px;
+  outline: none;
+  color: #1e2329;
+}
+
+/* 鈹€鈹€ 缂栬緫鍖哄煙 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
+.doc-editor__editor-area {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0;
+}
+
+.doc-editor__content {
+  padding: 24px 32px;
+  max-width: 860px;
+  margin: 0 auto;
+  min-height: 400px;
+  font-size: 14px;
+  line-height: 1.75;
+  color: #1e2329;
+}
+
+/* 鈹€鈹€ TipTap 鍐呭鏍峰紡 鈹€鈹€ */
+.doc-editor__content :deep(.tiptap) {
+  outline: none;
+}
+
+.doc-editor__content :deep(.tiptap p.is-editor-empty:first-child::before) {
+  content: attr(data-placeholder);
+  float: left;
+  color: #c0c4cc;
+  pointer-events: none;
+  height: 0;
+}
+
+.doc-editor__content :deep(.tiptap h1) {
+  font-size: 24px;
+  font-weight: 700;
+  margin: 0 0 12px;
+  color: #1e2329;
+  line-height: 1.4;
+}
+.doc-editor__content :deep(.tiptap h2) {
+  font-size: 20px;
+  font-weight: 700;
+  margin: 0 0 10px;
+  color: #1e2329;
+  line-height: 1.4;
+}
+.doc-editor__content :deep(.tiptap h3) {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0 0 8px;
+  color: #1e2329;
+  line-height: 1.5;
+}
+.doc-editor__content :deep(.tiptap p) {
+  margin: 0 0 8px;
+}
+.doc-editor__content :deep(.tiptap ul),
+.doc-editor__content :deep(.tiptap ol) {
+  padding-left: 20px;
+  margin: 0 0 8px;
+}
+.doc-editor__content :deep(.tiptap blockquote) {
+  border-left: 3px solid var(--brand, #0ecb81);
+  padding-left: 14px;
+  margin: 0 0 8px;
+  color: #474d56;
+  font-style: italic;
+}
+.doc-editor__content :deep(.tiptap pre) {
+  background: #f5f5f5;
+  border-radius: 6px;
+  padding: 12px 16px;
+  font-family: 'SF Mono', 'Menlo', 'Consolas', monospace;
+  font-size: 13px;
+  margin: 0 0 8px;
+  overflow-x: auto;
+}
+.doc-editor__content :deep(.tiptap code) {
+  background: rgba(0, 0, 0, 0.06);
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-size: 13px;
+  font-family: 'SF Mono', 'Menlo', 'Consolas', monospace;
+}
+.doc-editor__content :deep(.tiptap pre code) {
+  background: none;
+  padding: 0;
+}
+.doc-editor__content :deep(.tiptap hr) {
+  border: none;
+  border-top: 1px solid rgba(0, 0, 0, 0.1);
+  margin: 16px 0;
+}
+.doc-editor__content :deep(.tiptap img) {
+  max-width: 100%;
+  border-radius: 8px;
+  margin: 8px 0;
+}
+.doc-editor__content :deep(.tiptap a) {
+  color: var(--brand, #0ecb81);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.doc-editor__content :deep(.tiptap table) {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 12px 0;
+}
+.doc-editor__content :deep(.tiptap th),
+.doc-editor__content :deep(.tiptap td) {
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  padding: 6px 10px;
+  font-size: 13px;
+  text-align: left;
+}
+.doc-editor__content :deep(.tiptap th) {
+  background: #f5f5f5;
+  font-weight: 600;
+}
+.doc-editor__content :deep(.tiptap mark) {
+  background: rgba(240, 185, 11, 0.25);
+  border-radius: 2px;
+  padding: 0 2px;
+}
+
+/* 浠诲姟鍒楄〃 */
+.doc-editor__content :deep(.tiptap ul[data-type="taskList"]) {
+  list-style: none;
+  padding-left: 4px;
+}
+.doc-editor__content :deep(.tiptap ul[data-type="taskList"] li) {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.doc-editor__content :deep(.tiptap ul[data-type="taskList"] li label) {
+  margin-top: 3px;
+}
+.doc-editor__content :deep(.tiptap ul[data-type="taskList"] li label input[type="checkbox"]) {
+  accent-color: var(--brand, #0ecb81);
+  width: 14px;
+  height: 14px;
+}
+
+/* 鈹€鈹€ 寮圭獥 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
+.doc-editor__overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+}
+
+.doc-editor__modal {
+  background: #fff;
+  border-radius: 12px;
+  padding: 24px;
+  width: 400px;
+  max-width: 90vw;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.15);
+}
+
+.doc-editor__modal-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #1e2329;
+  margin: 0 0 16px;
+}
+
+.doc-editor__modal-hint {
+  font-size: 12px;
+  color: #848e9c;
+  margin: -8px 0 12px;
+}
+
+.doc-editor__feishu-session {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: rgba(14, 203, 129, 0.06);
+  border: 1px solid rgba(14, 203, 129, 0.14);
+}
+
+.doc-editor__feishu-session-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #1e2329;
+}
+
+.doc-editor__feishu-session-hint {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #5b6573;
+  line-height: 1.5;
+}
+
+.doc-editor__feishu-preview {
+  margin: 0 0 12px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: linear-gradient(180deg, rgba(248, 250, 252, 0.96) 0%, rgba(241, 245, 249, 0.92) 100%);
+}
+
+.doc-editor__feishu-preview__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: #475569;
+}
+
+.doc-editor__feishu-preview__head strong {
+  color: #1e2329;
+}
+
+.doc-editor__feishu-preview__image {
+  display: block;
+  width: 100%;
+  max-height: 520px;
+  object-fit: contain;
+  margin: 0 auto;
+  padding: 10px;
+  box-sizing: border-box;
+  border-radius: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.doc-editor__modal-input {
+  width: 100%;
+  padding: 10px 12px;
+  font-size: 13px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 8px;
+  outline: none;
+  color: #1e2329;
+  margin-bottom: 16px;
+  transition: border-color 0.15s;
+  box-sizing: border-box;
+}
+.doc-editor__modal-input:focus {
+  border-color: var(--brand, #0ecb81);
+}
+
+.doc-editor__modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.doc-editor__modal-btn {
+  padding: 7px 16px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 8px;
+  border: none;
+  cursor: pointer;
+  transition: all 0.12s;
+}
+.doc-editor__modal-btn--cancel {
+  background: rgba(0, 0, 0, 0.04);
+  color: #474d56;
+}
+.doc-editor__modal-btn--cancel:hover {
+  background: rgba(0, 0, 0, 0.08);
+}
+.doc-editor__modal-btn--primary {
+  background: var(--brand, #0ecb81);
+  color: #fff;
+}
+.doc-editor__modal-btn--primary:hover {
+  opacity: 0.9;
+}
+.doc-editor__modal-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.doc-editor__sidebar {
+  width: 320px;
+  min-width: 320px;
+  background:
+    radial-gradient(circle at top left, rgba(14, 203, 129, 0.08), transparent 36%),
+    linear-gradient(180deg, #fafefd 0%, #f7fafc 100%);
+}
+
+.doc-editor__sidebar-header {
+  display: block;
+  padding: 22px 18px 14px;
+}
+
+.doc-editor__sidebar-kicker {
+  margin: 0 0 8px;
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  font-weight: 800;
+  color: #0f9f6e;
+}
+
+.doc-editor__sidebar-subtitle {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #667085;
+}
+
+.doc-editor__sidebar-panel {
+  margin: 0 14px 12px;
+  padding: 16px;
+  border-radius: 18px;
+  border: 1px solid rgba(15, 159, 110, 0.14);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(240, 251, 247, 0.94));
+  box-shadow: 0 12px 30px rgba(15, 159, 110, 0.08);
+}
+
+.doc-editor__sidebar-panel-top,
+.doc-editor__bind-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.doc-editor__sidebar-panel-top strong,
+.doc-editor__bind-card-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #101828;
+}
+
+.doc-editor__sidebar-panel-top p,
+.doc-editor__bind-card-text {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.65;
+  color: #667085;
+}
+
+.doc-editor__status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.06);
+  color: #475467;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.doc-editor__status-pill.is-ready {
+  background: rgba(15, 159, 110, 0.12);
+  color: #0f9f6e;
+}
+
+.doc-editor__sidebar-cta,
+.doc-editor__bind-card-actions,
+.doc-editor__empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.doc-editor__sidebar-cta {
+  margin-top: 14px;
+}
+
+.doc-editor__action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 9px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.9);
+  color: #1e2329;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.doc-editor__action-btn:hover,
+.doc-editor__source-switch-btn:hover {
+  transform: translateY(-1px);
+}
+
+.doc-editor__action-btn--primary {
+  border-color: rgba(15, 159, 110, 0.2);
+  background: linear-gradient(135deg, #0f9f6e, #22c55e);
+  color: white;
+  box-shadow: 0 12px 24px rgba(15, 159, 110, 0.18);
+}
+
+.doc-editor__sidebar-stats,
+.doc-editor__doc-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.doc-editor__sidebar-stats {
+  margin-top: 14px;
+}
+
+.doc-editor__stat-chip,
+.doc-editor__meta-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.doc-editor__stat-chip span,
+.doc-editor__meta-card span {
+  font-size: 11px;
+  color: #667085;
+}
+
+.doc-editor__stat-chip strong,
+.doc-editor__meta-card strong {
+  font-size: 18px;
+  font-weight: 800;
+  color: #101828;
+}
+
+.doc-editor__list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 14px 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #475467;
+}
+
+.doc-editor__source-switch {
+  display: flex;
+  gap: 8px;
+  padding: 10px 14px 0;
+}
+
+.doc-editor__source-switch-btn {
+  flex: 1;
+  min-height: 34px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.78);
+  color: #667085;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.doc-editor__source-switch-btn.is-active {
+  border-color: rgba(15, 159, 110, 0.22);
+  background: rgba(15, 159, 110, 0.12);
+  color: #0f9f6e;
+}
+
+.doc-editor__doc-list {
+  padding: 8px 10px 12px;
+}
+
+.doc-editor__doc-item {
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.04);
+}
+
+.doc-editor__doc-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.doc-editor__doc-issue-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.12);
+  color: #dc2626;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.doc-editor__sidebar-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  text-align: left;
+}
+
+.doc-editor__main {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(248, 250, 252, 0.98));
+}
+
+.doc-editor__no-doc {
+  padding: 28px;
+}
+
+.doc-editor__no-doc-card {
+  max-width: 560px;
+  padding: 28px;
+  border-radius: 26px;
+  border: 1px solid rgba(15, 159, 110, 0.14);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(240, 251, 247, 0.94));
+  box-shadow: 0 18px 42px rgba(15, 159, 110, 0.1);
+  text-align: left;
+}
+
+.doc-editor__no-doc-card h3 {
+  margin: 8px 0 10px;
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  color: #101828;
+}
+
+.doc-editor__no-doc-card p:last-of-type {
+  margin: 0 0 18px;
+  font-size: 14px;
+  line-height: 1.75;
+  color: #667085;
+}
+
+.doc-editor__doc-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 18px;
+  padding: 20px 20px 12px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.doc-editor__doc-kicker {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #0f9f6e;
+}
+
+.doc-editor__doc-name {
+  margin: 8px 0 10px;
+  font-size: 30px;
+  line-height: 1.08;
+  letter-spacing: -0.04em;
+  color: #101828;
+}
+
+.doc-editor__doc-summary {
+  margin: 0 0 14px;
+  max-width: 760px;
+  font-size: 13px;
+  line-height: 1.75;
+  color: #667085;
+}
+
+.doc-editor__doc-hero-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.doc-editor__notice-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 12px 20px 0;
+}
+
+.doc-editor__sync-feedback {
+  margin: 0;
+}
+
+.doc-editor__sync-feedback--error {
+  background: rgba(239, 68, 68, 0.1);
+  color: #c62828;
+}
+
+.doc-editor__toolbar {
+  margin-top: 12px;
+}
+
+.doc-editor__modal--wide {
+  width: min(1040px, 92vw);
+  max-height: 90vh;
+  padding: 0;
+  overflow: hidden;
+}
+
+.doc-editor__modal-shell {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  max-height: 90vh;
+}
+
+.doc-editor__bind-guide {
+  padding: 24px 20px;
+  border-right: 1px solid rgba(15, 23, 42, 0.06);
+  background: linear-gradient(180deg, rgba(248, 250, 252, 0.96), rgba(240, 251, 247, 0.92));
+}
+
+.doc-editor__bind-guide-header .doc-editor__modal-title {
+  margin-bottom: 10px;
+}
+
+.doc-editor__bind-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.doc-editor__bind-step {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: 12px;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  background: rgba(255, 255, 255, 0.82);
+}
+
+.doc-editor__bind-step.is-active {
+  border-color: rgba(15, 159, 110, 0.2);
+  background: rgba(15, 159, 110, 0.08);
+}
+
+.doc-editor__bind-step.is-done {
+  border-color: rgba(15, 159, 110, 0.18);
+}
+
+.doc-editor__bind-step-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.06);
+  color: #475467;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.doc-editor__bind-step.is-active .doc-editor__bind-step-index,
+.doc-editor__bind-step.is-done .doc-editor__bind-step-index {
+  background: rgba(15, 159, 110, 0.16);
+  color: #0f9f6e;
+}
+
+.doc-editor__bind-step strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 800;
+  color: #101828;
+}
+
+.doc-editor__bind-step p {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #667085;
+}
+
+.doc-editor__bind-note {
+  margin-top: 18px;
+  padding: 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.doc-editor__bind-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+  overflow-y: auto;
+}
+
+.doc-editor__bind-card {
+  padding: 18px;
+  border-radius: 20px;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.05);
+}
+
+.doc-editor__bind-card--fill {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.doc-editor__bind-preview-status,
+.doc-editor__bind-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.doc-editor__bind-preview-status {
+  margin: 0 0 12px;
+}
+
+.doc-editor__bind-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.06);
+  color: #475467;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.doc-editor__modal-input--large {
+  min-height: 92px;
+  resize: vertical;
+  margin-bottom: 0;
+}
+
+.doc-editor__modal-actions--between {
+  justify-content: space-between;
+  align-items: center;
+}
+
+.doc-editor__bind-error {
+  margin: 12px 0 0;
+  color: #dc2626;
+  font-size: 13px;
+}
+
+.doc-editor__bind-select-all {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 10px 0 14px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+  font-size: 13px;
+  font-weight: 600;
+  color: #475467;
+}
+
+.doc-editor__bind-doc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 360px;
+  margin-top: 14px;
+  overflow-y: auto;
+}
+
+.doc-editor__bind-doc-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(248, 250, 252, 0.92);
+  border: 1px solid rgba(15, 23, 42, 0.05);
+  font-size: 13px;
+  color: #1e2329;
+  cursor: pointer;
+}
+
+.doc-editor__feishu-preview__image {
+  max-height: 420px;
+}
+
+@media (max-width: 1180px) {
+  .doc-editor {
+    flex-direction: column;
+  }
+
+  .doc-editor__sidebar {
+    width: auto;
+    min-width: 0;
+    border-right: none;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+  }
+
+  .doc-editor__modal-shell,
+  .doc-editor__doc-hero {
+    grid-template-columns: 1fr;
+  }
+
+  .doc-editor__doc-hero-actions {
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 720px) {
+  .doc-editor__sidebar-stats,
+  .doc-editor__doc-meta-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .doc-editor__source-switch {
+    overflow-x: auto;
+  }
+
+  .doc-editor__bind-body,
+  .doc-editor__bind-guide {
+    padding: 18px;
+  }
+
+  .doc-editor__modal-actions--between {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+</style>

@@ -1,0 +1,771 @@
+<script setup>
+/**
+ * CrisisRadar.vue v2 — Chameleon 危机雷达
+ *
+ * v2 改动：
+ *  - 接入 chameleon-pr-mock-data.json 数据
+ *  - 四区布局：总览卡片 + 危机预警列表 + 媒体监控 + 实时预警流
+ *  - 所有颜色使用 design tokens 变量
+ */
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import MOCK_DATA from '../../data/chameleon-pr-mock-data.json'
+
+// ── 枚举映射 ──
+const crisisLevelMap = MOCK_DATA.enums.crisisLevel
+const sentimentTrendMap = MOCK_DATA.enums.sentimentTrend
+const alertLevelMap = MOCK_DATA.enums.alertLevel
+const spreadScopeMap = MOCK_DATA.enums.spreadScope
+
+// ── 数据源 ──
+const crisisItems = ref(MOCK_DATA.crisisRadar.items)
+const sentimentPulse = ref(MOCK_DATA.sentimentPulse)
+const mediaSources = ref(MOCK_DATA.mediaWatch.sources)
+const alertItems = ref(MOCK_DATA.alertStream.items)
+const timelineNodes = ref(MOCK_DATA.crisisTimeline.nodes)
+
+// ── 选中的危机事件（用于展示时间线） ──
+const selectedCrisisId = ref(MOCK_DATA.crisisTimeline.eventId)
+
+// ── 总览卡片计算 ──
+const overviewStats = computed(() => {
+  const redCount = crisisItems.value.filter(i => i.crisisLevel === 'RED').length
+  const orangeCount = crisisItems.value.filter(i => i.crisisLevel === 'ORANGE').length
+  const totalAlerts = redCount + orangeCount
+  const totalMentions = mediaSources.value.reduce((sum, s) => sum + s.mentionCount, 0)
+  return {
+    sentimentIndex: sentimentPulse.value.overallSentiment.index,
+    sentimentTrend: sentimentPulse.value.overallSentiment.trend,
+    delta24h: sentimentPulse.value.overallSentiment.delta24h,
+    totalAlerts,
+    redCount,
+    totalMentions,
+    topCrisis: crisisItems.value.find(i => i.crisisLevel === 'RED') || crisisItems.value[0],
+  }
+})
+
+// ── 媒体监控排序 ──
+const mediaSorted = computed(() =>
+  [...mediaSources.value].sort((a, b) => b.mentionCount - a.mentionCount)
+)
+
+const maxMention = computed(() =>
+  Math.max(...mediaSources.value.map(s => s.mentionCount), 1)
+)
+
+// ── 预警列表排序（RED 优先） ──
+const sortedCrisisItems = computed(() =>
+  [...crisisItems.value].sort((a, b) => {
+    const pa = crisisLevelMap[a.crisisLevel]?.priority ?? 9
+    const pb = crisisLevelMap[b.crisisLevel]?.priority ?? 9
+    return pa - pb
+  })
+)
+
+// ── 工具函数 ──
+function formatTime(ts) {
+  if (!ts) return ''
+  const d = new Date(ts)
+  if (isNaN(d.getTime())) return ''
+  return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+}
+
+function formatNumber(n) {
+  if (n == null) return '0'
+  if (n >= 10000) return (n / 10000).toFixed(1) + '万'
+  if (n >= 1000) return (n / 1000).toFixed(1) + 'K'
+  return String(n)
+}
+
+function getSentimentTrendLabel(trend) {
+  return sentimentTrendMap[trend]?.label || trend
+}
+
+function getCrisisLevelColor(level) {
+  return crisisLevelMap[level]?.color || '#848E9C'
+}
+
+function getCrisisLevelLabel(level) {
+  return crisisLevelMap[level]?.label || level
+}
+
+function getAlertLevelStyle(level) {
+  const cfg = alertLevelMap[level]
+  return cfg ? { color: cfg.color } : {}
+}
+
+function getAlertLevelLabel(level) {
+  return alertLevelMap[level]?.label || level
+}
+
+/** 选中危机事件查看时间线 */
+function selectCrisis(item) {
+  selectedCrisisId.value = item.id
+  // 使用 mock 数据中匹配的 timeline（如果有）
+  if (item.id === MOCK_DATA.crisisTimeline.eventId) {
+    timelineNodes.value = MOCK_DATA.crisisTimeline.nodes
+  } else {
+    // 其他事件使用通用时间线
+    timelineNodes.value = [
+      { time: item.firstSeenAt, type: 'TRIGGER', label: '事件触发', description: item.summary?.slice(0, 30) || '事件首次被发现', impact: 'LOW' },
+      { time: item.lastUpdateAt, type: 'ONGOING', label: '持续监控中', description: `热度 ${formatNumber(item.hotness)}，${item.sourceCount} 个信源`, impact: item.crisisLevel === 'RED' ? 'CRITICAL' : 'MEDIUM' },
+    ]
+  }
+}
+
+/** 展开的危机详情 */
+const expandedCrisisId = ref(null)
+function toggleExpand(id) {
+  expandedCrisisId.value = expandedCrisisId.value === id ? null : id
+}
+
+// ── 模拟实时预警流滚动 ──
+let scrollTimer = null
+const alertScrollRef = ref(null)
+function startAlertScroll() {
+  scrollTimer = setInterval(() => {
+    if (!alertScrollRef.value) return
+    const el = alertScrollRef.value
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 2) {
+      el.scrollTop = 0
+    } else {
+      el.scrollTop += 1
+    }
+  }, 50)
+}
+
+onMounted(() => {
+  startAlertScroll()
+})
+
+onBeforeUnmount(() => {
+  if (scrollTimer) clearInterval(scrollTimer)
+})
+</script>
+
+<template>
+  <div class="crisis-radar">
+    <!-- ═══ 页面标题 ═══ -->
+    <div class="crisis-radar__header">
+      <div>
+        <h1 class="crisis-radar__title">危机雷达</h1>
+        <p class="crisis-radar__subtitle">实时舆情监控 · 预警响应 · 媒体追踪</p>
+      </div>
+      <div class="crisis-radar__header-badge" :class="`crisis-radar__header-badge--${overviewStats.totalAlerts > 0 ? 'alert' : 'safe'}`">
+        <span class="crisis-radar__header-dot" />
+        {{ overviewStats.totalAlerts > 0 ? `${overviewStats.totalAlerts} 条活跃预警` : '暂无预警' }}
+      </div>
+    </div>
+
+    <!-- ═══ 总览卡片 ═══ -->
+    <div class="crisis-radar__overview">
+      <!-- 情绪指数 -->
+      <div class="crisis-radar__stat-card">
+        <div class="crisis-radar__stat-label">情绪指数</div>
+        <div class="crisis-radar__stat-value" :style="{ color: overviewStats.sentimentIndex < 30 ? 'var(--crisis-red)' : overviewStats.sentimentIndex < 50 ? 'var(--crisis-orange)' : 'var(--crisis-green)' }">
+          {{ overviewStats.sentimentIndex }}
+        </div>
+        <div class="crisis-radar__stat-trend" :class="overviewStats.sentimentTrend === 'FALLING' ? 'trend-down' : overviewStats.sentimentTrend === 'RISING' ? 'trend-up' : 'trend-volatile'">
+          {{ getSentimentTrendLabel(overviewStats.sentimentTrend) }} 24h {{ overviewStats.delta24h > 0 ? '+' : '' }}{{ overviewStats.delta24h }}
+        </div>
+      </div>
+
+      <!-- 活跃预警 -->
+      <div class="crisis-radar__stat-card">
+        <div class="crisis-radar__stat-label">活跃预警</div>
+        <div class="crisis-radar__stat-value" :style="{ color: overviewStats.redCount > 0 ? 'var(--crisis-red)' : 'var(--crisis-green)' }">
+          {{ overviewStats.totalAlerts }}
+        </div>
+        <div class="crisis-radar__stat-sub">其中 {{ overviewStats.redCount }} 条红色</div>
+      </div>
+
+      <!-- 媒体声量 -->
+      <div class="crisis-radar__stat-card">
+        <div class="crisis-radar__stat-label">媒体声量</div>
+        <div class="crisis-radar__stat-value">{{ formatNumber(overviewStats.totalMentions) }}</div>
+        <div class="crisis-radar__stat-sub">{{ mediaSources.length }} 个平台</div>
+      </div>
+
+      <!-- 最紧急事件 -->
+      <div v-if="overviewStats.topCrisis" class="crisis-radar__stat-card crisis-radar__stat-card--wide">
+        <div class="crisis-radar__stat-label">最紧急事件</div>
+        <div class="crisis-radar__stat-crisis-title">{{ overviewStats.topCrisis.title }}</div>
+        <div class="crisis-radar__stat-sub">{{ overviewStats.topCrisis.assignedTo }}</div>
+      </div>
+    </div>
+
+    <!-- ═══ 主内容区 ═══ -->
+    <div class="crisis-radar__grid">
+      <!-- ━━ 左栏：危机预警列表 ━━ -->
+      <section class="crisis-radar__section">
+        <div class="crisis-radar__section-head">
+          <h2 class="crisis-radar__section-title">
+            <svg class="w-[18px] h-[18px]" style="color: var(--crisis-red, #f6465d);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0"/>
+            </svg>
+            危机预警
+          </h2>
+          <span class="crisis-radar__badge crisis-radar__badge--danger">{{ crisisItems.length }} 条</span>
+        </div>
+
+        <div class="crisis-radar__crisis-list">
+          <article
+            v-for="item in sortedCrisisItems"
+            :key="item.id"
+            class="crisis-radar__crisis-card"
+            :class="{ 'crisis-radar__crisis-card--expanded': expandedCrisisId === item.id }"
+            @click="toggleExpand(item.id)"
+          >
+            <!-- 卡片头部 -->
+            <div class="crisis-radar__crisis-head">
+              <div class="crisis-radar__crisis-level" :style="{ background: getCrisisLevelColor(item.crisisLevel) + '18', color: getCrisisLevelColor(item.crisisLevel), borderColor: getCrisisLevelColor(item.crisisLevel) + '30' }">
+                {{ item.crisisLevel === 'RED' ? '🔴' : item.crisisLevel === 'ORANGE' ? '🟠' : item.crisisLevel === 'YELLOW' ? '🟡' : '🟢' }}
+                {{ getCrisisLevelLabel(item.crisisLevel) }}
+              </div>
+              <span class="crisis-radar__crisis-time">{{ formatTime(item.lastUpdateAt) }}</span>
+            </div>
+
+            <h3 class="crisis-radar__crisis-title">{{ item.title }}</h3>
+
+            <!-- 指标行 -->
+            <div class="crisis-radar__crisis-metrics">
+              <span class="crisis-radar__crisis-metric" :class="item.sentimentTrend === 'FALLING' ? 'trend-down' : item.sentimentTrend === 'RISING' ? 'trend-up' : 'trend-volatile'">
+                情绪 {{ item.sentimentIndex }} {{ getSentimentTrendLabel(item.sentimentTrend) }}
+              </span>
+              <span class="crisis-radar__crisis-metric">
+                热度 {{ formatNumber(item.hotness) }}
+                <span v-if="item.hotnessDelta1h > 0" class="trend-up">+{{ formatNumber(item.hotnessDelta1h) }}/h</span>
+              </span>
+              <span class="crisis-radar__crisis-metric">
+                {{ item.sourceCount }} 个信源
+              </span>
+            </div>
+
+            <!-- 平台标签 -->
+            <div class="crisis-radar__crisis-platforms">
+              <span v-for="p in item.keyPlatforms" :key="p" class="crisis-radar__crisis-platform-tag">{{ p }}</span>
+            </div>
+
+            <!-- 展开详情 -->
+            <div v-if="expandedCrisisId === item.id" class="crisis-radar__crisis-detail">
+              <p class="crisis-radar__crisis-summary">{{ item.summary }}</p>
+              <div class="crisis-radar__crisis-detail-row">
+                <span class="crisis-radar__crisis-detail-label">分类</span>
+                <span>{{ item.category }}</span>
+              </div>
+              <div class="crisis-radar__crisis-detail-row">
+                <span class="crisis-radar__crisis-detail-label">传播范围</span>
+                <span>{{ item.spreadScopeLabel }}</span>
+              </div>
+              <div class="crisis-radar__crisis-detail-row">
+                <span class="crisis-radar__crisis-detail-label">风险标签</span>
+                <div class="crisis-radar__crisis-tags">
+                  <span v-for="tag in item.riskTags" :key="tag" class="crisis-radar__crisis-risk-tag">{{ tag }}</span>
+                </div>
+              </div>
+              <div class="crisis-radar__crisis-detail-row">
+                <span class="crisis-radar__crisis-detail-label">建议行动</span>
+                <span class="crisis-radar__crisis-action">{{ item.suggestedAction }}</span>
+              </div>
+              <div class="crisis-radar__crisis-detail-row">
+                <span class="crisis-radar__crisis-detail-label">处置组</span>
+                <span>{{ item.assignedTo }}</span>
+              </div>
+              <button
+                class="crisis-radar__crisis-timeline-btn"
+                @click.stop="selectCrisis(item)"
+              >
+                查看事件时间线 →
+              </button>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- ━━ 右栏：媒体监控 + 预警流 ━━ -->
+      <aside class="crisis-radar__aside">
+        <!-- 媒体监控 -->
+        <section class="crisis-radar__section">
+          <div class="crisis-radar__section-head">
+            <h2 class="crisis-radar__section-title">
+              <svg class="w-[18px] h-[18px]" style="color: var(--brand, #0ecb81);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3.75 3v11.25A2.25 2.25 0 006 16.5h2.25M3.75 3h-1.5m1.5 0h16.5m0 0h1.5m-1.5 0v11.25A2.25 2.25 0 0118 16.5h-2.25m-7.5 0h7.5m-7.5 0l-1 3m8.5-3l1 3m0 0l.5 1.5m-.5-1.5h-9.5m0 0l-.5 1.5M9 11.25v1.5M12 9v3.75m3-6v6"/>
+              </svg>
+              媒体监控
+            </h2>
+          </div>
+
+          <div class="crisis-radar__media-list">
+            <div v-for="source in mediaSorted" :key="source.name" class="crisis-radar__media-row">
+              <div class="crisis-radar__media-head">
+                <span class="crisis-radar__media-name">{{ source.name }}</span>
+                <span class="crisis-radar__media-count">{{ formatNumber(source.mentionCount) }}</span>
+              </div>
+              <div class="crisis-radar__media-bar-wrap">
+                <div
+                  class="crisis-radar__media-bar"
+                  :style="{ width: (source.mentionCount / maxMention * 100) + '%' }"
+                  :class="source.trend === 'RISING' ? 'crisis-radar__media-bar--rising' : ''"
+                />
+              </div>
+              <div class="crisis-radar__media-footer">
+                <span>关键词: {{ source.topKeyword }}</span>
+                <span class="crisis-radar__media-sentiment">
+                  <span class="sentiment-pos">{{ source.sentimentPositive }}%</span>
+                  <span class="sentiment-neg">{{ source.sentimentNegative }}%</span>
+                </span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 实时预警流 -->
+        <section class="crisis-radar__section crisis-radar__section--alert">
+          <div class="crisis-radar__section-head">
+            <h2 class="crisis-radar__section-title">
+              <svg class="w-[18px] h-[18px]" style="color: var(--crisis-orange, #f0b90b);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/>
+              </svg>
+              实时预警
+            </h2>
+            <span class="crisis-radar__live-dot" />
+          </div>
+
+          <div ref="alertScrollRef" class="crisis-radar__alert-list">
+            <div
+              v-for="alert in alertItems"
+              :key="alert.id"
+              class="crisis-radar__alert-item"
+              :class="{ 'crisis-radar__alert-item--critical': alert.level === 'CRITICAL' }"
+            >
+              <span class="crisis-radar__alert-level" :style="getAlertLevelStyle(alert.level)">{{ getAlertLevelLabel(alert.level) }}</span>
+              <div class="crisis-radar__alert-body">
+                <span class="crisis-radar__alert-source">{{ alert.source }}</span>
+                <p class="crisis-radar__alert-msg">{{ alert.message }}</p>
+              </div>
+              <span class="crisis-radar__alert-time">{{ formatTime(alert.timestamp) }}</span>
+            </div>
+          </div>
+        </section>
+      </aside>
+    </div>
+
+    <!-- ═══ 事件时间线（选中时展示） ═══ -->
+    <section v-if="selectedCrisisId" class="crisis-radar__timeline-section">
+      <div class="crisis-radar__section-head">
+        <h2 class="crisis-radar__section-title">
+          <svg class="w-[18px] h-[18px]" style="color: var(--brand, #0ecb81);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"/>
+          </svg>
+          事件时间线
+          <span class="crisis-radar__timeline-event-id">{{ selectedCrisisId }}</span>
+        </h2>
+        <button class="crisis-radar__timeline-close" @click="selectedCrisisId = null">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="crisis-radar__timeline">
+        <div v-for="(node, idx) in timelineNodes" :key="idx" class="crisis-radar__timeline-node" :class="`crisis-radar__timeline-node--${node.impact?.toLowerCase()}`">
+          <div class="crisis-radar__timeline-dot" />
+          <div class="crisis-radar__timeline-content">
+            <div class="crisis-radar__timeline-head">
+              <span class="crisis-radar__timeline-label">{{ node.label }}</span>
+              <span class="crisis-radar__timeline-time">{{ formatTime(node.time) }}</span>
+            </div>
+            <p class="crisis-radar__timeline-desc">{{ node.description }}</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+/* ══════════════════════════════════════════════════════════
+   CrisisRadar v2 — Chameleon 危机雷达样式
+   全部使用 design tokens，禁止硬编码色值
+   ══════════════════════════════════════════════════════════ */
+
+.crisis-radar { padding: 4px 0; min-height: 100%; display: flex; flex-direction: column; }
+
+/* ═══ 标题 ═══ */
+.crisis-radar__header {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  margin-bottom: var(--space-6, 24px);
+}
+.crisis-radar__title {
+  font-size: var(--text-2xl, 22px); font-weight: var(--weight-bold, 700);
+  color: var(--text-primary, #1E2329); letter-spacing: -0.01em;
+}
+.crisis-radar__subtitle {
+  margin-top: var(--space-1, 4px); font-size: var(--text-base, 13px);
+  color: var(--text-secondary, #5E6673);
+}
+.crisis-radar__header-badge {
+  display: inline-flex; align-items: center; gap: var(--space-2, 8px);
+  padding: var(--space-2, 8px) var(--space-4, 16px);
+  border-radius: var(--radius-full, 999px);
+  font-size: var(--text-sm, 11px); font-weight: var(--weight-semibold, 600);
+  white-space: nowrap;
+}
+.crisis-radar__header-badge--alert {
+  background: var(--color-danger-dim, rgba(246, 70, 93, 0.1));
+  color: var(--color-danger, #F6465D);
+  border: 1px solid rgba(246, 70, 93, 0.2);
+}
+.crisis-radar__header-badge--safe {
+  background: var(--color-success-dim, rgba(14, 203, 129, 0.1));
+  color: var(--color-success, #0ECB81);
+  border: 1px solid rgba(14, 203, 129, 0.2);
+}
+.crisis-radar__header-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: currentColor;
+  animation: dot-pulse 1.2s ease-in-out infinite;
+}
+@keyframes dot-pulse {
+  0%, 100% { opacity: 0.4; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1.2); }
+}
+
+/* ═══ 总览卡片 ═══ */
+.crisis-radar__overview {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-3, 12px);
+  margin-bottom: var(--space-6, 24px);
+}
+.crisis-radar__stat-card {
+  background: var(--bg-elevated, #fff);
+  border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
+  border-radius: var(--radius-xl, 12px);
+  padding: var(--space-4, 16px);
+  transition: all var(--duration-fast, 0.15s);
+}
+.crisis-radar__stat-card:hover {
+  border-color: var(--border-hover, rgba(0, 0, 0, 0.15));
+  box-shadow: var(--shadow-sm, 0 2px 8px rgba(0, 0, 0, 0.06));
+}
+.crisis-radar__stat-card--wide {
+  grid-column: span 1;
+}
+.crisis-radar__stat-label {
+  font-size: var(--text-sm, 11px); font-weight: var(--weight-medium, 500);
+  color: var(--text-secondary, #5E6673); margin-bottom: var(--space-2, 8px);
+}
+.crisis-radar__stat-value {
+  font-size: var(--text-3xl, 28px); font-weight: var(--weight-black, 800);
+  color: var(--text-primary, #1E2329); line-height: 1;
+  letter-spacing: -0.02em;
+}
+.crisis-radar__stat-trend {
+  font-size: var(--text-xs, 10px); font-weight: var(--weight-semibold, 600);
+  margin-top: var(--space-2, 8px);
+}
+.crisis-radar__stat-sub {
+  font-size: var(--text-sm, 11px); color: var(--text-tertiary, #848E9C);
+  margin-top: var(--space-1, 4px);
+}
+.crisis-radar__stat-crisis-title {
+  font-size: var(--text-sm, 11px); font-weight: var(--weight-medium, 500);
+  color: var(--text-primary, #1E2329); line-height: 1.5;
+  margin-bottom: var(--space-1, 4px);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+/* 趋势颜色 */
+.trend-down { color: var(--crisis-red, #F6465D); }
+.trend-up { color: var(--crisis-green, #0ECB81); }
+.trend-volatile { color: var(--crisis-orange, #F0B90B); }
+
+/* ═══ 两栏网格 ═══ */
+.crisis-radar__grid {
+  display: grid;
+  grid-template-columns: 1fr 360px;
+  gap: var(--space-5, 20px);
+  align-items: start;
+  flex: 1;
+}
+
+/* ═══ 通用区块 ═══ */
+.crisis-radar__section {
+  background: var(--bg-elevated, #fff);
+  border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
+  border-radius: var(--radius-2xl, 16px);
+  padding: var(--space-5, 20px);
+}
+.crisis-radar__section--alert {
+  margin-top: var(--space-4, 16px);
+}
+.crisis-radar__section-head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: var(--space-4, 16px);
+}
+.crisis-radar__section-title {
+  display: flex; align-items: center; gap: var(--space-2, 8px);
+  font-size: 15px; font-weight: var(--weight-semibold, 600);
+  color: var(--text-primary, #1E2329);
+}
+.crisis-radar__badge {
+  font-size: var(--text-sm, 11px); font-weight: var(--weight-semibold, 600);
+  padding: 3px 10px; border-radius: var(--radius-sm, 6px);
+}
+.crisis-radar__badge--danger {
+  background: var(--color-danger-dim, rgba(246, 70, 93, 0.1));
+  color: var(--color-danger, #F6465D);
+}
+
+/* ═══ 危机预警卡片 ═══ */
+.crisis-radar__crisis-list {
+  display: flex; flex-direction: column; gap: var(--space-3, 12px);
+  max-height: 600px; overflow-y: auto; padding-right: var(--space-1, 4px);
+}
+.crisis-radar__crisis-list::-webkit-scrollbar { width: 4px; }
+.crisis-radar__crisis-list::-webkit-scrollbar-track { background: transparent; }
+.crisis-radar__crisis-list::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.08); border-radius: 2px; }
+
+.crisis-radar__crisis-card {
+  padding: var(--space-4, 16px);
+  border-radius: var(--radius-xl, 12px);
+  border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
+  background: var(--bg-elevated, #fff);
+  cursor: pointer;
+  transition: all var(--duration-fast, 0.15s);
+}
+.crisis-radar__crisis-card:hover {
+  border-color: var(--border-hover, rgba(0, 0, 0, 0.15));
+  box-shadow: var(--shadow-sm, 0 2px 8px rgba(0, 0, 0, 0.06));
+}
+.crisis-radar__crisis-card--expanded {
+  border-color: var(--border-hover, rgba(0, 0, 0, 0.15));
+  box-shadow: var(--shadow-sm, 0 2px 8px rgba(0, 0, 0, 0.06));
+}
+
+.crisis-radar__crisis-head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: var(--space-2, 8px);
+}
+.crisis-radar__crisis-level {
+  font-size: var(--text-xs, 10px); font-weight: var(--weight-semibold, 600);
+  padding: 2px 8px; border-radius: var(--radius-sm, 6px);
+  border: 1px solid;
+}
+.crisis-radar__crisis-time {
+  font-size: var(--text-xs, 10px); color: var(--text-tertiary, #848E9C);
+}
+.crisis-radar__crisis-title {
+  font-size: var(--text-md, 14px); font-weight: var(--weight-semibold, 600);
+  color: var(--text-primary, #1E2329); line-height: 1.4;
+  margin-bottom: var(--space-2, 8px);
+}
+.crisis-radar__crisis-metrics {
+  display: flex; gap: var(--space-4, 16px);
+  font-size: var(--text-xs, 10px); color: var(--text-secondary, #5E6673);
+  margin-bottom: var(--space-2, 8px);
+}
+.crisis-radar__crisis-metric { display: inline-flex; align-items: center; gap: 2px; }
+
+.crisis-radar__crisis-platforms {
+  display: flex; flex-wrap: wrap; gap: var(--space-1, 4px);
+}
+.crisis-radar__crisis-platform-tag {
+  font-size: var(--text-xs, 10px); padding: 1px 6px;
+  border-radius: var(--radius-sm, 6px);
+  background: rgba(0, 0, 0, 0.04); color: var(--text-secondary, #5E6673);
+}
+
+/* 展开详情 */
+.crisis-radar__crisis-detail {
+  margin-top: var(--space-3, 12px);
+  padding-top: var(--space-3, 12px);
+  border-top: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
+}
+.crisis-radar__crisis-summary {
+  font-size: var(--text-sm, 11px); color: var(--text-secondary, #5E6673);
+  line-height: var(--leading-relaxed, 1.75);
+  margin-bottom: var(--space-3, 12px);
+}
+.crisis-radar__crisis-detail-row {
+  display: flex; gap: var(--space-4, 16px);
+  font-size: var(--text-sm, 11px); color: var(--text-secondary, #5E6673);
+  margin-bottom: var(--space-2, 8px);
+}
+.crisis-radar__crisis-detail-label {
+  color: var(--text-tertiary, #848E9C); min-width: 60px; flex-shrink: 0;
+}
+.crisis-radar__crisis-tags {
+  display: flex; flex-wrap: wrap; gap: var(--space-1, 4px);
+}
+.crisis-radar__crisis-risk-tag {
+  font-size: 10px; padding: 1px 6px; border-radius: var(--radius-sm, 6px);
+  background: var(--color-warning-dim, rgba(240, 185, 11, 0.08));
+  color: var(--color-warning, #F0B90B);
+  border: 1px solid rgba(240, 185, 11, 0.15);
+}
+.crisis-radar__crisis-action {
+  color: var(--text-primary, #1E2329); font-weight: var(--weight-medium, 500);
+}
+.crisis-radar__crisis-timeline-btn {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: var(--text-sm, 11px); font-weight: var(--weight-semibold, 600);
+  color: var(--brand, #0ECB81); background: none; border: none;
+  cursor: pointer; padding: var(--space-2, 8px) 0; margin-top: var(--space-1, 4px);
+  transition: opacity var(--duration-fast, 0.15s);
+}
+.crisis-radar__crisis-timeline-btn:hover { opacity: 0.7; }
+
+/* ═══ 媒体监控 ═══ */
+.crisis-radar__media-list {
+  display: flex; flex-direction: column; gap: var(--space-3, 12px);
+}
+.crisis-radar__media-row { }
+.crisis-radar__media-head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: var(--space-1, 4px);
+}
+.crisis-radar__media-name {
+  font-size: var(--text-sm, 11px); font-weight: var(--weight-semibold, 600);
+  color: var(--text-primary, #1E2329);
+}
+.crisis-radar__media-count {
+  font-size: var(--text-sm, 11px); font-weight: var(--weight-bold, 700);
+  color: var(--text-primary, #1E2329);
+}
+.crisis-radar__media-bar-wrap {
+  height: 6px; border-radius: 3px;
+  background: rgba(0, 0, 0, 0.04);
+  overflow: hidden;
+  margin-bottom: var(--space-1, 4px);
+}
+.crisis-radar__media-bar {
+  height: 100%; border-radius: 3px;
+  background: var(--brand, #0ECB81);
+  transition: width var(--duration-slow, 0.3s) var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
+}
+.crisis-radar__media-bar--rising {
+  background: linear-gradient(90deg, var(--brand, #0ECB81), var(--crisis-orange, #F0B90B));
+}
+.crisis-radar__media-footer {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 10px; color: var(--text-tertiary, #848E9C);
+}
+.sentiment-pos { color: var(--crisis-green, #0ECB81); margin-right: 6px; }
+.sentiment-neg { color: var(--crisis-red, #F6465D); }
+
+/* ═══ 实时预警流 ═══ */
+.crisis-radar__live-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--crisis-red, #F6465D);
+  box-shadow: 0 0 8px rgba(246, 70, 93, 0.5);
+  animation: dot-pulse 1s ease-in-out infinite;
+}
+.crisis-radar__alert-list {
+  max-height: 200px; overflow-y: auto;
+  display: flex; flex-direction: column; gap: var(--space-2, 8px);
+  padding-right: var(--space-1, 4px);
+}
+.crisis-radar__alert-list::-webkit-scrollbar { width: 3px; }
+.crisis-radar__alert-list::-webkit-scrollbar-track { background: transparent; }
+.crisis-radar__alert-list::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.06); border-radius: 2px; }
+
+.crisis-radar__alert-item {
+  display: flex; align-items: flex-start; gap: var(--space-2, 8px);
+  padding: var(--space-2, 8px);
+  border-radius: var(--radius-md, 8px);
+  background: rgba(0, 0, 0, 0.02);
+  border: 1px solid rgba(0, 0, 0, 0.04);
+  transition: background var(--duration-fast, 0.15s);
+}
+.crisis-radar__alert-item--critical {
+  background: var(--color-danger-dim, rgba(246, 70, 93, 0.04));
+  border-color: rgba(246, 70, 93, 0.1);
+}
+.crisis-radar__alert-level {
+  font-size: 10px; font-weight: var(--weight-bold, 700);
+  min-width: 24px; flex-shrink: 0; padding-top: 1px;
+}
+.crisis-radar__alert-body { flex: 1; min-width: 0; }
+.crisis-radar__alert-source {
+  font-size: 10px; font-weight: var(--weight-semibold, 600);
+  color: var(--text-primary, #1E2329);
+}
+.crisis-radar__alert-msg {
+  font-size: 11px; color: var(--text-secondary, #5E6673);
+  line-height: 1.4; margin-top: 1px;
+}
+.crisis-radar__alert-time {
+  font-size: 10px; color: var(--text-tertiary, #848E9C);
+  flex-shrink: 0; padding-top: 1px;
+}
+
+/* ═══ 事件时间线 ═══ */
+.crisis-radar__timeline-section {
+  margin-top: var(--space-5, 20px);
+  background: var(--bg-elevated, #fff);
+  border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
+  border-radius: var(--radius-2xl, 16px);
+  padding: var(--space-5, 20px);
+}
+.crisis-radar__timeline-event-id {
+  font-size: var(--text-xs, 10px); font-weight: var(--weight-normal, 400);
+  color: var(--text-tertiary, #848E9C); font-family: var(--font-mono, monospace);
+}
+.crisis-radar__timeline-close {
+  width: 28px; height: 28px; border-radius: var(--radius-md, 8px);
+  display: flex; align-items: center; justify-content: center;
+  color: var(--text-secondary, #5E6673); background: transparent;
+  border: 1px solid transparent; cursor: pointer;
+  transition: all var(--duration-fast, 0.15s);
+}
+.crisis-radar__timeline-close:hover {
+  background: rgba(0, 0, 0, 0.04); border-color: rgba(0, 0, 0, 0.08);
+  color: var(--text-primary, #1E2329);
+}
+
+.crisis-radar__timeline {
+  display: flex; flex-direction: column; gap: 0;
+  position: relative; padding-left: 20px;
+}
+.crisis-radar__timeline::before {
+  content: ''; position: absolute; left: 7px; top: 8px; bottom: 8px;
+  width: 2px; background: var(--border-subtle, rgba(0, 0, 0, 0.06));
+  border-radius: 1px;
+}
+.crisis-radar__timeline-node {
+  position: relative; padding: var(--space-3, 12px) 0;
+  padding-left: var(--space-4, 16px);
+}
+.crisis-radar__timeline-dot {
+  position: absolute; left: -20px; top: 16px;
+  width: 12px; height: 12px; border-radius: 50%;
+  background: var(--bg-elevated, #fff);
+  border: 2px solid var(--border-default, rgba(0, 0, 0, 0.08));
+  z-index: 1;
+}
+.crisis-radar__timeline-node--high .crisis-radar__timeline-dot,
+.crisis-radar__timeline-node--critical .crisis-radar__timeline-dot {
+  border-color: var(--crisis-red, #F6465D);
+  box-shadow: 0 0 0 3px rgba(246, 70, 93, 0.15);
+}
+.crisis-radar__timeline-node--medium .crisis-radar__timeline-dot {
+  border-color: var(--crisis-orange, #F0B90B);
+}
+.crisis-radar__timeline-head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 2px;
+}
+.crisis-radar__timeline-label {
+  font-size: var(--text-sm, 11px); font-weight: var(--weight-semibold, 600);
+  color: var(--text-primary, #1E2329);
+}
+.crisis-radar__timeline-time {
+  font-size: var(--text-xs, 10px); color: var(--text-tertiary, #848E9C);
+  font-family: var(--font-mono, monospace);
+}
+.crisis-radar__timeline-desc {
+  font-size: var(--text-sm, 11px); color: var(--text-secondary, #5E6673);
+  line-height: var(--leading-normal, 1.5);
+}
+</style>

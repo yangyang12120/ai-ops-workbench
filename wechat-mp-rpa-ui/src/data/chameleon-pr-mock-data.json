@@ -1,0 +1,289 @@
+{
+  "meta": {
+    "version": "2.0.0",
+    "generatedBy": "Chameleon",
+    "generatedAt": "2026-04-21T13:50:00+08:00",
+    "description": "公关场景动态 Mock 数据中心 — 为危机雷达/预警条目/SOP看板提供专业级模拟数据"
+  },
+
+  "crisisRadar": {
+    "description": "危机雷达 — 模拟实时预警扫描，每个条目包含危机等级/传播范围/媒体反馈/情绪趋势",
+    "refreshInterval": "3s",
+    "items": [
+      {
+        "id": "CR-2026-0421-001",
+        "title": "某头部直播平台涉嫌数据造假被举报",
+        "crisisLevel": "RED",
+        "crisisLevelLabel": "一级·红色预警",
+        "category": "品牌信任",
+        "spreadScope": "NATIONWIDE",
+        "spreadScopeLabel": "全国级传播",
+        "mediaFeedback": "NEGATIVE",
+        "mediaFeedbackLabel": "负面压倒性",
+        "sentimentIndex": 12,
+        "sentimentTrend": "FALLING",
+        "sentimentDelta1h": -8.3,
+        "hotness": 98700,
+        "hotnessTrend": "RISING",
+        "hotnessDelta1h": 23400,
+        "sourceCount": 147,
+        "keyPlatforms": ["微博热搜", "抖音", "今日头条"],
+        "firstSeenAt": "2026-04-21T10:23:00+08:00",
+        "lastUpdateAt": "2026-04-21T13:47:00+08:00",
+        "timeToPeak": "2.4h",
+        "summary": "某头部直播平台被内部员工举报数据造假，涉及虚假DAU、刷榜行为，微博热搜#XX直播数据造假#阅读量超3亿",
+        "riskTags": ["数据造假", "消费者欺诈", "监管介入风险"],
+        "suggestedAction": "立即启动一级响应，准备官方声明模板，联系法务评估合规风险",
+        "assignedTo": "舆情值班A组"
+      },
+      {
+        "id": "CR-2026-0421-002",
+        "title": "竞品品牌发布ESG报告引发行内对比讨论",
+        "crisisLevel": "YELLOW",
+        "crisisLevelLabel": "二级·黄色关注",
+        "category": "行业对比",
+        "spreadScope": "INDUSTRY",
+        "spreadScopeLabel": "行业级传播",
+        "mediaFeedback": "MIXED",
+        "mediaFeedbackLabel": "正负参半",
+        "sentimentIndex": 45,
+        "sentimentTrend": "VOLATILE",
+        "sentimentDelta1h": -2.1,
+        "hotness": 34200,
+        "hotnessTrend": "STABLE",
+        "hotnessDelta1h": 1200,
+        "sourceCount": 63,
+        "keyPlatforms": ["微信公众号", "雪球", "知乎"],
+        "firstSeenAt": "2026-04-21T09:15:00+08:00",
+        "lastUpdateAt": "2026-04-21T13:40:00+08:00",
+        "timeToPeak": null,
+        "summary": "竞品发布年度ESG报告，部分KOL开始将我方ESG表现与其对比，讨论尚在专业圈层",
+        "riskTags": ["ESG对比", "品牌形象", "投资者关系"],
+        "suggestedAction": "准备我方ESG数据亮点摘要，联系IR团队准备投资者问答",
+        "assignedTo": "品牌策略组"
+      },
+      {
+        "id": "CR-2026-0421-003",
+        "title": "客户投诉产品体验问题在短视频平台发酵",
+        "crisisLevel": "ORANGE",
+        "crisisLevelLabel": "三级·橙色警告",
+        "category": "产品质量",
+        "spreadScope": "REGIONAL",
+        "spreadScopeLabel": "区域级传播",
+        "mediaFeedback": "NEGATIVE",
+        "mediaFeedbackLabel": "偏向负面",
+        "sentimentIndex": 28,
+        "sentimentTrend": "FALLING",
+        "sentimentDelta1h": -5.7,
+        "hotness": 56100,
+        "hotnessTrend": "RISING",
+        "hotnessDelta1h": 8900,
+        "sourceCount": 89,
+        "keyPlatforms": ["抖音", "小红书", "快手"],
+        "firstSeenAt": "2026-04-21T08:40:00+08:00",
+        "lastUpdateAt": "2026-04-21T13:45:00+08:00",
+        "timeToPeak": "4.1h",
+        "summary": "多名用户在短视频平台曝光产品体验问题，部分视频播放量超50万，评论区情绪激烈",
+        "riskTags": ["产品质量", "用户维权", "短视频传播"],
+        "suggestedAction": "产品团队紧急排查问题根因，客服团队统一回复口径，准备补偿方案",
+        "assignedTo": "客户体验组"
+      },
+      {
+        "id": "CR-2026-0421-004",
+        "title": "行业监管政策变化传闻在投资圈流传",
+        "crisisLevel": "YELLOW",
+        "crisisLevelLabel": "二级·黄色关注",
+        "category": "政策风险",
+        "spreadScope": "FINANCIAL",
+        "spreadScopeLabel": "金融圈层传播",
+        "mediaFeedback": "MIXED",
+        "mediaFeedbackLabel": "正负参半",
+        "sentimentIndex": 38,
+        "sentimentTrend": "VOLATILE",
+        "sentimentDelta1h": -1.5,
+        "hotness": 21800,
+        "hotnessTrend": "STABLE",
+        "hotnessDelta1h": 500,
+        "sourceCount": 31,
+        "keyPlatforms": ["雪球", "东方财富", "脉脉"],
+        "firstSeenAt": "2026-04-21T11:00:00+08:00",
+        "lastUpdateAt": "2026-04-21T13:38:00+08:00",
+        "timeToPeak": null,
+        "summary": "市场上流传行业监管可能收紧的传闻，部分投资者开始讨论潜在影响，尚无官方确认",
+        "riskTags": ["政策风险", "投资者情绪", "股价波动"],
+        "suggestedAction": "联系法务确认政策跟踪状态，准备投资者关系口径，监测股价异动",
+        "assignedTo": "投资者关系组"
+      },
+      {
+        "id": "CR-2026-0421-005",
+        "title": "合作KOL发布不当言论引发争议",
+        "crisisLevel": "ORANGE",
+        "crisisLevelLabel": "三级·橙色警告",
+        "category": "代言风险",
+        "spreadScope": "SOCIAL",
+        "spreadScopeLabel": "社交平台传播",
+        "mediaFeedback": "NEGATIVE",
+        "mediaFeedbackLabel": "偏向负面",
+        "sentimentIndex": 22,
+        "sentimentTrend": "FALLING",
+        "sentimentDelta1h": -6.9,
+        "hotness": 72300,
+        "hotnessTrend": "RISING",
+        "hotnessDelta1h": 15600,
+        "sourceCount": 112,
+        "keyPlatforms": ["微博", "B站", "豆瓣"],
+        "firstSeenAt": "2026-04-21T12:10:00+08:00",
+        "lastUpdateAt": "2026-04-21T13:46:00+08:00",
+        "timeToPeak": "1.5h",
+        "summary": "与我方有合作关系的KOL在直播中发表不当言论，引发网民围攻，部分评论将矛头指向我方品牌",
+        "riskTags": ["KOL风险", "品牌关联", "舆论反噬"],
+        "suggestedAction": "紧急评估合作关系，准备切割声明，监测品牌关联搜索词",
+        "assignedTo": "舆情值班B组"
+      },
+      {
+        "id": "CR-2026-0421-006",
+        "title": "内部文件疑似泄露在海外论坛流传",
+        "crisisLevel": "RED",
+        "crisisLevelLabel": "一级·红色预警",
+        "category": "信息安全",
+        "spreadScope": "INTERNATIONAL",
+        "spreadScopeLabel": "跨境传播",
+        "mediaFeedback": "NEGATIVE",
+        "mediaFeedbackLabel": "负面压倒性",
+        "sentimentIndex": 8,
+        "sentimentTrend": "FALLING",
+        "sentimentDelta1h": -12.1,
+        "hotness": 45600,
+        "hotnessTrend": "RISING",
+        "hotnessDelta1h": 19800,
+        "sourceCount": 27,
+        "keyPlatforms": ["Reddit", "Twitter/X", "Telegram"],
+        "firstSeenAt": "2026-04-21T06:30:00+08:00",
+        "lastUpdateAt": "2026-04-21T13:42:00+08:00",
+        "timeToPeak": "7h",
+        "summary": "疑似公司内部战略文件在海外论坛出现，内容涉及未公开的商业模式和定价策略，引发海外媒体关注",
+        "riskTags": ["数据泄露", "商业秘密", "跨境传播"],
+        "suggestedAction": "信息安全团队溯源调查，法务评估泄密法律风险，准备对外否认/确认口径",
+        "assignedTo": "安全响应组"
+      }
+    ]
+  },
+
+  "sentimentPulse": {
+    "description": "情绪脉冲 — 模拟24h情绪指数波动，类似币安K线图的实时数据流",
+    "interval": "5min",
+    "currentTime": "2026-04-21T13:45:00+08:00",
+    "overallSentiment": {
+      "index": 34.2,
+      "trend": "FALLING",
+      "delta24h": -11.8,
+      "signal": "CAUTION"
+    },
+    "pulse": [
+      { "time": "2026-04-21T00:00:00+08:00", "value": 52.1, "volume": 3400 },
+      { "time": "2026-04-21T00:30:00+08:00", "value": 50.8, "volume": 2800 },
+      { "time": "2026-04-21T01:00:00+08:00", "value": 48.3, "volume": 2100 },
+      { "time": "2026-04-21T01:30:00+08:00", "value": 49.1, "volume": 1900 },
+      { "time": "2026-04-21T02:00:00+08:00", "value": 51.2, "volume": 1600 },
+      { "time": "2026-04-21T02:30:00+08:00", "value": 53.4, "volume": 1400 },
+      { "time": "2026-04-21T03:00:00+08:00", "value": 50.9, "volume": 1200 },
+      { "time": "2026-04-21T03:30:00+08:00", "value": 48.7, "volume": 1100 },
+      { "time": "2026-04-21T04:00:00+08:00", "value": 47.2, "volume": 1300 },
+      { "time": "2026-04-21T04:30:00+08:00", "value": 44.8, "volume": 1800 },
+      { "time": "2026-04-21T05:00:00+08:00", "value": 42.1, "volume": 2400 },
+      { "time": "2026-04-21T05:30:00+08:00", "value": 39.5, "volume": 3200 },
+      { "time": "2026-04-21T06:00:00+08:00", "value": 36.8, "volume": 4100 },
+      { "time": "2026-04-21T06:30:00+08:00", "value": 34.2, "volume": 5800 },
+      { "time": "2026-04-21T07:00:00+08:00", "value": 31.5, "volume": 7200 },
+      { "time": "2026-04-21T07:30:00+08:00", "value": 33.8, "volume": 8900 },
+      { "time": "2026-04-21T08:00:00+08:00", "value": 37.2, "volume": 10200 },
+      { "time": "2026-04-21T08:30:00+08:00", "value": 35.6, "volume": 11500 },
+      { "time": "2026-04-21T09:00:00+08:00", "value": 38.1, "volume": 12800 },
+      { "time": "2026-04-21T09:30:00+08:00", "value": 36.4, "volume": 11900 },
+      { "time": "2026-04-21T10:00:00+08:00", "value": 32.7, "volume": 14500 },
+      { "time": "2026-04-21T10:30:00+08:00", "value": 29.3, "volume": 16200 },
+      { "time": "2026-04-21T11:00:00+08:00", "value": 31.8, "volume": 15100 },
+      { "time": "2026-04-21T11:30:00+08:00", "value": 35.2, "volume": 13800 },
+      { "time": "2026-04-21T12:00:00+08:00", "value": 33.9, "volume": 12400 },
+      { "time": "2026-04-21T12:30:00+08:00", "value": 36.1, "volume": 11900 },
+      { "time": "2026-04-21T13:00:00+08:00", "value": 34.5, "volume": 13200 },
+      { "time": "2026-04-21T13:30:00+08:00", "value": 33.8, "volume": 14100 },
+      { "time": "2026-04-21T13:45:00+08:00", "value": 34.2, "volume": 14600 }
+    ]
+  },
+
+  "mediaWatch": {
+    "description": "媒体监控 — 按来源统计当前声量分布与情绪倾向",
+    "sources": [
+      { "name": "微博", "type": "SOCIAL", "mentionCount": 28400, "sentimentPositive": 12, "sentimentNeutral": 28, "sentimentNegative": 60, "topKeyword": "数据造假", "trend": "RISING" },
+      { "name": "抖音", "type": "VIDEO", "mentionCount": 19200, "sentimentPositive": 15, "sentimentNeutral": 32, "sentimentNegative": 53, "topKeyword": "体验问题", "trend": "RISING" },
+      { "name": "微信公众号", "type": "MEDIA", "mentionCount": 8700, "sentimentPositive": 22, "sentimentNeutral": 45, "sentimentNegative": 33, "topKeyword": "ESG对比", "trend": "STABLE" },
+      { "name": "小红书", "type": "SOCIAL", "mentionCount": 6300, "sentimentPositive": 18, "sentimentNeutral": 35, "sentimentNegative": 47, "topKeyword": "维权", "trend": "RISING" },
+      { "name": "雪球/东财", "type": "FINANCIAL", "mentionCount": 4100, "sentimentPositive": 25, "sentimentNeutral": 48, "sentimentNegative": 27, "topKeyword": "监管传闻", "trend": "STABLE" },
+      { "name": "Reddit/Twitter", "type": "INTERNATIONAL", "mentionCount": 3200, "sentimentPositive": 8, "sentimentNeutral": 22, "sentimentNegative": 70, "topKeyword": "data leak", "trend": "RISING" },
+      { "name": "新闻门户", "type": "NEWS", "mentionCount": 2800, "sentimentPositive": 20, "sentimentNeutral": 52, "sentimentNegative": 28, "topKeyword": "行业监管", "trend": "STABLE" },
+      { "name": "B站", "type": "VIDEO", "mentionCount": 2100, "sentimentPositive": 10, "sentimentNeutral": 30, "sentimentNegative": 60, "topKeyword": "KOL翻车", "trend": "RISING" }
+    ]
+  },
+
+  "crisisTimeline": {
+    "description": "危机时间线 — 模拟单条危机事件的关键节点演化",
+    "eventId": "CR-2026-0421-001",
+    "eventTitle": "某头部直播平台涉嫌数据造假被举报",
+    "nodes": [
+      { "time": "2026-04-21T10:23:00+08:00", "type": "TRIGGER", "label": "源头触发", "description": "内部员工在社交媒体发布举报信", "impact": "LOW" },
+      { "time": "2026-04-21T10:45:00+08:00", "type": "AMPLIFY", "label": "媒体放大", "description": "3家自媒体账号转发，阅读量突破10万", "impact": "MEDIUM" },
+      { "time": "2026-04-21T11:20:00+08:00", "type": "HOTSPOT", "label": "热搜爆发", "description": "微博热搜榜Top 5，话题阅读量破亿", "impact": "HIGH" },
+      { "time": "2026-04-21T11:45:00+08:00", "type": "RESPONSE", "label": "官方回应", "description": "涉事平台发布初步回应声明", "impact": "MEDIUM" },
+      { "time": "2026-04-21T12:10:00+08:00", "type": "BACKLASH", "label": "二次反噬", "description": "回应被指避重就轻，评论区情绪进一步恶化", "impact": "HIGH" },
+      { "time": "2026-04-21T12:50:00+08:00", "type": "SPREAD", "label": "跨平台扩散", "description": "事件从微博扩散至抖音/B站/知乎，多角度解读出现", "impact": "CRITICAL" },
+      { "time": "2026-04-21T13:30:00+08:00", "type": "REGULATORY", "label": "监管关注", "description": "媒体报道称相关监管部门已关注此事", "impact": "CRITICAL" },
+      { "time": "2026-04-21T13:47:00+08:00", "type": "ONGOING", "label": "持续发酵中", "description": "事件仍在快速发展，暂无平息迹象", "impact": "CRITICAL" }
+    ]
+  },
+
+  "alertStream": {
+    "description": "实时预警流 — 模拟系统推送的实时预警条目，每3s自动刷新",
+    "items": [
+      { "id": "ALT-001", "timestamp": "2026-04-21T13:47:12+08:00", "level": "CRITICAL", "source": "微博热搜", "message": "「数据造假」话题热度突增 +23400/h，已登热搜Top3", "relatedCrisisId": "CR-2026-0421-001", "actionRequired": true },
+      { "id": "ALT-002", "timestamp": "2026-04-21T13:46:45+08:00", "level": "WARNING", "source": "Reddit", "message": "r/ChinaTech 帖子关于内部文件泄露讨论量激增，2h内新增评论 847 条", "relatedCrisisId": "CR-2026-0421-006", "actionRequired": true },
+      { "id": "ALT-003", "timestamp": "2026-04-21T13:45:30+08:00", "level": "WARNING", "source": "抖音", "message": "3条维权相关短视频播放量突破50万，评论区情绪指数跌至 22", "relatedCrisisId": "CR-2026-0421-003", "actionRequired": true },
+      { "id": "ALT-004", "timestamp": "2026-04-21T13:44:18+08:00", "level": "INFO", "source": "雪球", "message": "监管传闻讨论量小幅上升，投资者情绪波动中，暂无明显异动", "relatedCrisisId": "CR-2026-0421-004", "actionRequired": false },
+      { "id": "ALT-005", "timestamp": "2026-04-21T13:43:05+08:00", "level": "CRITICAL", "source": "B站", "message": "KOL不当言论相关视频播放量突破100万，品牌关联搜索量 +340%", "relatedCrisisId": "CR-2026-0421-005", "actionRequired": true },
+      { "id": "ALT-006", "timestamp": "2026-04-21T13:42:00+08:00", "level": "INFO", "source": "微信公众号", "message": "ESG对比类文章新增3篇，传播范围尚在行业圈层", "relatedCrisisId": "CR-2026-0421-002", "actionRequired": false }
+    ]
+  },
+
+  "enums": {
+    "crisisLevel": {
+      "RED":    { "label": "一级·红色预警", "color": "#f6465d", "priority": 1 },
+      "ORANGE": { "label": "三级·橙色警告", "color": "#f0b90b", "priority": 2 },
+      "YELLOW": { "label": "二级·黄色关注", "color": "#fcd535", "priority": 3 },
+      "GREEN":  { "label": "四级·绿色监测", "color": "#0ecb81", "priority": 4 }
+    },
+    "spreadScope": {
+      "INTERNATIONAL": { "label": "跨境传播", "weight": 5 },
+      "NATIONWIDE":    { "label": "全国级传播", "weight": 4 },
+      "INDUSTRY":      { "label": "行业级传播", "weight": 3 },
+      "REGIONAL":      { "label": "区域级传播", "weight": 2 },
+      "SOCIAL":        { "label": "社交平台传播", "weight": 2 },
+      "FINANCIAL":     { "label": "金融圈层传播", "weight": 3 }
+    },
+    "mediaFeedback": {
+      "NEGATIVE": { "label": "负面压倒性", "sentimentRange": [0, 25] },
+      "MIXED":    { "label": "正负参半",   "sentimentRange": [25, 55] },
+      "POSITIVE": { "label": "正面主导",   "sentimentRange": [55, 100] }
+    },
+    "sentimentTrend": {
+      "FALLING":  { "label": "↓ 恶化中" },
+      "RISING":   { "label": "↑ 好转中" },
+      "VOLATILE": { "label": "↕ 震荡中" },
+      "STABLE":   { "label": "→ 稳定" }
+    },
+    "alertLevel": {
+      "CRITICAL": { "label": "紧急", "color": "#f6465d", "sound": true },
+      "WARNING":  { "label": "警告", "color": "#f0b90b", "sound": true },
+      "INFO":     { "label": "提示", "color": "#0ecb81", "sound": false }
+    }
+  }
+}

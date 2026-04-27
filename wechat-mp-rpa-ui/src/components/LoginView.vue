@@ -1,0 +1,720 @@
+<template>
+  <div class="lv">
+    <!-- 左侧品牌区 -->
+    <div class="lv__hero">
+      <!-- 背景装饰光球 -->
+      <div class="lv__orb lv__orb--1" />
+      <div class="lv__orb lv__orb--2" />
+      <div class="lv__orb lv__orb--3" />
+
+      <!-- 品牌内容 -->
+      <div class="lv__hero-inner">
+        <div class="lv__logo lv__anim lv__anim--0">
+          <svg width="36" height="36" viewBox="0 0 36 36" fill="none">
+            <rect width="36" height="36" rx="10" fill="rgba(14,203,129,0.18)" />
+            <path d="M9 18.5L15 24L27 12" stroke="#0ecb81" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>Content Ops</span>
+        </div>
+
+        <div class="lv__hero-text lv__anim lv__anim--1">
+          <h1>内容运营<br /><em>智能工作台</em></h1>
+          <p>舆情监测 · SOP 管理 · 危机雷达<br />一站式公关运营解决方案</p>
+        </div>
+
+        <div class="lv__features lv__anim lv__anim--2">
+          <div class="lv__feature">
+            <span class="lv__feature-icon">📡</span>
+            <div>
+              <strong>实时舆情监测</strong>
+              <span>24小时全网数据追踪</span>
+            </div>
+          </div>
+          <div class="lv__feature">
+            <span class="lv__feature-icon">⚡</span>
+            <div>
+              <strong>AI 智能助理</strong>
+              <span>一键生成危机应对策略</span>
+            </div>
+          </div>
+          <div class="lv__feature">
+            <span class="lv__feature-icon">🎯</span>
+            <div>
+              <strong>SOP 任务看板</strong>
+              <span>流程规范化与团队协作</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="lv__badge lv__anim lv__anim--3">
+          <span class="lv__dot" />
+          系统运行正常
+        </div>
+      </div>
+    </div>
+
+    <!-- 右侧登录区 -->
+    <div class="lv__panel">
+      <div class="lv__form-wrap lv__anim lv__anim--panel">
+        <!-- 头部 -->
+        <div class="lv__form-head">
+          <h2>欢迎回来</h2>
+          <p>登录后继续使用内容运营工作台</p>
+        </div>
+
+        <!-- 表单 -->
+        <form @submit.prevent="handleLogin" class="lv__form">
+          <div class="lv__field">
+            <label>用户名</label>
+            <div class="lv__input-wrap">
+              <svg class="lv__field-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+              </svg>
+              <input
+                v-model="username"
+                type="text"
+                placeholder="请输入用户名"
+                autocomplete="username"
+                required
+              />
+            </div>
+          </div>
+
+          <div class="lv__field">
+            <label>密码</label>
+            <div class="lv__input-wrap">
+              <svg class="lv__field-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+              </svg>
+              <input
+                v-model="password"
+                :type="showPwd ? 'text' : 'password'"
+                placeholder="请输入密码"
+                autocomplete="current-password"
+                required
+              />
+              <button type="button" class="lv__eye" @click="showPwd = !showPwd" tabindex="-1">
+                <svg v-if="!showPwd" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                </svg>
+                <svg v-else fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- 记住密码 -->
+          <div class="lv__remember">
+            <label class="lv__checkbox-wrap">
+              <input type="checkbox" v-model="rememberMe" />
+              <span class="lv__checkbox-box">
+                <svg v-if="rememberMe" viewBox="0 0 12 12" fill="none">
+                  <path d="M2 6L5 9L10 3" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </span>
+              <span class="lv__checkbox-label">记住密码</span>
+            </label>
+          </div>
+
+          <!-- 错误提示 -->
+          <Transition name="lv-err">
+            <div v-if="errorMsg" class="lv__error">
+              <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              {{ errorMsg }}
+            </div>
+          </Transition>
+
+          <!-- 登录按钮 -->
+          <button type="submit" class="lv__submit" :class="{ 'lv__submit--loading': loading }" :disabled="loading">
+            <span v-if="loading" class="lv__spin-wrap">
+              <svg class="lv__spinner" fill="none" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" style="opacity:0.25" />
+                <path fill="currentColor" style="opacity:0.75" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+              </svg>
+              登录中…
+            </span>
+            <span v-else>登 录</span>
+          </button>
+        </form>
+
+        <p class="lv__footer">Content Ops Studio · 内容运营与发布平台</p>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { ref, onMounted } from 'vue'
+
+const STORAGE_KEY = 'xy_login_remember'
+
+const username = ref('')
+const password = ref('')
+const rememberMe = ref(false)
+const showPwd = ref(false)
+const loading = ref(false)
+const errorMsg = ref('')
+
+// 页面加载时读取记住的凭据
+onMounted(() => {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY)
+    if (saved) {
+      const { u, p } = JSON.parse(saved)
+      username.value = u || ''
+      password.value = p || ''
+      rememberMe.value = true
+    }
+  } catch {}
+})
+
+async function handleLogin() {
+  loading.value = true
+  errorMsg.value = ''
+  try {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: username.value, password: password.value }),
+    })
+    const data = await res.json()
+    if (data.ok) {
+      // 记住密码处理
+      if (rememberMe.value) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ u: username.value, p: password.value }))
+      } else {
+        localStorage.removeItem(STORAGE_KEY)
+      }
+      const params = new URLSearchParams(location.search)
+      location.href = params.get('redirect') || '/'
+    } else {
+      errorMsg.value = data.error || '登录失败'
+    }
+  } catch {
+    errorMsg.value = '网络错误，请稍后重试'
+  } finally {
+    loading.value = false
+  }
+}
+</script>
+
+<style scoped>
+/* ── 根布局 ─────────────────────────────────────────── */
+.lv {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  font-family: -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+
+/* ═══════════════════════════════════════════════════════
+   入场动画系统
+   左侧内容：从左下角滑入（slideInLeft）
+   右侧卡片：从下淡入（fadeInUp）
+   各元素按 delay 错落出现
+══════════════════════════════════════════════════════ */
+.lv__anim {
+  opacity: 0;
+  animation: slideInLeft 0.7s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.lv__anim--0 { animation-delay: 0.05s; }
+.lv__anim--1 { animation-delay: 0.18s; }
+.lv__anim--2 { animation-delay: 0.32s; }
+.lv__anim--3 { animation-delay: 0.46s; }
+
+/* 右侧卡片单独使用 fadeInUp */
+.lv__anim--panel {
+  animation-name: fadeInUp;
+  animation-duration: 0.65s;
+  animation-delay: 0.12s;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  animation-fill-mode: forwards;
+}
+
+@keyframes slideInLeft {
+  from {
+    opacity: 0;
+    transform: translateX(-32px) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) translateY(0);
+  }
+}
+
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(28px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* 错误信息出现动画 */
+.lv-err-enter-active {
+  animation: errShake 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.lv-err-leave-active {
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.lv-err-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+@keyframes errShake {
+  0%   { opacity: 0; transform: translateY(-6px); }
+  40%  { opacity: 1; transform: translateY(3px); }
+  70%  { transform: translateX(-4px); }
+  85%  { transform: translateX(4px); }
+  100% { transform: translateX(0); }
+}
+
+/* ── 左侧品牌区 ──────────────────────────────────────── */
+.lv__hero {
+  position: relative;
+  background: linear-gradient(140deg, #0a2e1e 0%, #0d3d28 40%, #0f4f33 100%);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 56px;
+}
+
+/* 光球装饰（本身也带缓慢漂浮动画） */
+.lv__orb {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: orbFloat 8s ease-in-out infinite;
+}
+.lv__orb--1 {
+  top: -80px; left: -80px;
+  width: 380px; height: 380px;
+  background: radial-gradient(circle, rgba(14,203,129,0.22) 0%, transparent 65%);
+  animation-delay: 0s;
+}
+.lv__orb--2 {
+  bottom: -60px; right: -60px;
+  width: 320px; height: 320px;
+  background: radial-gradient(circle, rgba(10,174,109,0.18) 0%, transparent 65%);
+  animation-delay: -3s;
+}
+.lv__orb--3 {
+  top: 45%; left: 35%;
+  width: 200px; height: 200px;
+  background: radial-gradient(circle, rgba(240,185,11,0.08) 0%, transparent 65%);
+  animation-delay: -5.5s;
+}
+@keyframes orbFloat {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33%  { transform: translate(12px, -18px) scale(1.04); }
+  66%  { transform: translate(-8px, 10px) scale(0.97); }
+}
+
+.lv__hero-inner {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+}
+
+/* Logo 行 */
+.lv__logo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff;
+  letter-spacing: -0.2px;
+}
+
+/* 主标题 */
+.lv__hero-text h1 {
+  font-size: 36px;
+  font-weight: 800;
+  color: #fff;
+  margin: 0 0 14px;
+  line-height: 1.25;
+  letter-spacing: -0.8px;
+}
+.lv__hero-text h1 em {
+  font-style: normal;
+  color: #0ecb81;
+}
+.lv__hero-text p {
+  font-size: 14px;
+  color: rgba(255,255,255,0.55);
+  line-height: 1.75;
+  margin: 0;
+}
+
+/* 特性列表 */
+.lv__features {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.lv__feature {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 16px;
+  border-radius: 14px;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid rgba(255,255,255,0.08);
+  backdrop-filter: blur(8px);
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+.lv__feature:hover {
+  background: rgba(255,255,255,0.08);
+  border-color: rgba(14,203,129,0.2);
+}
+.lv__feature-icon {
+  font-size: 18px;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(14,203,129,0.12);
+  border-radius: 10px;
+}
+.lv__feature div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lv__feature strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: rgba(255,255,255,0.92);
+}
+.lv__feature span {
+  font-size: 11px;
+  color: rgba(255,255,255,0.45);
+}
+
+/* 状态徽章 */
+.lv__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(255,255,255,0.45);
+}
+.lv__dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #0ecb81;
+  box-shadow: 0 0 8px rgba(14,203,129,0.7);
+  animation: blink 2.2s ease-in-out infinite;
+}
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+/* ── 右侧登录区 ──────────────────────────────────────── */
+.lv__panel {
+  background: #f4f6f9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 40px;
+  position: relative;
+  overflow: hidden;
+}
+
+/* 右侧浅色装饰光 */
+.lv__panel::before {
+  content: '';
+  position: absolute;
+  top: -80px; right: -80px;
+  width: 300px; height: 300px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(14,203,129,0.09) 0%, transparent 65%);
+  pointer-events: none;
+  animation: orbFloat 10s ease-in-out infinite;
+  animation-delay: -2s;
+}
+.lv__panel::after {
+  content: '';
+  position: absolute;
+  bottom: -60px; left: -60px;
+  width: 240px; height: 240px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(14,203,129,0.06) 0%, transparent 65%);
+  pointer-events: none;
+  animation: orbFloat 12s ease-in-out infinite;
+  animation-delay: -7s;
+}
+
+.lv__form-wrap {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 380px;
+  background: #fff;
+  border: 1px solid rgba(0,0,0,0.09);
+  border-radius: 24px;
+  padding: 36px 32px;
+  box-shadow:
+    0 2px 8px rgba(0,0,0,0.05),
+    0 12px 40px rgba(0,0,0,0.07);
+}
+
+/* 表单标题 */
+.lv__form-head {
+  margin-bottom: 28px;
+  text-align: center;
+}
+.lv__form-head h2 {
+  font-size: 22px;
+  font-weight: 800;
+  color: #1e2329;
+  margin: 0 0 6px;
+  letter-spacing: -0.3px;
+}
+.lv__form-head p {
+  font-size: 13px;
+  color: #848e9c;
+  margin: 0;
+}
+
+/* 表单字段 */
+.lv__form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.lv__field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lv__field label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #474d56;
+  letter-spacing: 0.03em;
+}
+.lv__input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.lv__field-icon {
+  position: absolute;
+  left: 12px;
+  width: 16px;
+  height: 16px;
+  color: #aab0bc;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+.lv__input-wrap input {
+  width: 100%;
+  padding: 11px 12px 11px 38px;
+  border: 1.5px solid rgba(0,0,0,0.10);
+  border-radius: 12px;
+  font-size: 14px;
+  color: #1e2329;
+  background: #f8fafb;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+  font-family: inherit;
+}
+.lv__input-wrap input::placeholder { color: #aab0bc; }
+.lv__input-wrap input:focus {
+  border-color: #0ecb81;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(14,203,129,0.12);
+}
+.lv__eye {
+  position: absolute;
+  right: 12px;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  color: #aab0bc;
+  transition: color 0.15s ease;
+  border-radius: 6px;
+}
+.lv__eye:hover { color: #474d56; background: rgba(0,0,0,0.04); }
+.lv__eye svg { width: 16px; height: 16px; }
+
+/* ── 记住密码 ─────────────────────────────────────────── */
+.lv__remember {
+  display: flex;
+  align-items: center;
+  margin-top: -4px;
+}
+.lv__checkbox-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+/* 隐藏原生 checkbox */
+.lv__checkbox-wrap input[type="checkbox"] {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+/* 自定义方框 */
+.lv__checkbox-box {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1.5px solid rgba(0,0,0,0.18);
+  background: #f8fafb;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.lv__checkbox-box svg {
+  width: 12px;
+  height: 12px;
+  opacity: 0;
+  transform: scale(0.5);
+  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+/* 选中态 */
+.lv__checkbox-wrap input[type="checkbox"]:checked ~ .lv__checkbox-box {
+  background: #0ecb81;
+  border-color: #0ecb81;
+  box-shadow: 0 0 0 3px rgba(14,203,129,0.15);
+}
+.lv__checkbox-wrap input[type="checkbox"]:checked ~ .lv__checkbox-box svg {
+  opacity: 1;
+  transform: scale(1);
+}
+.lv__checkbox-wrap:hover .lv__checkbox-box {
+  border-color: #0ecb81;
+}
+.lv__checkbox-label {
+  font-size: 13px;
+  color: #474d56;
+  font-weight: 500;
+}
+
+/* 错误提示 */
+.lv__error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: rgba(246,70,93,0.07);
+  border: 1px solid rgba(246,70,93,0.2);
+  color: #f6465d;
+  font-size: 13px;
+}
+.lv__error svg { width: 15px; height: 15px; flex-shrink: 0; }
+
+/* 登录按钮 */
+.lv__submit {
+  width: 100%;
+  padding: 13px;
+  margin-top: 4px;
+  border-radius: 12px;
+  border: none;
+  cursor: pointer;
+  background: linear-gradient(135deg, #0ecb81 0%, #0ab874 100%);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  box-shadow: 0 3px 12px rgba(14,203,129,0.28);
+  transition: all 0.2s ease;
+  font-family: inherit;
+  position: relative;
+  overflow: hidden;
+}
+/* 光波涟漪 */
+.lv__submit::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.18), transparent);
+  transform: translateX(-100%);
+  transition: transform 0s;
+}
+.lv__submit:hover:not(:disabled)::after {
+  transform: translateX(100%);
+  transition: transform 0.55s ease;
+}
+.lv__submit:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px rgba(14,203,129,0.36);
+}
+.lv__submit:active:not(:disabled) { transform: translateY(0); }
+.lv__submit:disabled { opacity: 0.45; cursor: not-allowed; }
+.lv__submit--loading { letter-spacing: 0; }
+.lv__spin-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.lv__spinner {
+  width: 16px;
+  height: 16px;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* 底部说明 */
+.lv__footer {
+  text-align: center;
+  font-size: 11px;
+  color: #b7bdc6;
+  margin: 20px 0 0;
+}
+
+/* ── 响应式 ──────────────────────────────────────────── */
+@media (max-width: 900px) {
+  .lv {
+    grid-template-columns: 1fr;
+  }
+  .lv__hero {
+    padding: 36px 24px;
+    min-height: auto;
+  }
+  .lv__hero-text h1 { font-size: 28px; }
+  .lv__features { display: none; }
+  .lv__panel { padding: 32px 20px; }
+  .lv__anim { animation-name: fadeInUp; }
+}
+@media (max-width: 480px) {
+  .lv__hero { padding: 28px 20px; }
+  .lv__form-wrap { padding: 28px 20px; }
+}
+</style>
