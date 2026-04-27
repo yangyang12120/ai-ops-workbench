@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 /**
  * DocEditor.vue
  * 舆情公关场景 — 在线文档编辑器（独立页面级组件）
@@ -102,9 +102,21 @@ const activeDocSyncError = computed(() => activeDoc.value?.lastSyncError || '')
 const activeDocSourceText = computed(() =>
   activeDoc.value?.source === 'feishu' ? '飞书文档' : '本地文档'
 )
+const activeDocImportSource = computed(() => activeDocContent.value?.importSource || {})
+const activeDocImportSummary = computed(() => activeDocImportSource.value?.summary || {})
+const activeDocIsFolderImport = computed(() => (
+  activeDoc.value?.source === 'feishu'
+  && (
+    activeDocImportSource.value?.linkType === 'folder'
+    || String(activeDocImportSource.value?.method || '').startsWith('browser-folder')
+  )
+))
 const activeDocSummaryText = computed(() => {
   if (!activeDoc.value) return '选择文档后即可继续编辑'
   if (activeDoc.value.source === 'feishu') {
+    if (activeDocIsFolderImport.value) {
+      return '这是飞书共享文件夹导入结果。页面会优先整理目录项、导入状态和内容块，再决定是否查看原始长文。'
+    }
     return feishuSessionReady.value
       ? '服务端飞书会话已就绪，可以直接同步共享文档或文件夹内容。'
       : '这是飞书导入文档，支持手动同步，也会接收实时更新回写。'
@@ -113,11 +125,18 @@ const activeDocSummaryText = computed(() => {
 })
 const activeDocMetaItems = computed(() => {
   if (!activeDoc.value) return []
-  return [
+  const items = [
     { label: '来源', value: activeDocSourceText.value },
     { label: '最近保存', value: activeDoc.value.lastSaved ? formatTime(activeDoc.value.lastSaved) : '未保存' },
     { label: '最近同步', value: lastSyncFromFeishu.value || (activeDoc.value.lastSync ? formatTime(activeDoc.value.lastSync) : '未同步') },
   ]
+  if (activeDocIsFolderImport.value) {
+    items.push(
+      { label: '导入模式', value: '目录概览' },
+      { label: '可导入条目', value: String(activeDocImportSummary.value?.importableEntries ?? 0) },
+    )
+  }
+  return items
 })
 const currentShareUrl = computed(() => feishuDocUrl.value.trim() || undefined)
 const shouldShowFeishuLoginPreview = computed(() => {
@@ -753,6 +772,7 @@ async function deleteDoc(docId) {
     await fetch(`/api/feishu/docs/${encodeURIComponent(docId)}`, { method: 'DELETE' })
     docs.value = docs.value.filter(d => d.id !== docId)
     if (activeDocId.value === docId) {
+      activeDocContent.value = null
       activeDocId.value = docs.value.length ? docs.value[0].id : null
       if (editor.value) editor.value.commands.setContent('<p>请选择一个文档开始编辑</p>')
     }
@@ -827,6 +847,12 @@ function connectSSE() {
           editor.value.commands.setContent(data.html || data.content || '')
           lastSyncFromFeishu.value = new Date().toLocaleTimeString('zh-CN')
           syncFeedback.value = ''
+          fetch(`/api/feishu/docs/${encodeURIComponent(data.docId)}/content`)
+            .then((res) => res.ok ? res.json() : null)
+            .then((content) => {
+              if (content) activeDocContent.value = content
+            })
+            .catch(() => null)
         }
         // 更新列表中的 lastSync
         const doc = docs.value.find(d => d.id === data.docId)
@@ -966,6 +992,16 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
+        <DocEditorImportOverview
+          v-if="activeDocIsFolderImport && !showImportedRawView"
+          :doc="activeDoc"
+          :content="activeDocContent"
+          :syncing="syncing"
+          @sync="syncFromFeishu()"
+          @open-raw="showImportedRawView = true"
+        />
+
+        <template v-else>
         <div class="doc-editor__toolbar">
 
           <!-- 标题 -->
@@ -975,6 +1011,14 @@ onBeforeUnmount(() => {
             <option value="2">标题 2</option>
             <option value="3">标题 3</option>
           </select>
+          <button
+            v-if="activeDocIsFolderImport"
+            class="doc-editor__tool-toggle"
+            type="button"
+            @click="showImportedRawView = false"
+          >
+            返回概览
+          </button>
           <div class="doc-editor__tool-divider" />
           <!-- 基础格式 -->
           <button
@@ -1090,6 +1134,7 @@ onBeforeUnmount(() => {
         <div class="doc-editor__editor-area">
           <EditorContent :editor="editor" class="doc-editor__content" />
         </div>
+        </template>
       </template>
     </main>
 
@@ -1227,6 +1272,27 @@ onBeforeUnmount(() => {
 }
 .doc-editor__tool-select:focus {
   border-color: var(--brand, #0ecb81);
+}
+
+.doc-editor__tool-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(14, 203, 129, 0.16);
+  background: rgba(14, 203, 129, 0.08);
+  color: #0d7a53;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.doc-editor__tool-toggle:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px rgba(15, 159, 110, 0.12);
 }
 
 .doc-editor__tool-divider {
