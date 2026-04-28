@@ -1,12 +1,16 @@
 # AI Workflow
 
-This repository is the Git source of truth for the frontend project and related reports.
+This repository is the Git source of truth for the frontend project,
+the tracked backend mirror, and related reports.
 
 ## Repository layout
 
 - `wechat-mp-rpa-ui/`
   - Frontend source project
   - Edit Vue pages, components, stores, services, `vite.config.js`, `package.json`, `index.html`, `login.html`
+- `backend/`
+  - Git-tracked backend mirror for runtime deployment
+  - Includes `server.mjs`, `browser.mjs`, and backend sync instructions
 - `pr-management/`
   - Business data files for product/customer/ops workflows
 - `task-reports/`
@@ -30,9 +34,13 @@ When changing frontend code, keep the repo copy in sync with the local workspace
 
 ### Backend
 
-Backend runtime files live outside this Git repo:
+Backend runtime files execute from:
 
 - `D:\www\wechat-mp-rpa\backend`
+
+Git-tracked backend source mirror now lives in:
+
+- `D:\git\neirong-yunying\backend`
 
 Deployment scripts:
 
@@ -78,16 +86,28 @@ The publish script builds `wechat-mp-rpa-ui/` and writes the output to:
 
 ### Backend update
 
-For backend changes, edit the runtime backend files directly, then restart:
+For backend changes, edit the runtime backend files locally, mirror them
+into `backend/` in this repo, commit, push, then sync on the server.
+
+Server sync command:
 
 ```powershell
-D:\www\wechat-mp-rpa\deploy\backend\restart-private-api.cmd
+powershell -ExecutionPolicy Bypass -File D:\www\shared\backend\sync-backend-to-runtime.ps1
+```
+
+After sync, restart the backend using the server's restart path.
+
+Local runtime path:
+
+```powershell
+D:\www\wechat-mp-rpa\backend
 ```
 
 ## Quick rules for other AIs
 
 - Frontend source goes in `wechat-mp-rpa-ui/`
-- Backend runtime code goes in `D:\www\wechat-mp-rpa\backend`
+- Backend Git-tracked mirror goes in `backend/`
+- Backend runtime executes from `D:\www\wechat-mp-rpa\backend`
 - Do not modify `dist/` by hand
 - Do not commit `node_modules/`
 - Use Git as the authoritative sync path; shared copies are only deployment/runtime mirrors

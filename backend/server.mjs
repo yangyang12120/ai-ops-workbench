@@ -1,0 +1,5747 @@
+import express from "express";
+import ExcelJS from "exceljs";
+import fs from "node:fs/promises";
+import path from "node:path";
+import crypto from "node:crypto";
+import mammoth from "mammoth";
+import multer from "multer";
+import dotenv from "dotenv";
+import { Readable } from "node:stream";
+import { PDFParse } from "pdf-parse";
+import { fileURLToPath } from "node:url";
+import {
+  launchFeishuShareContext,
+  launchGeminiContext,
+  launchWechatContext,
+} from "./browser.mjs";
+import { normalizeArticle } from "./article.mjs";
+import { generateGeminiImage } from "./gemini-image.mjs";
+import { generateGeminiWebImage, initGeminiWebLogin } from "./gemini-web.mjs";
+import { composeArticlePackage } from "./openai-article.mjs";
+import { topicTemplates } from "./topic-templates.mjs";
+import {
+  createRunDir,
+  initLogin,
+  publishArticle,
+  writeRunMeta,
+} from "./wechat-publisher.mjs";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const projectRoot = path.resolve(__dirname, "..");
+dotenv.config({ path: path.join(projectRoot, ".env"), override: false });
+dotenv.config({ path: path.join(__dirname, ".env"), override: false });
+const distDir = path.join(projectRoot, "frontend", "dist");
+const logsDir = path.join(projectRoot, "logs");
+const workspaceDir = path.join(projectRoot, "workspace");
+const uploadsDir = path.join(workspaceDir, "uploads");
+const generatedDir = path.join(workspaceDir, "generated");
+const feishuImportDir = path.join(uploadsDir, "feishu-share-imports");
+const uiPreferencesPath = path.join(workspaceDir, "ui-preferences.json");
+const sessionDir = path.join(projectRoot, "sessions", "chrome-profile");
+const geminiWebSessionDir = path.join(projectRoot, "sessions", "gemini-profile");
+const feishuShareSessionDir = path.join(projectRoot, "sessions", "feishu-share-profile");
+const feishuShareCookiePath = path.join(feishuShareSessionDir, "Default", "Cookies");
+const FEISHU_SHARE_HOME_URL = process.env.FEISHU_SHARE_HOME_URL || "https://your-org.feishu.cn/wiki/example";
+
+const app = express();
+const upload = multer({ dest: uploadsDir, limits: { fileSize: 15 * 1024 * 1024 } });
+
+const state = {
+  activeTask: null,
+};
+
+const feishuDocSyncJobs = new Map();
+
+// ── 认证模块 ──────────────────────────────────────────────────
+const UI_USERNAME = process.env.UI_USERNAME || "admin";
+const UI_PASSWORD = process.env.UI_PASSWORD || "change-me-in-env";
+const TOKEN_COOKIE = "mp_token";
+const TOKEN_EXPIRY_MS = 24 * 60 * 60 * 1000; // 24 小时
+
+const activeSessions = new Map(); // token → expiresAt
+
+function generateToken() {
+  return crypto.randomBytes(32).toString("hex");
+}
+
+function isValidToken(token) {
+  if (!token) return false;
+  const expiresAt = activeSessions.get(token);
+  if (!expiresAt) return false;
+  if (Date.now() > expiresAt) {
+    activeSessions.delete(token);
+    return false;
+  }
+  return true;
+}
+
+function extractToken(req) {
+  // 优先从 Cookie 读，其次从 Authorization: Bearer <token> 读
+  const cookie = req.headers.cookie ?? "";
+  const match = cookie.match(new RegExp(`(?:^|;\\s*)${TOKEN_COOKIE}=([^;]+)`));
+  if (match) return match[1];
+  const auth = req.headers.authorization ?? "";
+  if (auth.startsWith("Bearer ")) return auth.slice(7);
+  return null;
+}
+
+const AUTH_WHITELIST = [
+  "/login", "/login.html", "/styles.css", "/api/auth/login",
+  "/api/state",   // 认证状态查询（公开，返回 loggedIn 布尔值）
+  "/api/feishu/webhook",
+  "/favicon.ico",
+  "/assets/",
+];
+
+function authMiddleware(req, res, next) {
+  const url = req.path;
+  // 白名单放行（精确匹配或前缀匹配）
+  if (AUTH_WHITELIST.some((p) => (
+    p.endsWith("/")
+      ? url.startsWith(p)
+      : url === p || url.startsWith(`${p}?`) || url.startsWith(`${p}/`)
+  ))) {
+    return next();
+  }
+  const token = extractToken(req);
+  if (isValidToken(token)) {
+    return next();
+  }
+  // API 请求返回 401
+  if (url.startsWith("/api/")) {
+    return res.status(401).json({ ok: false, error: "Unauthorized" });
+  }
+  // 页面请求重定向到登录页
+  res.redirect("/login");
+}
+// ─────────────────────────────────────────────────────────────
+
+function ensureBool(value, fallback = false) {
+  if (value == null || value === "") {
+    return fallback;
+  }
+
+  if (typeof value === "boolean") {
+    return value;
+  }
+
+  return ["1", "true", "yes", "on"].includes(String(value).toLowerCase());
+}
+
+function sanitizeName(value) {
+  return String(value ?? "")
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, "-")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80);
+}
+
+function captureRawJsonBody(req, res, buf) {
+  req.rawBodyBuffer = Buffer.from(buf ?? Buffer.alloc(0));
+  req.rawBodyText = req.rawBodyBuffer.toString("utf8");
+}
+
+async function ensureBaseDirs() {
+  await fs.mkdir(workspaceDir, { recursive: true });
+  await fs.mkdir(logsDir, { recursive: true });
+  await fs.mkdir(uploadsDir, { recursive: true });
+  await fs.mkdir(generatedDir, { recursive: true });
+  await fs.mkdir(feishuImportDir, { recursive: true });
+  await fs.mkdir(sessionDir, { recursive: true });
+  await fs.mkdir(geminiWebSessionDir, { recursive: true });
+  await fs.mkdir(feishuShareSessionDir, { recursive: true });
+  await ensureDocsDir();
+}
+
+async function fileExists(targetPath) {
+  try {
+    await fs.access(targetPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function readUiPreferences() {
+  await fs.mkdir(workspaceDir, { recursive: true });
+  try {
+    const raw = await fs.readFile(uiPreferencesPath, "utf8");
+    const parsed = JSON.parse(raw);
+    return {
+      sceneId: typeof parsed?.sceneId === "string" && parsed.sceneId.trim()
+        ? parsed.sceneId.trim()
+        : "investment",
+    };
+  } catch {
+    return { sceneId: "investment" };
+  }
+}
+
+async function writeUiPreferences(nextPreferences = {}) {
+  const current = await readUiPreferences();
+  const merged = {
+    ...current,
+    ...nextPreferences,
+  };
+  await fs.mkdir(workspaceDir, { recursive: true });
+  await fs.writeFile(uiPreferencesPath, JSON.stringify(merged, null, 2), "utf8");
+  return merged;
+}
+
+async function listScreenshots(runDir) {
+  const files = await fs.readdir(runDir).catch(() => []);
+  return files
+    .filter((file) => file.endsWith(".png"))
+    .sort()
+    .map((file) => ({
+      name: file,
+      url: buildRunLogFileUrl(runDir, file),
+    }));
+}
+
+function buildRunLogFileUrl(runDirOrName, fileName) {
+  const runName = path.basename(String(runDirOrName || "").trim());
+  const safeFileName = path.basename(String(fileName || "").trim());
+  if (!runName || !safeFileName) {
+    return "";
+  }
+  return `/logs/${runName}/${encodeURIComponent(safeFileName)}`;
+}
+
+async function appendFeishuImportDebug(runDir, payload = {}) {
+  const targetDir = ensureString(runDir).trim();
+  if (!targetDir) {
+    return;
+  }
+
+  const debugPath = path.join(targetDir, "debug.jsonl");
+  const entry = {
+    ts: new Date().toISOString(),
+    ...payload,
+  };
+
+  await fs.mkdir(targetDir, { recursive: true }).catch(() => {});
+  await fs.appendFile(debugPath, `${JSON.stringify(entry)}\n`, "utf8").catch(() => {});
+}
+
+async function readRunSummary(runName) {
+  const runDir = path.join(logsDir, runName);
+  const resultPath = path.join(runDir, "result.json");
+  if (!(await fileExists(resultPath))) {
+    return null;
+  }
+
+  const raw = await fs.readFile(resultPath, "utf8");
+  const result = JSON.parse(raw);
+  const screenshots = await listScreenshots(runDir);
+
+  return {
+    id: runName,
+    runDir,
+    command: result.command,
+    ok: Boolean(result.ok),
+    error: result.error?.message ?? null,
+    article: result.article ?? null,
+    publish: result.publish ?? null,
+    startedAt: runName,
+    screenshots,
+  };
+}
+
+async function listRunHistory(limit = 12) {
+  await ensureBaseDirs();
+  const entries = await fs.readdir(logsDir, { withFileTypes: true }).catch(() => []);
+  const runNames = entries
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort()
+    .reverse()
+    .slice(0, limit);
+
+  const results = [];
+  for (const runName of runNames) {
+    const summary = await readRunSummary(runName);
+    if (summary) {
+      results.push(summary);
+    }
+  }
+
+  return results;
+}
+
+function createTaskRecord(kind, runDir) {
+  const messages = {
+    login: "Waiting for WeChat login",
+    "compose-article": "Generating article package",
+    "gemini-web-login": "Waiting for Gemini web login",
+    "feishu-share-login": "Waiting for Feishu share-drive login",
+    publish: "Running publish flow",
+    "gemini-image-api": "Generating image with Gemini API",
+    "gemini-image-web": "Generating image with Gemini Web",
+  };
+
+  return {
+    id: path.basename(runDir),
+    kind,
+    runDir,
+    startedAt: new Date().toISOString(),
+    status: "running",
+    message: messages[kind] ?? "Running task",
+    error: null,
+  };
+}
+
+async function runAutomation(kind, taskFn) {
+  if (state.activeTask && state.activeTask.status === "running") {
+    const busy = new Error("Another task is already running");
+    busy.statusCode = 409;
+    throw busy;
+  }
+
+  const runDir = await createRunDir(logsDir);
+  const task = createTaskRecord(kind, runDir);
+  state.activeTask = task;
+
+  try {
+    const payload = await taskFn(runDir, task);
+    task.status = "completed";
+    task.message =
+      kind === "login"
+        ? "WeChat login session saved"
+        : kind === "gemini-web-login"
+          ? "Gemini web session saved"
+          : kind === "feishu-share-login"
+            ? "Feishu share-drive session saved"
+          : "Task completed";
+    task.result = payload;
+    return task;
+  } catch (error) {
+    task.status = "failed";
+    task.error = error instanceof Error ? error.message : String(error);
+    task.message = task.error;
+    throw error;
+  } finally {
+    task.finishedAt = new Date().toISOString();
+    setTimeout(() => {
+      if (state.activeTask?.id === task.id) {
+        state.activeTask = null;
+      }
+    }, 1500);
+  }
+}
+
+async function startAutomation(kind, taskFn) {
+  if (state.activeTask && state.activeTask.status === "running") {
+    const busy = new Error("Another task is already running");
+    busy.statusCode = 409;
+    throw busy;
+  }
+
+  const runDir = await createRunDir(logsDir);
+  const task = createTaskRecord(kind, runDir);
+  state.activeTask = task;
+
+  (async () => {
+    try {
+      const payload = await taskFn(runDir, task);
+      task.status = "completed";
+      task.message =
+        kind === "login"
+          ? "WeChat login session saved"
+          : kind === "gemini-web-login"
+            ? "Gemini web session saved"
+            : kind === "feishu-share-login"
+              ? "Feishu share-drive session saved"
+              : "Task completed";
+      task.result = payload;
+    } catch (error) {
+      task.status = "failed";
+      task.error = error instanceof Error ? error.message : String(error);
+      task.message = task.error;
+    } finally {
+      task.finishedAt = new Date().toISOString();
+      setTimeout(() => {
+        if (state.activeTask?.id === task.id) {
+          state.activeTask = null;
+        }
+      }, 1500);
+    }
+  })().catch(() => {});
+
+  return task;
+}
+
+async function persistUploadedFile(file, label) {
+  const ext = path.extname(file.originalname || "") || ".bin";
+  const nextName = `${Date.now()}-${sanitizeName(label)}${ext}`;
+  const destination = path.join(uploadsDir, nextName);
+  await fs.rename(file.path, destination);
+  return destination;
+}
+
+async function buildArticleFromRequest(req) {
+  const coverUpload = req.files?.coverImage?.[0];
+  const generatedCoverPath = req.body.generatedCoverPath?.trim() || null;
+
+  if (!coverUpload && !generatedCoverPath) {
+    throw new Error("Cover image is required");
+  }
+
+  let coverImagePath = generatedCoverPath;
+  if (coverUpload) {
+    coverImagePath = await persistUploadedFile(coverUpload, "cover");
+  }
+
+  if (generatedCoverPath) {
+    const resolvedCoverPath = path.resolve(generatedCoverPath);
+    const allowedRoots = [generatedDir, uploadsDir].map((dir) => path.resolve(dir) + path.sep);
+    const isAllowed = allowedRoots.some((root) => resolvedCoverPath.startsWith(root));
+    if (!isAllowed) {
+      throw new Error("Generated cover path is outside the workspace");
+    }
+    coverImagePath = resolvedCoverPath;
+  }
+
+  if (!(await fileExists(coverImagePath))) {
+    throw new Error("Selected cover image does not exist");
+  }
+
+  let contentPath = null;
+  let content = req.body.content ?? "";
+
+  const contentUpload = req.files?.contentFile?.[0];
+  if (contentUpload) {
+    contentPath = await persistUploadedFile(contentUpload, "content");
+    content = "";
+  }
+
+  return normalizeArticle(
+    {
+      title: req.body.title,
+      author: req.body.author,
+      digest: req.body.digest,
+      coverImagePath,
+      contentPath,
+      content,
+      contentType: req.body.contentType || undefined,
+      publishImmediately: ensureBool(req.body.publishImmediately, true),
+    },
+    { baseDir: projectRoot },
+  );
+}
+
+function buildComposeRequest(body) {
+  return {
+    theme: String(body?.theme ?? "").trim(),
+    audience: String(body?.audience ?? "").trim(),
+    tone: String(body?.tone ?? "").trim(),
+    length: String(body?.length ?? "").trim(),
+    angle: String(body?.angle ?? "").trim(),
+    notes: String(body?.notes ?? "").trim(),
+    baseUrl: String(body?.openaiBaseUrl ?? "").trim(),
+    apiKey: String(body?.openaiApiKey ?? "").trim(),
+    model: String(body?.openaiModel ?? "").trim(),
+    imageProvider: String(body?.imageProvider ?? "web").trim().toLowerCase(),
+    autoGenerateCover: ensureBool(body?.autoGenerateCover, true),
+    geminiApiKey: String(body?.geminiApiKey ?? "").trim(),
+    geminiModel: String(body?.geminiModel ?? "").trim(),
+    geminiAspectRatio: String(body?.geminiAspectRatio ?? "9:16").trim(),
+  };
+}
+
+async function generateCoverViaProvider(options, runDir) {
+  if (options.provider === "web") {
+    const { context, page } = await launchGeminiContext({
+      userDataDir: geminiWebSessionDir,
+      headless: false,
+    });
+
+    try {
+      return await generateGeminiWebImage(page, runDir, {
+        prompt: options.prompt,
+        outputDir: generatedDir,
+      });
+    } finally {
+      await context.close();
+    }
+  }
+
+  return generateGeminiImage({
+    apiKey: options.apiKey || undefined,
+    model: options.model || undefined,
+    prompt: options.prompt,
+    aspectRatio: options.aspectRatio || "9:16",
+    outputDir: generatedDir,
+  });
+}
+
+async function createRuntimeInfo() {
+  const geminiWebProfileReady = await fileExists(path.join(geminiWebSessionDir, "Default", "Cookies"));
+  const feishuShareProfileReady = await fileExists(feishuShareCookiePath);
+  const uiPreferences = await readUiPreferences();
+  const activeTask = state.activeTask
+    ? {
+        id: state.activeTask.id,
+        kind: state.activeTask.kind,
+        status: state.activeTask.status,
+        message: state.activeTask.message,
+        startedAt: state.activeTask.startedAt,
+        finishedAt: state.activeTask.finishedAt ?? null,
+        error: state.activeTask.error ?? null,
+      }
+    : null;
+
+  return {
+    activeTask,
+    activeScene: uiPreferences.sceneId,
+    uiPreferences,
+    sessionDir,
+    hasSession: true,
+    geminiWebSessionDir,
+    geminiWebProfileReady,
+    feishuShareSessionDir,
+    feishuShareProfileReady,
+    browserChannel: process.env.WECHAT_MP_BROWSER_CHANNEL ?? "chrome",
+    headless: ensureBool(process.env.WECHAT_MP_HEADLESS, false),
+    geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+    openaiConfigured: Boolean(process.env.OPENAI_API_KEY),
+    openaiModel: process.env.OPENAI_MODEL || "gpt-5.4-mini",
+    openaiBaseUrl: process.env.OPENAI_BASE_URL || "",
+    feishuWebhook: {
+      publicUrl: buildAbsoluteUrl(FEISHU_WEBHOOK_PUBLIC_BASE_URL, FEISHU_WEBHOOK_PATH),
+      validationMode: getFeishuWebhookValidationMode(),
+      encryptKeyConfigured: Boolean(FEISHU_WEBHOOK_ENCRYPT_KEY),
+      verificationTokenConfigured: Boolean(FEISHU_WEBHOOK_VERIFICATION_TOKEN),
+    },
+  };
+}
+
+app.use(express.json({ limit: "1mb", verify: captureRawJsonBody }));
+
+// 认证中间件（在所有路由前挂载）
+app.use(authMiddleware);
+
+// ── 认证接口 ──────────────────────────────────────────────────
+app.post("/api/auth/login", (req, res) => {
+  const { username, password } = req.body ?? {};
+  if (username === UI_USERNAME && password === UI_PASSWORD) {
+    const token = generateToken();
+    activeSessions.set(token, Date.now() + TOKEN_EXPIRY_MS);
+    res.setHeader(
+      "Set-Cookie",
+      `${TOKEN_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${TOKEN_EXPIRY_MS / 1000}`,
+    );
+    return res.json({ ok: true });
+  }
+  res.status(401).json({ ok: false, error: "用户名或密码错误" });
+});
+
+app.post("/api/auth/logout", (req, res) => {
+  const token = extractToken(req);
+  if (token) activeSessions.delete(token);
+  res.setHeader("Set-Cookie", `${TOKEN_COOKIE}=; Path=/; HttpOnly; Max-Age=0`);
+  res.json({ ok: true });
+});
+
+// 认证状态查询（公开接口，供前端判断是否需要展示登录 UI）
+app.get("/api/state", async (req, res) => {
+  const token = extractToken(req);
+  const loggedIn = isValidToken(token);
+  const runtimeInfo = await createRuntimeInfo().catch(() => ({}));
+  const history = await listRunHistory(8).catch(() => []);
+  res.json({
+    code: 0,
+    data: { loggedIn },
+    ...runtimeInfo,
+    history,
+  });
+});
+// ─────────────────────────────────────────────────────────────
+
+// ── /login → login.html 显式路由 ───────────────────
+// express.static 不会自动将 /login 映射到 login.html，
+// 而 SPA 兜底又排除了 /login，所以需要显式处理。
+// 放在 static 中间件之前，确保优先匹配。
+app.get("/api/v1/ui-preferences", async (req, res) => {
+  try {
+    const data = await readUiPreferences();
+    res.json({ ok: true, data });
+  } catch (error) {
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
+app.post("/api/v1/ui-preferences", async (req, res) => {
+  try {
+    const sceneId = String(req.body?.sceneId ?? "").trim();
+    const data = await writeUiPreferences(sceneId ? { sceneId } : {});
+    res.json({ ok: true, data });
+  } catch (error) {
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
+app.get("/login", (req, res) => {
+  res.sendFile(path.join(distDir, "login.html"));
+});
+
+app.get("/favicon.ico", (req, res) => {
+  res.status(204).end();
+});
+
+app.use("/logs", express.static(logsDir));
+app.use("/uploads", express.static(uploadsDir));
+app.use("/generated", express.static(generatedDir));
+app.use(express.static(distDir));
+
+app.get("/api/history/:id", async (req, res) => {
+  const summary = await readRunSummary(req.params.id);
+  if (!summary) {
+    res.status(404).json({ error: "Run not found" });
+    return;
+  }
+
+  res.json(summary);
+});
+
+app.get("/api/topic-templates", async (req, res) => {
+  res.json({
+    ok: true,
+    templates: topicTemplates,
+  });
+});
+
+app.get("/api/templates", async (req, res) => {
+  res.json({
+    ok: true,
+    templates: topicTemplates,
+  });
+});
+
+app.get("/api/history", async (req, res) => {
+  const limit = Math.min(Number(req.query.limit) || 20, 100);
+  const runs = await listRunHistory(limit);
+  res.json({ ok: true, runs });
+});
+
+app.post("/api/login", async (req, res) => {
+  try {
+    const task = await runAutomation("login", async (runDir) => {
+      const { context, page, userDataDir, channel, headless } = await launchWechatContext({
+        userDataDir: sessionDir,
+        headless: false,
+      });
+
+      const result = {
+        command: "init-login",
+        runDir,
+        sessionDir: userDataDir,
+        channel,
+        headless,
+        ok: false,
+      };
+
+      try {
+        const login = await initLogin(page, runDir, 10 * 60 * 1000);
+        result.ok = true;
+        result.login = login;
+        await writeRunMeta(runDir, result);
+        return result;
+      } catch (error) {
+        result.error = {
+          message: error instanceof Error ? error.message : String(error),
+          stack: error instanceof Error ? error.stack : null,
+        };
+        await writeRunMeta(runDir, result);
+        throw error;
+      } finally {
+        await context.close();
+      }
+    });
+
+    res.json({ ok: true, task });
+  } catch (error) {
+    res.status(error.statusCode ?? 500).json({ ok: false, error: error.message });
+  }
+});
+
+app.post("/api/gemini-web-login", async (req, res) => {
+  try {
+    const task = await runAutomation("gemini-web-login", async (runDir) => {
+      const { context, page, userDataDir, channel, headless } = await launchGeminiContext({
+        userDataDir: geminiWebSessionDir,
+        headless: false,
+      });
+
+      const result = {
+        command: "gemini-web-login",
+        runDir,
+        sessionDir: userDataDir,
+        channel,
+        headless,
+        ok: false,
+      };
+
+      try {
+        const login = await initGeminiWebLogin(page, runDir, 10 * 60 * 1000);
+        result.ok = true;
+        result.login = login;
+        await writeRunMeta(runDir, result);
+        return result;
+      } catch (error) {
+        result.error = {
+          message: error instanceof Error ? error.message : String(error),
+          stack: error instanceof Error ? error.stack : null,
+        };
+        await writeRunMeta(runDir, result);
+        throw error;
+      } finally {
+        await context.close();
+      }
+    });
+
+    res.json({ ok: true, task });
+  } catch (error) {
+    res.status(error.statusCode ?? 500).json({ ok: false, error: error.message });
+  }
+});
+
+app.get("/api/feishu/share-session", async (req, res) => {
+  try {
+    const data = await getFeishuShareSessionStatus({
+      verifyLive: req.query?.verify !== "0",
+      url: typeof req.query?.url === "string" && req.query.url.trim() ? req.query.url.trim() : FEISHU_SHARE_HOME_URL,
+    });
+    res.json({ ok: true, data });
+  } catch (error) {
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
+app.post("/api/feishu/share-login", async (req, res) => {
+  try {
+    const entryUrl = String(req.body?.url ?? FEISHU_SHARE_HOME_URL).trim() || FEISHU_SHARE_HOME_URL;
+    const timeoutMs = Math.max(30_000, Number(req.body?.timeoutMs ?? 10 * 60 * 1000));
+    const loginMode = String(req.body?.mode ?? process.env.FEISHU_SHARE_LOGIN_MODE ?? "qr").trim().toLowerCase();
+    const interactive = loginMode === "interactive";
+    const task = await startAutomation("feishu-share-login", async (runDir) => {
+      const runName = path.basename(runDir);
+      const downloadsPath = path.join(feishuImportDir, `login-${path.basename(runDir)}`);
+      const result = {
+        command: "feishu-share-login",
+        runDir,
+        entryUrl,
+        sessionDir: feishuShareSessionDir,
+        channel: process.env.FEISHU_SHARE_BROWSER_CHANNEL ?? "chrome",
+        headless: !interactive,
+        loginMode: interactive ? "interactive" : "qr",
+        previewUrl: buildRunLogFileUrl(runName, "feishu-share-login-start.png"),
+        readyPreviewUrl: buildRunLogFileUrl(runName, "feishu-share-login-ready.png"),
+        timeoutPreviewUrl: buildRunLogFileUrl(runName, "feishu-share-login-timeout.png"),
+        ok: false,
+      };
+
+      try {
+        const { context, page, userDataDir, channel, headless } = await launchFeishuShareContext({
+          userDataDir: feishuShareSessionDir,
+          headless: !interactive,
+          acceptDownloads: true,
+          downloadsPath,
+        });
+        result.sessionDir = userDataDir;
+        result.channel = channel;
+        result.headless = headless;
+        await writeRunMeta(runDir, result);
+
+        try {
+          const login = await initFeishuShareLogin(page, runDir, timeoutMs, entryUrl, {
+            interactive,
+          });
+          result.ok = true;
+          result.login = login;
+          result.session = {
+            hasProfile: true,
+            ready: true,
+            currentUrl: login.currentUrl || entryUrl,
+            title: login.title || "",
+            message: "Feishu share-drive session is ready.",
+          };
+          await writeRunMeta(runDir, result);
+          return result;
+        } catch (error) {
+          result.error = {
+            message: error instanceof Error ? error.message : String(error),
+            stack: error instanceof Error ? error.stack : null,
+          };
+          await writeRunMeta(runDir, result);
+          throw error;
+        } finally {
+          await context.close().catch(() => {});
+        }
+      } catch (error) {
+        result.error = {
+          message: error instanceof Error ? error.message : String(error),
+          stack: error instanceof Error ? error.stack : null,
+        };
+        await writeRunMeta(runDir, result);
+        throw error;
+      }
+    });
+
+    res.json({
+      ok: true,
+      task: {
+        ...task,
+        loginMode: interactive ? "interactive" : "qr",
+        previewUrl: buildRunLogFileUrl(task.id, "feishu-share-login-start.png"),
+        readyPreviewUrl: buildRunLogFileUrl(task.id, "feishu-share-login-ready.png"),
+        timeoutPreviewUrl: buildRunLogFileUrl(task.id, "feishu-share-login-timeout.png"),
+      },
+    });
+  } catch (error) {
+    res.status(error.statusCode ?? 500).json({ ok: false, error: error.message });
+  }
+});
+
+app.post("/api/gemini-image", async (req, res) => {
+  try {
+    const prompt = String(req.body?.prompt ?? "").trim();
+    if (!prompt) {
+      res.status(400).json({ ok: false, error: "prompt is required" });
+      return;
+    }
+
+    const provider = (req.body?.provider?.trim() || "api").toLowerCase();
+    const taskKind = provider === "web" ? "gemini-image-web" : "gemini-image-api";
+    const task = await runAutomation(taskKind, async (runDir) => {
+      if (provider === "web") {
+        const { context, page } = await launchGeminiContext({
+          userDataDir: geminiWebSessionDir,
+          headless: false,
+        });
+
+        const result = {
+          command: "gemini-image-web",
+          runDir,
+          ok: false,
+        };
+
+        try {
+          const image = await generateGeminiWebImage(page, runDir, {
+            prompt,
+            outputDir: generatedDir,
+          });
+          result.ok = true;
+          result.image = image;
+          await writeRunMeta(runDir, result);
+          return image;
+        } catch (error) {
+          result.error = {
+            message: error instanceof Error ? error.message : String(error),
+            stack: error instanceof Error ? error.stack : null,
+          };
+          await writeRunMeta(runDir, result);
+          throw error;
+        } finally {
+          await context.close();
+        }
+      }
+
+      const result = {
+        command: "gemini-image-api",
+        runDir,
+        ok: false,
+      };
+
+      try {
+        const image = await generateGeminiImage({
+          apiKey: req.body?.apiKey?.trim() || undefined,
+          model: req.body?.model?.trim() || undefined,
+          prompt,
+          aspectRatio: req.body?.aspectRatio?.trim() || "9:16",
+          imageSize: req.body?.imageSize?.trim() || undefined,
+          outputDir: generatedDir,
+        });
+        result.ok = true;
+        result.image = image;
+        await writeRunMeta(runDir, result);
+        return image;
+      } catch (error) {
+        result.error = {
+          message: error instanceof Error ? error.message : String(error),
+          stack: error instanceof Error ? error.stack : null,
+        };
+        await writeRunMeta(runDir, result);
+        throw error;
+      }
+    });
+
+    res.json({
+      ok: true,
+      task,
+      image: {
+        ...task.result,
+        url: `/generated/${task.result.filename}`,
+      },
+    });
+  } catch (error) {
+    res.status(500).json({
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+});
+
+app.post("/api/compose-article", async (req, res) => {
+  try {
+    const request = buildComposeRequest(req.body);
+    if (!request.theme) {
+      res.status(400).json({ ok: false, error: "theme is required" });
+      return;
+    }
+
+    const task = await runAutomation("compose-article", async (runDir) => {
+      const result = {
+        command: "compose-article",
+        runDir,
+        ok: false,
+        request: {
+          theme: request.theme,
+          audience: request.audience,
+          tone: request.tone,
+          length: request.length,
+          angle: request.angle,
+          autoGenerateCover: request.autoGenerateCover,
+          imageProvider: request.imageProvider,
+        },
+      };
+
+      try {
+        const article = await composeArticlePackage({
+          theme: request.theme,
+          audience: request.audience,
+          tone: request.tone,
+          length: request.length,
+          angle: request.angle,
+          notes: request.notes,
+          baseUrl: request.baseUrl || undefined,
+          apiKey: request.apiKey || undefined,
+          model: request.model || undefined,
+        });
+
+        let image = null;
+        let imageError = null;
+        if (request.autoGenerateCover) {
+          try {
+            image = await generateCoverViaProvider(
+              {
+                provider: request.imageProvider === "api" ? "api" : "web",
+                prompt: article.coverPrompt,
+                apiKey: request.geminiApiKey,
+                model: request.geminiModel,
+                aspectRatio: request.geminiAspectRatio,
+              },
+              runDir,
+            );
+          } catch (error) {
+            imageError = error instanceof Error ? error.message : String(error);
+          }
+        }
+
+        result.ok = true;
+        result.article = article;
+        if (image) {
+          result.image = image;
+        }
+        if (imageError) {
+          result.imageError = imageError;
+        }
+        await writeRunMeta(runDir, result);
+        return { article, image, imageError };
+      } catch (error) {
+        result.error = {
+          message: error instanceof Error ? error.message : String(error),
+          stack: error instanceof Error ? error.stack : null,
+        };
+        await writeRunMeta(runDir, result);
+        throw error;
+      }
+    });
+
+    res.json({
+      ok: true,
+      task,
+      article: task.result.article,
+      image: task.result.image
+        ? {
+            ...task.result.image,
+            url: `/generated/${task.result.image.filename}`,
+          }
+        : null,
+      imageError: task.result.imageError ?? null,
+    });
+  } catch (error) {
+    res.status(error.statusCode ?? 500).json({
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+});
+
+app.post(
+  "/api/publish",
+  upload.fields([
+    { name: "coverImage", maxCount: 1 },
+    { name: "contentFile", maxCount: 1 },
+  ]),
+  async (req, res) => {
+    try {
+      const article = await buildArticleFromRequest(req);
+      const task = await runAutomation("publish", async (runDir) => {
+        const { context, page, userDataDir, channel, headless } = await launchWechatContext({
+          userDataDir: sessionDir,
+          headless: false,
+        });
+
+        const result = {
+          command: "publish",
+          runDir,
+          sessionDir: userDataDir,
+          channel,
+          headless,
+          ok: false,
+          article: {
+            title: article.title,
+            coverImagePath: article.coverImagePath,
+            contentPath: article.contentPath,
+          },
+        };
+
+        try {
+          const publish = await publishArticle(page, article, runDir);
+          result.ok = true;
+          result.publish = publish;
+          await writeRunMeta(runDir, result);
+          return result;
+        } catch (error) {
+          result.error = {
+            message: error instanceof Error ? error.message : String(error),
+            stack: error instanceof Error ? error.stack : null,
+          };
+          await writeRunMeta(runDir, result);
+          throw error;
+        } finally {
+          await context.close();
+        }
+      });
+
+      res.json({ ok: true, task });
+    } catch (error) {
+      res.status(error.statusCode ?? 500).json({ ok: false, error: error.message });
+    }
+  },
+);
+
+// ── 文件列表接口 ────────────────────────────────────────────────
+// 扫描 workspace/uploads 和 workspace/generated 目录
+const FILE_SCAN_DIRS = [uploadsDir, generatedDir];
+
+const FILE_TYPE_MAP = {
+  ".png": "image", ".jpg": "image", ".jpeg": "image", ".gif": "image",
+  ".webp": "image", ".svg": "image", ".bmp": "image",
+  ".pdf": "pdf",
+  ".md": "markdown", ".txt": "text", ".json": "json",
+  ".html": "html", ".htm": "html", ".css": "css",
+  ".js": "code", ".mjs": "code", ".ts": "code",
+};
+
+function fileTypeFromName(name) {
+  const ext = path.extname(name).toLowerCase();
+  return FILE_TYPE_MAP[ext] ?? "other";
+}
+
+async function scanFiles(limit = 100) {
+  const allFiles = [];
+  for (const dir of FILE_SCAN_DIRS) {
+    try {
+      const entries = await fs.readdir(dir, { withFileTypes: true });
+      for (const entry of entries) {
+        if (!entry.isFile()) continue;
+        const filePath = path.join(dir, entry.name);
+        try {
+          const stat = await fs.stat(filePath);
+          allFiles.push({
+            id: `${path.basename(dir)}:${entry.name}`,
+            name: entry.name,
+            dir: path.basename(dir),        // "uploads" | "generated"
+            type: fileTypeFromName(entry.name),
+            size: stat.size,
+            mtime: stat.mtimeMs,
+            url: `/${path.basename(dir)}/${encodeURIComponent(entry.name)}`,
+          });
+        } catch { /* skip */ }
+      }
+    } catch { /* dir may not exist yet */ }
+  }
+  // 按修改时间倒序
+  allFiles.sort((a, b) => b.mtime - a.mtime);
+  return allFiles.slice(0, limit);
+}
+
+function buildWorkspaceFileEntry(dirName, fileName, stat) {
+  return {
+    id: `${dirName}:${fileName}`,
+    name: fileName,
+    dir: dirName,
+    type: fileTypeFromName(fileName),
+    size: stat.size,
+    mtime: stat.mtimeMs,
+    url: `/${dirName}/${encodeURIComponent(fileName)}`,
+  };
+}
+
+function buildWorkspaceUploadUrl(filePath) {
+  const resolvedPath = path.resolve(filePath);
+  const uploadsRoot = path.resolve(uploadsDir);
+  if (resolvedPath === uploadsRoot || resolvedPath.startsWith(`${uploadsRoot}${path.sep}`)) {
+    const relativePath = path.relative(uploadsRoot, resolvedPath);
+    const urlPath = relativePath.split(path.sep).map((segment) => encodeURIComponent(segment)).join("/");
+    return `/uploads/${urlPath}`;
+  }
+  return "";
+}
+
+function resolveWorkspaceUploadPath(fileUrl) {
+  const normalizedUrl = ensureString(fileUrl).trim();
+  if (!normalizedUrl.startsWith("/uploads/")) {
+    return "";
+  }
+  const relativePath = normalizedUrl
+    .slice("/uploads/".length)
+    .split("/")
+    .filter(Boolean)
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        return segment;
+      }
+    })
+    .join(path.sep);
+  return relativePath ? path.resolve(uploadsDir, relativePath) : path.resolve(uploadsDir);
+}
+
+function isPathWithin(rootPath, candidatePath) {
+  const resolvedRoot = path.resolve(rootPath);
+  const resolvedCandidate = path.resolve(candidatePath);
+  return resolvedCandidate === resolvedRoot || resolvedCandidate.startsWith(`${resolvedRoot}${path.sep}`);
+}
+
+function deriveFeishuImportCleanupRoot(candidatePath) {
+  const normalizedPath = ensureString(candidatePath).trim();
+  if (!normalizedPath) {
+    return "";
+  }
+  const importRoot = path.resolve(feishuImportDir);
+  const resolvedCandidate = path.resolve(normalizedPath);
+  if (!isPathWithin(importRoot, resolvedCandidate) || resolvedCandidate === importRoot) {
+    return "";
+  }
+  const relativePath = path.relative(importRoot, resolvedCandidate);
+  const topLevelSegment = relativePath.split(path.sep).find(Boolean);
+  return topLevelSegment ? path.join(importRoot, topLevelSegment) : "";
+}
+
+async function cleanupFeishuDocImportedArtifacts(content) {
+  const importSource = content?.importSource ?? {};
+  const cleanupCandidates = [
+    ensureString(importSource.cleanupRoot),
+    ensureString(importSource.localPath),
+    resolveWorkspaceUploadPath(importSource.fileUrl),
+  ].filter(Boolean);
+
+  if (!cleanupCandidates.length) {
+    return;
+  }
+
+  const cleanupRoots = new Set();
+  const cleanupFiles = new Set();
+  for (const candidate of cleanupCandidates) {
+    const cleanupRoot = deriveFeishuImportCleanupRoot(candidate);
+    if (cleanupRoot) {
+      cleanupRoots.add(cleanupRoot);
+      continue;
+    }
+
+    const resolvedCandidate = path.resolve(candidate);
+    if (isPathWithin(uploadsDir, resolvedCandidate)) {
+      cleanupFiles.add(resolvedCandidate);
+    }
+  }
+
+  for (const cleanupRoot of cleanupRoots) {
+    await fs.rm(cleanupRoot, { recursive: true, force: true });
+  }
+
+  for (const cleanupFile of cleanupFiles) {
+    await fs.rm(cleanupFile, { force: true });
+  }
+}
+
+async function moveWorkspaceUpload(file) {
+  const parsed = path.parse(file.originalname || file.filename || "file");
+  const baseName = sanitizeName(parsed.name) || "file";
+  const ext = parsed.ext || path.extname(file.originalname || "") || ".bin";
+  const nextName = `${Date.now()}-${baseName}-${crypto.randomUUID().slice(0, 8)}${ext}`;
+  const destination = path.join(uploadsDir, nextName);
+  await fs.rename(file.path, destination);
+  return destination;
+}
+
+async function handleListFiles(req, res) {
+  try {
+    const limit = Math.min(Number(req.query.limit) || 100, 500);
+    const typeFilter = req.query.type?.trim() || "";
+    let files = await scanFiles(limit);
+    if (typeFilter) {
+      files = files.filter(f => f.type === typeFilter);
+    }
+    res.json({ ok: true, data: files, files });
+  } catch (error) {
+    res.status(500).json({ ok: false, error: error.message });
+  }
+}
+
+async function handleUploadFiles(req, res) {
+  const incomingFiles = Array.isArray(req.files) ? req.files : [];
+  if (incomingFiles.length === 0) {
+    return res.status(400).json({ ok: false, error: "No files uploaded" });
+  }
+
+  const storedPaths = [];
+  try {
+    const uploaded = [];
+    for (const file of incomingFiles) {
+      const destination = await moveWorkspaceUpload(file);
+      storedPaths.push(destination);
+      const stat = await fs.stat(destination);
+      uploaded.push(buildWorkspaceFileEntry("uploads", path.basename(destination), stat));
+    }
+    res.json({
+      ok: true,
+      sceneId: req.body?.scene_id ?? null,
+      count: uploaded.length,
+      data: uploaded,
+      files: uploaded,
+    });
+  } catch (error) {
+    await Promise.all([
+      ...incomingFiles.map((file) => fs.unlink(file.path).catch(() => {})),
+      ...storedPaths.map((targetPath) => fs.unlink(targetPath).catch(() => {})),
+    ]);
+    res.status(500).json({ ok: false, error: error.message });
+  }
+}
+
+async function handleDeleteFile(req, res) {
+  try {
+    const [dirName, ...nameParts] = req.params.id.split(":");
+    const fileName = nameParts.join(":");
+    if (!dirName || !fileName) {
+      return res.status(400).json({ ok: false, error: "Invalid file id" });
+    }
+    const safeDir = path.resolve(projectRoot, "workspace", dirName);
+    if (![uploadsDir, generatedDir].map(d => path.resolve(d)).includes(safeDir)) {
+      return res.status(403).json({ ok: false, error: "Forbidden directory" });
+    }
+    const target = path.join(safeDir, fileName);
+    // 防止路径穿越
+    if (!target.startsWith(safeDir + path.sep)) {
+      return res.status(403).json({ ok: false, error: "Path traversal blocked" });
+    }
+    await fs.unlink(target);
+    res.json({ ok: true });
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      return res.status(404).json({ ok: false, error: "File not found" });
+    }
+    res.status(500).json({ ok: false, error: error.message });
+  }
+}
+
+app.get("/api/files", handleListFiles);
+app.get("/api/v1/files", handleListFiles);
+app.post("/api/files/upload", upload.array("files", 20), handleUploadFiles);
+app.post("/api/v1/files/upload", upload.array("files", 20), handleUploadFiles);
+app.delete("/api/files/:id", handleDeleteFile);
+app.delete("/api/v1/files/:id", handleDeleteFile);
+
+// ── Codx Process 代理接口 ──────────────────────────────────────
+const CODX_BASE_URL = process.env.CODX_BASE_URL || "http://127.0.0.1:3001";
+
+app.post("/api/codx/process", async (req, res) => {
+  try {
+    const { files, instruction, options } = req.body ?? {};
+
+    if (!files || !Array.isArray(files) || files.length === 0) {
+      return res.status(400).json({ ok: false, error: "files array is required" });
+    }
+    if (!instruction || typeof instruction !== "string") {
+      return res.status(400).json({ ok: false, error: "instruction string is required" });
+    }
+
+    // 构建 Codx process 请求体
+    const codxPayload = {
+      files: files.map(f => ({
+        name: f.name,
+        url: f.url,
+        type: f.type,
+      })),
+      instruction,
+      options: {
+        ...options,
+        timestamp: Date.now(),
+      },
+    };
+
+    const codxRes = await fetch(`${CODX_BASE_URL}/api/process`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(codxPayload),
+      signal: AbortSignal.timeout(120_000),
+    });
+
+    if (!codxRes.ok) {
+      const errText = await codxRes.text().catch(() => "Unknown error");
+      return res.status(502).json({
+        ok: false,
+        error: `Codx upstream error: ${codxRes.status} - ${errText}`,
+      });
+    }
+
+    const codxData = await codxRes.json();
+    res.json({ ok: true, data: codxData });
+  } catch (error) {
+    if (error.name === "TimeoutError") {
+      return res.status(504).json({ ok: false, error: "Codx request timed out (120s)" });
+    }
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
+// ── AI Chat 流式接口（SSE）────────────────────────────────────────
+// OpenAI 兼容的 Chat Completion 流式代理
+const OPENAI_BASE_URL = process.env.OPENAI_BASE_URL || "";
+const OPENAI_API_KEY = process.env.OPENAI_API_KEY || "";
+const OPENAI_MODEL   = process.env.OPENAI_MODEL || "gpt-4o-mini";
+
+app.post("/api/ai/chat", async (req, res) => {
+  // ── SSE 响应头 ──
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no"); // 禁止 Nginx 缓冲
+  res.flushHeaders();
+
+  try {
+    const { instruction, files, model } = req.body ?? {};
+
+    if (!instruction || typeof instruction !== "string") {
+      res.write(`data: ${JSON.stringify({ error: "instruction is required" })}\n\n`);
+      res.end();
+      return;
+    }
+
+    // 构建 system prompt（根据文件上下文）
+    let systemPrompt = "你是一个高效的 AI 助手，擅长分析文件内容并生成结构化输出。";
+    if (files && files.length > 0) {
+      const fileNames = files.map(f => f.name).join("、");
+      systemPrompt += `\n\n用户提供了以下文件：${fileNames}。请基于这些文件的内容来回答。如果无法从文件中获取足够信息，请如实告知。`;
+    }
+
+    // 构建 messages
+    const messages = [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: instruction },
+    ];
+
+    // 读取文件内容并追加到 messages（文本类文件）
+    if (files && files.length > 0) {
+      for (const file of files) {
+        try {
+          const filePath = path.resolve(projectRoot, file.url?.replace(/^\//, ""));
+          if (await fileExists(filePath) && ![".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg"].includes(path.extname(filePath).toLowerCase())) {
+            const content = await fs.readFile(filePath, "utf-8");
+            // 限制每个文件 8KB
+            const truncated = content.length > 8192 ? content.slice(0, 8192) + "\n\n... [文件已截断]" : content;
+            messages.splice(1, 0, {
+              role: "user",
+              content: `[文件: ${file.name}]\n${truncated}`,
+            });
+          }
+        } catch { /* skip unreadable files */ }
+      }
+    }
+
+    // 调用 OpenAI 兼容接口
+    const baseUrl = OPENAI_BASE_URL || "https://api.openai.com/v1";
+    const apiKey = OPENAI_API_KEY;
+    const useModel = model || OPENAI_MODEL;
+
+    if (!apiKey) {
+      res.write(`data: ${JSON.stringify({ error: "OPENAI_API_KEY not configured" })}\n\n`);
+      res.end();
+      return;
+    }
+
+    const chatRes = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: useModel,
+        messages,
+        stream: true,
+        temperature: 0.7,
+        max_tokens: 4096,
+      }),
+      signal: AbortSignal.timeout(120_000),
+    });
+
+    if (!chatRes.ok) {
+      const errText = await chatRes.text().catch(() => "Unknown error");
+      res.write(`data: ${JSON.stringify({ error: `Upstream error: ${chatRes.status} - ${errText}` })}\n\n`);
+      res.end();
+      return;
+    }
+
+    // 透传 SSE 流
+    const reader = chatRes.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed === "data: [DONE]") continue;
+        if (!trimmed.startsWith("data: ")) continue;
+
+        try {
+          const json = JSON.parse(trimmed.slice(6));
+          const delta = json.choices?.[0]?.delta?.content;
+          if (delta) {
+            res.write(`data: ${JSON.stringify({ content: delta })}\n\n`);
+          }
+        } catch { /* skip malformed chunks */ }
+      }
+    }
+
+    // 流结束标记
+    res.write("data: [DONE]\n\n");
+    res.end();
+  } catch (error) {
+    const errMsg = error instanceof Error ? error.message : String(error);
+    // 如果响应头已发送，通过 SSE 事件发送错误
+    if (res.headersSent) {
+      res.write(`data: ${JSON.stringify({ error: errMsg })}\n\n`);
+      res.end();
+    } else {
+      res.status(500).json({ ok: false, error: errMsg });
+    }
+  }
+});
+
+// ── 在线文档编辑器 API ──────────────────────────────────────
+// 文档数据存储在 storage/docs/ 目录，每个文档一个 JSON 文件
+const docsStorageDir = path.join(projectRoot, "storage", "docs");
+const docsMetaCache = {
+  loaded: false,
+  value: [],
+  pending: null,
+};
+const defaultPrManagementDir = path.resolve(projectRoot, "..", "shared", "pr-management");
+const prManagementDirCandidates = [
+  process.env.PR_MANAGEMENT_DIR,
+  process.env.SHARED_PR_MANAGEMENT_DIR,
+  defaultPrManagementDir,
+  "\\\\192.168.0.26\\www\\shared\\pr-management",
+].filter(Boolean);
+const prResourceConfigs = {
+  products: {
+    fileName: "products.json",
+    collectionKey: "products",
+    singularKey: "product",
+    label: "product",
+    idPrefix: "prod",
+  },
+  customers: {
+    fileName: "customers.json",
+    collectionKey: "customers",
+    singularKey: "customer",
+    label: "customer",
+    idPrefix: "cust",
+  },
+  staff: {
+    fileName: "staff.json",
+    collectionKey: "staff",
+    singularKey: "staff",
+    label: "staff member",
+    idPrefix: "staff",
+  },
+  schedule: {
+    fileName: "pr-schedule.json",
+    collectionKey: "schedules",
+    singularKey: "schedule",
+    label: "schedule",
+    idPrefix: "schedule",
+  },
+};
+let prManagementDirPromise;
+
+// 飞书开放平台配置
+const FEISHU_APP_ID = process.env.FEISHU_APP_ID || "";
+const FEISHU_APP_SECRET = process.env.FEISHU_APP_SECRET || "";
+const FEISHU_API_BASE = "https://open.feishu.cn/open-apis";
+const FEISHU_WEBHOOK_PATH = "/api/feishu/webhook";
+const FEISHU_WEBHOOK_PUBLIC_BASE_URL = String(
+  process.env.FEISHU_WEBHOOK_PUBLIC_BASE_URL
+  || process.env.PUBLIC_BASE_URL
+  || "https://www.xiaoyingying.top",
+).trim().replace(/\/+$/, "");
+const FEISHU_WEBHOOK_VERIFICATION_TOKEN = String(
+  process.env.FEISHU_WEBHOOK_VERIFICATION_TOKEN
+  || process.env.FEISHU_VERIFICATION_TOKEN
+  || "",
+).trim();
+const FEISHU_WEBHOOK_ENCRYPT_KEY = String(
+  process.env.FEISHU_WEBHOOK_ENCRYPT_KEY
+  || process.env.FEISHU_ENCRYPT_KEY
+  || "",
+).trim();
+
+// 飞书 tenant_access_token 管理
+let feishuToken = { value: "", expiresAt: 0 };
+
+function buildAbsoluteUrl(baseUrl, pathname) {
+  if (!baseUrl) return pathname || "";
+  const normalizedPath = pathname?.startsWith("/") ? pathname : `/${pathname || ""}`;
+  return `${baseUrl}${normalizedPath}`;
+}
+
+function getFeishuWebhookValidationMode() {
+  if (FEISHU_WEBHOOK_ENCRYPT_KEY) return "signature";
+  if (FEISHU_WEBHOOK_VERIFICATION_TOKEN) return "verification_token";
+  return "none";
+}
+
+/**
+ * 获取飞书 tenant_access_token（自动缓存 + 过期刷新）
+ */
+async function getFeishuToken() {
+  const now = Date.now();
+  // 提前 5 分钟刷新
+  if (feishuToken.value && feishuToken.expiresAt > now + 300000) {
+    return feishuToken.value;
+  }
+  try {
+    const resp = await fetch(`${FEISHU_API_BASE}/auth/v3/tenant_access_token/internal`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        app_id: FEISHU_APP_ID,
+        app_secret: FEISHU_APP_SECRET,
+      }),
+    });
+    const data = await resp.json();
+    if (data.code !== 0) {
+      console.error("[Feishu] Failed to get token:", data.msg);
+      return null;
+    }
+    feishuToken.value = data.tenant_access_token;
+    feishuToken.expiresAt = now + (data.expire || 7200) * 1000;
+    console.log("[Feishu] Token refreshed, expires at", new Date(feishuToken.expiresAt).toISOString());
+    return feishuToken.value;
+  } catch (err) {
+    console.error("[Feishu] Token request error:", err.message);
+    return null;
+  }
+}
+
+/**
+ * 调用飞书 API（自动附带 token，处理 401 重试）
+ */
+async function feishuApi(apiPath, options = {}) {
+  const token = await getFeishuToken();
+  if (!token) throw new Error("无法获取飞书 access_token");
+
+  const url = apiPath.startsWith("http") ? apiPath : `${FEISHU_API_BASE}${apiPath}`;
+  const resp = await fetch(url, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${token}`,
+      ...(options.headers || {}),
+    },
+  });
+
+  const data = await resp.json();
+  // Token 过期自动重试一次
+  if (data.code === 99991668 || data.code === 99991663) {
+    console.log("[Feishu] Token expired, refreshing...");
+    feishuToken.value = "";
+    const newToken = await getFeishuToken();
+    if (!newToken) throw new Error("刷新 token 后仍然失败");
+    const retryResp = await fetch(url, {
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${newToken}`,
+        ...(options.headers || {}),
+      },
+    });
+    return retryResp.json();
+  }
+  return data;
+}
+
+async function feishuDownload(apiPath, options = {}) {
+  const url = apiPath.startsWith("http") ? apiPath : `${FEISHU_API_BASE}${apiPath}`;
+  const doFetch = async (accessToken) => fetch(url, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Authorization": `Bearer ${accessToken}`,
+      ...(options.headers || {}),
+    },
+  });
+
+  const token = await getFeishuToken();
+  if (!token) throw new Error("鏃犳硶鑾峰彇椋炰功 access_token");
+
+  let response = await doFetch(token);
+  if (response.status !== 401) {
+    return response;
+  }
+
+  feishuToken.value = "";
+  const refreshedToken = await getFeishuToken();
+  if (!refreshedToken) {
+    return response;
+  }
+
+  response = await doFetch(refreshedToken);
+  return response;
+}
+
+function buildFeishuProxyPath(kind, token) {
+  return `/api/feishu/proxy/${kind}/${encodeURIComponent(token)}`;
+}
+
+function hasFeishuAssetBlocks(blocks) {
+  return Array.isArray(blocks) && blocks.some((block) => (
+    block?.block_type === "image" || block?.block_type === "file"
+  ));
+}
+
+async function proxyFeishuMedia(req, res, token, mode = "file") {
+  const query = new URLSearchParams();
+  if (typeof req.query?.extra === "string" && req.query.extra.trim()) {
+    query.set("extra", req.query.extra.trim());
+  }
+  const apiPath = `/drive/v1/medias/${encodeURIComponent(token)}/download${query.size ? `?${query}` : ""}`;
+  const upstream = await feishuDownload(apiPath, {
+    headers: req.headers.range ? { Range: req.headers.range } : {},
+  });
+
+  if (!upstream.ok) {
+    const errText = await upstream.text().catch(() => "");
+    const detail = errText || `HTTP ${upstream.status}`;
+    return res.status(upstream.status).json({
+      ok: false,
+      error: `Feishu media proxy failed: ${detail}`,
+    });
+  }
+
+  for (const header of [
+    "content-type",
+    "content-length",
+    "cache-control",
+    "etag",
+    "last-modified",
+    "accept-ranges",
+    "content-range",
+  ]) {
+    const value = upstream.headers.get(header);
+    if (value) {
+      res.setHeader(header, value);
+    }
+  }
+
+  if (mode === "file") {
+    const disposition = upstream.headers.get("content-disposition") || `attachment; filename="${token}"`;
+    res.setHeader("content-disposition", disposition);
+  }
+
+  res.status(upstream.status);
+
+  if (!upstream.body) {
+    const buffer = Buffer.from(await upstream.arrayBuffer());
+    return res.end(buffer);
+  }
+
+  Readable.fromWeb(upstream.body).on("error", (error) => {
+    console.error("[Feishu Proxy] stream error:", error.message);
+    if (!res.headersSent) {
+      res.status(502).end("Feishu media proxy stream error");
+    } else {
+      res.end();
+    }
+  }).pipe(res);
+}
+
+/**
+ * 从飞书拉取文档原始 Block 数据
+ * API: GET /docx/v1/documents/:document_id/blocks
+ * @param {string} documentId - 飞书文档 ID（如 doxcnXXXX）
+ * @returns {object} { blocks: [...], document: {...} }
+ */
+async function fetchFeishuDocRaw(documentId) {
+  // 分页拉取所有 blocks
+  let allBlocks = [];
+  let pageToken = null;
+  let documentInfo = null;
+
+  do {
+    let url = `/docx/v1/documents/${documentId}/blocks?page_size=500`;
+    if (pageToken) url += `&page_token=${pageToken}`;
+
+    const data = await feishuApi(url);
+    if (data.code !== 0) {
+      throw new Error(`飞书 API 错误: code=${data.code} msg=${data.msg}`);
+    }
+
+    if (!documentInfo && data.data?.document) {
+      documentInfo = data.data.document;
+    }
+
+    const items = data.data?.items || [];
+    allBlocks = allBlocks.concat(items);
+    pageToken = data.data?.page_token || null;
+  } while (pageToken);
+
+  return { blocks: allBlocks, document: documentInfo };
+}
+
+/**
+ * 从飞书拉取文档的纯文本/Markdown 内容
+ * API: GET /docx/v1/documents/:document_id/raw_content
+ * 返回的是飞书自定义的 Markdown 格式，可以直接用
+ */
+async function fetchFeishuDocMarkdown(documentId) {
+  const data = await feishuApi(`/docx/v1/documents/${documentId}/raw_content`);
+  if (data.code !== 0) {
+    throw new Error(`飞书 API 错误: code=${data.code} msg=${data.msg}`);
+  }
+  return data.data?.content || "";
+}
+
+/**
+ * 将飞书原始 Block 数据转换为 HTML
+ * 支持常见块类型：text/heading/ordered_list/unordered_list/bullet/code/table/quote/divider/image
+ */
+function blocksToHtml(blocks) {
+  if (!blocks || !blocks.length) return "";
+
+  // 建立父子关系映射
+  const blockMap = {};
+  for (const b of blocks) {
+    blockMap[b.block_id] = b;
+  }
+
+  // 只处理顶层块（没有 parent_id 或 parent_id 为文档本身的）
+  const docId = blocks[0]?.document_id;
+  const topLevel = blocks.filter(b => !b.parent_id || b.parent_id === docId);
+
+  let html = "";
+  for (const block of topLevel) {
+    html += renderBlock(block, blockMap);
+  }
+  return html;
+}
+
+/**
+ * 渲染单个 Block 为 HTML
+ */
+function renderBlock(block, blockMap) {
+  const type = block.block_type;
+  const info = block[type] || {};
+
+  switch (type) {
+    case "page":
+    case "text": {
+      return renderTextElements(info.elements || [], blockMap);
+    }
+
+    case "heading1": return `<h1>${renderTextElements(info.elements || [], blockMap)}</h1>`;
+    case "heading2": return `<h2>${renderTextElements(info.elements || [], blockMap)}</h2>`;
+    case "heading3": return `<h3>${renderTextElements(info.elements || [], blockMap)}</h3>`;
+    case "heading4": return `<h4>${renderTextElements(info.elements || [], blockMap)}</h4>`;
+    case "heading5": return `<h5>${renderTextElements(info.elements || [], blockMap)}</h5>`;
+    case "heading6": return `<h6>${renderTextElements(info.elements || [], blockMap)}</h6>`;
+    case "heading7": return `<h6>${renderTextElements(info.elements || [], blockMap)}</h6>`;
+    case "heading8": return `<h6>${renderTextElements(info.elements || [], blockMap)}</h6>`;
+    case "heading9": return `<h6>${renderTextElements(info.elements || [], blockMap)}</h6>`;
+
+    case "bullet": {
+      // 无序列表
+      const children = block.children ? block.children.map(cid => renderBlock(blockMap[cid], blockMap)).join("") : "";
+      return `<li>${renderTextElements(info.elements || [], blockMap)}${children}</li>`;
+    }
+
+    case "ordered": {
+      const children = block.children ? block.children.map(cid => renderBlock(blockMap[cid], blockMap)).join("") : "";
+      return `<li>${renderTextElements(info.elements || [], blockMap)}${children}</li>`;
+    }
+
+    case "todo": {
+      const checked = info.done ? " checked" : "";
+      return `<label><input type="checkbox"${checked} disabled /> ${renderTextElements(info.elements || [], blockMap)}</label>`;
+    }
+
+    case "quote": {
+      const children = block.children ? block.children.map(cid => renderBlock(blockMap[cid], blockMap)).join("") : "";
+      return `<blockquote>${renderTextElements(info.elements || [], blockMap)}${children}</blockquote>`;
+    }
+
+    case "code": {
+      const lang = info.language || "";
+      return `<pre><code class="language-${lang}">${escapeHtml(info.elements?.map(e => e.text_run?.content || "").join("") || "")}</code></pre>`;
+    }
+
+    case "divider": {
+      return `<hr />`;
+    }
+
+    case "table": {
+      const rows = [];
+      // 找到表格的子块
+      if (block.children) {
+        for (const cid of block.children) {
+          const cellBlock = blockMap[cid];
+          if (!cellBlock) continue;
+          const cellInfo = cellBlock.table_cell || {};
+          // 简化处理：把所有 cell 串成一行
+          const cellContent = renderBlock(cellBlock, blockMap);
+          // 根据列宽尝试分行（简化处理）
+          rows.push(cellContent);
+        }
+      }
+      // 表格属性
+      const colLen = info.property?.column_size || Math.ceil(rows.length / (info.property?.row_size || 1)) || 1;
+      let tableHtml = "<table>";
+      let htmlRows = [];
+      for (let i = 0; i < rows.length; i += colLen) {
+        const isHeader = i === 0;
+        const tag = isHeader ? "th" : "td";
+        const rowCells = rows.slice(i, i + colLen).map(c => `<${tag}>${c}</${tag}>`).join("");
+        htmlRows.push(`<tr>${rowCells}</tr>`);
+      }
+      tableHtml += htmlRows.join("") + "</table>";
+      return tableHtml;
+    }
+
+    case "table_cell": {
+      const children = block.children ? block.children.map(cid => renderBlock(blockMap[cid], blockMap)).join("") : "";
+      return children || renderTextElements(info.elements || [], blockMap);
+    }
+
+    case "image": {
+      const token = info.token;
+      const name = info.name || "图片";
+      return `<img src="${buildFeishuProxyPath("image", token)}" alt="${escapeHtml(name)}" loading="lazy" data-feishu-token="${escapeHtml(token)}" />`;
+    }
+
+    case "file": {
+      const name = info.name || "文件";
+      const token = info.token;
+      return `<p>📎 <a href="${buildFeishuProxyPath("file", token)}" target="_blank" rel="noopener noreferrer" data-feishu-file-token="${escapeHtml(token)}">${escapeHtml(name)}</a></p>`;
+    }
+
+    case "note": {
+      return `<p style="color:#8b8b8b;font-size:12px">${renderTextElements(info.elements || [], blockMap)}</p>`;
+    }
+
+    case "callout": {
+      const emoji = info.style?.bg === 1 ? "💡" : "📌";
+      return `<blockquote>${emoji} ${renderTextElements(info.elements || [], blockMap)}</blockquote>`;
+    }
+
+    default:
+      // 未知类型，尝试提取文本
+      if (info.elements) {
+        return renderTextElements(info.elements, blockMap);
+      }
+      return "";
+  }
+}
+
+/**
+ * 渲染飞书 TextElement 数组为 HTML
+ * 支持类型：text_run / mention_user / mention_doc / a（超链接）
+ */
+function renderTextElements(elements, blockMap) {
+  if (!elements) return "";
+  return elements.map(el => {
+    if (el.text_run) {
+      let text = escapeHtml(el.text_run.content || "");
+      // 处理内联样式
+      const style = el.text_run.text_element_style || {};
+      if (style.bold) text = `<strong>${text}</strong>`;
+      if (style.italic) text = `<em>${text}</em>`;
+      if (style.underline) text = `<u>${text}</u>`;
+      if (style.strikethrough) text = `<s>${text}</s>`;
+      if (style.inline_code) text = `<code>${text}</code>`;
+      if (style.link) {
+        text = `<a href="${escapeHtml(style.link.url)}" target="_blank">${text}</a>`;
+      }
+      return text;
+    }
+    if (el.mention_user) {
+      return `<span style="color:var(--brand)">@${escapeHtml(el.mention_user.user_id || "")}</span>`;
+    }
+    if (el.mention_doc) {
+      return `<a href="#" data-feishu-doc="${el.mention_doc.token}">📎${escapeHtml(el.mention_doc.title || "")}</a>`;
+    }
+    if (el.a) {
+      return `<a href="${escapeHtml(el.a.url)}" target="_blank">${escapeHtml(el.a.text || "")}</a>`;
+    }
+    return "";
+  }).join("");
+}
+
+/**
+ * HTML 转义
+ */
+function escapeHtml(str) {
+  if (!str) return "";
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/**
+ * 将飞书 Markdown 转换为 HTML（简易版，用于 raw_content API 返回的内容）
+ * 飞书 Markdown 格式与标准 Markdown 基本兼容
+ */
+function feishuMarkdownToHtml(md) {
+  if (!md) return "";
+  let html = md;
+  // 标题
+  html = html.replace(/^### (.*$)/gm, "<h3>$1</h3>");
+  html = html.replace(/^## (.*$)/gm, "<h2>$1</h2>");
+  html = html.replace(/^# (.*$)/gm, "<h1>$1</h1>");
+  // 加粗 / 斜体
+  html = html.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
+  html = html.replace(/\*(.*?)\*/g, "<em>$1</em>");
+  // 行内代码
+  html = html.replace(/`(.*?)`/g, "<code>$1</code>");
+  // 分割线
+  html = html.replace(/^---$/gm, "<hr />");
+  // 引用
+  html = html.replace(/^> (.*$)/gm, "<blockquote>$1</blockquote>");
+  // 无序列表
+  html = html.replace(/^- (.*$)/gm, "<li>$1</li>");
+  // 段落（把连续的非标签行包裹在 <p> 中）
+  html = html.replace(/^(?!<[hblodu]|<li|<hr|<code|<strong|<em|<block)(.*\S.*)$/gm, "<p>$1</p>");
+  // 清理多余空行
+  html = html.replace(/\n{2,}/g, "\n");
+  return html;
+}
+
+/**
+ * 从飞书同步文档内容并更新本地存储
+ * 优先使用 raw_content API（返回 Markdown），失败时回退到 blocks API
+ * @param {object} doc - 文档元数据对象
+ * @returns {boolean} 是否成功
+ */
+function normalizeImportedText(value) {
+  return ensureString(value)
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n")
+    .replace(/\u00a0/g, " ")
+    .replace(/\t/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function plainTextToHtml(text) {
+  const normalized = normalizeImportedText(text);
+  if (!normalized) {
+    return "";
+  }
+
+  return normalized
+    .split(/\n{2,}/)
+    .map((paragraph) => `<p>${escapeHtml(paragraph).replace(/\n/g, "<br />")}</p>`)
+    .join("");
+}
+
+function stripHtmlToText(html) {
+  return normalizeImportedText(
+    ensureString(html)
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<[^>]+>/g, " "),
+  );
+}
+
+function summarizeFeishuFolderChildText(value, fallback = "") {
+  const normalized = normalizeImportedText(value || fallback);
+  if (!normalized) {
+    return "";
+  }
+
+  const compact = normalized
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(" ");
+
+  return compact.length > 180 ? `${compact.slice(0, 180)}...` : compact;
+}
+
+function buildFeishuFolderItemRecord(entry, extra = {}) {
+  const title = ensureString(extra.title || entry?.title || "Feishu item");
+  const text = normalizeImportedText(extra.text || "");
+  const html = ensureString(extra.html || "");
+  const fallbackSummary = text || stripHtmlToText(html);
+
+  return {
+    title,
+    href: ensureString(extra.href || entry?.href || ""),
+    kind: ensureString(extra.kind || entry?.kind || "item"),
+    note: ensureString(extra.note || ""),
+    summary: ensureString(extra.summary || summarizeFeishuFolderChildText(fallbackSummary, title)),
+    text,
+    html,
+    fileName: ensureString(extra.fileName || ""),
+    fileUrl: ensureString(extra.fileUrl || ""),
+    parser: ensureString(extra.parser || ""),
+    method: ensureString(extra.method || ""),
+    linkType: ensureString(extra.linkType || extra.kind || entry?.kind || ""),
+    hasLocalContent: Boolean(extra.hasLocalContent ?? (html || text || extra.fileUrl)),
+    error: ensureString(extra.error || ""),
+    importedAt: ensureString(extra.importedAt || new Date().toISOString()),
+  };
+}
+
+function sanitizeImportedFilename(fileName, fallbackExt = ".bin") {
+  const parsed = path.parse(ensureString(fileName));
+  const baseName = sanitizeName(parsed.name) || "feishu-import";
+  const ext = parsed.ext || fallbackExt;
+  return `${baseName}${ext}`;
+}
+
+async function buildWorkbookImport(filePath, metadata = {}) {
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.readFile(filePath);
+
+  const htmlParts = [];
+  const textParts = [];
+  let sheetCount = 0;
+
+  workbook.eachSheet((sheet) => {
+    sheetCount += 1;
+    const rows = [];
+    sheet.eachRow({ includeEmpty: true }, (row) => {
+      const values = row.values.slice(1).map((value) => (value == null ? "" : String(value)));
+      if (values.some((value) => value.trim())) {
+        rows.push(values);
+      }
+    });
+
+    const limitedRows = rows.slice(0, 200);
+    htmlParts.push(`<section><h2>${escapeHtml(sheet.name)}</h2>`);
+    if (!limitedRows.length) {
+      htmlParts.push("<p>This sheet is empty.</p></section>");
+      return;
+    }
+
+    htmlParts.push("<table>");
+    limitedRows.forEach((cells, rowIndex) => {
+      const tag = rowIndex === 0 ? "th" : "td";
+      const rowHtml = cells.map((cell) => `<${tag}>${escapeHtml(cell)}</${tag}>`).join("");
+      htmlParts.push(`<tr>${rowHtml}</tr>`);
+    });
+    htmlParts.push("</table>");
+    if (rows.length > limitedRows.length) {
+      htmlParts.push(`<p>Only the first ${limitedRows.length} rows were imported from this sheet.</p>`);
+    }
+    htmlParts.push("</section>");
+
+    textParts.push(`${sheet.name}\n${limitedRows.map((cells) => cells.join(" | ")).join("\n")}`);
+  });
+
+  return {
+    title: metadata.title || path.parse(filePath).name || "Feishu Workbook",
+    html: sheetCount ? htmlParts.join("") : "<p>Workbook is empty.</p>",
+    text: normalizeImportedText(textParts.join("\n\n")),
+    fileName: path.basename(filePath),
+    fileUrl: metadata.fileUrl || buildWorkspaceUploadUrl(filePath),
+    parser: "exceljs",
+  };
+}
+
+async function parseImportedFile(filePath, metadata = {}) {
+  const ext = path.extname(filePath).toLowerCase();
+  const fileUrl = metadata.fileUrl || buildWorkspaceUploadUrl(filePath);
+  const fallbackTitle = metadata.title || path.parse(filePath).name || "Feishu Import";
+
+  if (ext === ".docx") {
+    const [htmlResult, textResult] = await Promise.all([
+      mammoth.convertToHtml({ path: filePath }),
+      mammoth.extractRawText({ path: filePath }),
+    ]);
+    const text = normalizeImportedText(textResult.value);
+    return {
+      title: fallbackTitle,
+      html: htmlResult.value || plainTextToHtml(text),
+      text,
+      fileName: path.basename(filePath),
+      fileUrl,
+      parser: "mammoth",
+    };
+  }
+
+  if (ext === ".pdf") {
+    const parser = new PDFParse({ data: await fs.readFile(filePath) });
+    try {
+      const result = await parser.getText();
+      const text = normalizeImportedText(result.text);
+      return {
+        title: fallbackTitle,
+        html: plainTextToHtml(text),
+        text,
+        fileName: path.basename(filePath),
+        fileUrl,
+        parser: "pdf-parse",
+      };
+    } finally {
+      await parser.destroy().catch(() => {});
+    }
+  }
+
+  if (ext === ".xlsx" || ext === ".xlsm") {
+    return buildWorkbookImport(filePath, { title: fallbackTitle, fileUrl });
+  }
+
+  if (ext === ".html" || ext === ".htm") {
+    const raw = await fs.readFile(filePath, "utf8");
+    const bodyMatch = raw.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+    const html = (bodyMatch?.[1] || raw).trim();
+    return {
+      title: fallbackTitle,
+      html,
+      text: stripHtmlToText(html),
+      fileName: path.basename(filePath),
+      fileUrl,
+      parser: "html",
+    };
+  }
+
+  if (ext === ".md" || ext === ".markdown") {
+    const raw = await fs.readFile(filePath, "utf8");
+    const text = normalizeImportedText(raw);
+    return {
+      title: fallbackTitle,
+      html: feishuMarkdownToHtml(raw),
+      text,
+      fileName: path.basename(filePath),
+      fileUrl,
+      parser: "markdown",
+    };
+  }
+
+  if (ext === ".json") {
+    const raw = await fs.readFile(filePath, "utf8");
+    let formatted = raw;
+    try {
+      formatted = JSON.stringify(JSON.parse(raw), null, 2);
+    } catch {
+      formatted = raw;
+    }
+    return {
+      title: fallbackTitle,
+      html: `<pre>${escapeHtml(formatted)}</pre>`,
+      text: normalizeImportedText(formatted),
+      fileName: path.basename(filePath),
+      fileUrl,
+      parser: "json",
+    };
+  }
+
+  if ([".txt", ".csv", ".tsv"].includes(ext)) {
+    const raw = await fs.readFile(filePath, "utf8");
+    const text = normalizeImportedText(raw);
+    return {
+      title: fallbackTitle,
+      html: plainTextToHtml(text),
+      text,
+      fileName: path.basename(filePath),
+      fileUrl,
+      parser: "text",
+    };
+  }
+
+  if ([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg"].includes(ext)) {
+    return {
+      title: fallbackTitle,
+      html: fileUrl
+        ? `<figure><img src="${fileUrl}" alt="${escapeHtml(fallbackTitle)}" loading="lazy" /><figcaption>${escapeHtml(fallbackTitle)}</figcaption></figure>`
+        : `<p>${escapeHtml(fallbackTitle)}</p>`,
+      text: fallbackTitle,
+      fileName: path.basename(filePath),
+      fileUrl,
+      parser: "image",
+    };
+  }
+
+  const linkHtml = fileUrl
+    ? `<p><a href="${fileUrl}" target="_blank" rel="noopener noreferrer">${escapeHtml(path.basename(filePath))}</a></p>`
+    : "";
+  return {
+    title: fallbackTitle,
+    html: `${linkHtml}<p>Imported file is available locally, but this format is not auto-parsed yet.</p>`,
+    text: fallbackTitle,
+    fileName: path.basename(filePath),
+    fileUrl,
+    parser: "binary",
+  };
+}
+
+function resolveWorkspaceStaticFilePath(fileUrl, urlPrefix, rootDir) {
+  const normalizedUrl = ensureString(fileUrl).trim();
+  if (!normalizedUrl.startsWith(urlPrefix)) {
+    return "";
+  }
+  const relativePath = normalizedUrl
+    .slice(urlPrefix.length)
+    .split("/")
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        return segment;
+      }
+    })
+    .join(path.sep);
+  if (!relativePath) {
+    return "";
+  }
+  const resolvedPath = path.resolve(rootDir, relativePath);
+  return isPathWithin(rootDir, resolvedPath) ? resolvedPath : "";
+}
+
+function resolveWorkspaceFileReference(fileRef = {}) {
+  const url = ensureString(fileRef?.url).trim();
+  if (url) {
+    const uploadPath = resolveWorkspaceStaticFilePath(url, "/uploads/", uploadsDir);
+    if (uploadPath) {
+      return {
+        id: ensureString(fileRef.id).trim() || `uploads:${path.basename(uploadPath)}`,
+        name: ensureString(fileRef.name).trim() || path.basename(uploadPath),
+        url,
+        localPath: uploadPath,
+      };
+    }
+
+    const generatedPath = resolveWorkspaceStaticFilePath(url, "/generated/", generatedDir);
+    if (generatedPath) {
+      return {
+        id: ensureString(fileRef.id).trim() || `generated:${path.basename(generatedPath)}`,
+        name: ensureString(fileRef.name).trim() || path.basename(generatedPath),
+        url,
+        localPath: generatedPath,
+      };
+    }
+  }
+
+  const id = ensureString(fileRef?.id).trim();
+  if (!id.includes(":")) {
+    return null;
+  }
+
+  const [dirName, fileName] = id.split(":");
+  if (!dirName || !fileName) {
+    return null;
+  }
+
+  const rootDir = dirName === "uploads" ? uploadsDir : dirName === "generated" ? generatedDir : null;
+  if (!rootDir) {
+    return null;
+  }
+
+  const localPath = path.resolve(rootDir, fileName);
+  if (!isPathWithin(rootDir, localPath)) {
+    return null;
+  }
+
+  return {
+    id,
+    name: ensureString(fileRef.name).trim() || path.basename(localPath),
+    url: dirName === "uploads" ? buildWorkspaceUploadUrl(localPath) : `/generated/${encodeURIComponent(path.basename(localPath))}`,
+    localPath,
+  };
+}
+
+function compactSopSentence(text) {
+  return ensureString(text)
+    .replace(/^\s*(?:[-*•]+|\d+[.)、]|\(?[一二三四五六七八九十]+\)?[、.]?)\s*/u, "")
+    .replace(/\s+/g, " ")
+    .replace(/[：:;；]+$/g, "")
+    .trim();
+}
+
+function buildSopSentencesFromText(text) {
+  const raw = normalizeImportedText(text);
+  if (!raw) return [];
+
+  const lines = raw
+    .split(/\r?\n+/)
+    .map((line) => compactSopSentence(line))
+    .filter(Boolean);
+
+  const candidates = [];
+  const seen = new Set();
+
+  for (const line of lines) {
+    if (line.length < 6 || line.length > 80) continue;
+    const normalized = line.toLowerCase();
+    if (seen.has(normalized)) continue;
+    const explicitStep = /^\d/.test(line) || /^(?:先|再|随后|然后|最后|及时|立即)/.test(line);
+    const keywordStep = /(检查|确认|整理|提交|同步|跟进|复盘|建立|输出|记录|安排|监测|评估|沟通|导出|汇总|更新|归档|处理)/.test(line);
+    if (!explicitStep && !keywordStep) continue;
+    seen.add(normalized);
+    candidates.push(line);
+  }
+
+  if (candidates.length >= 3) {
+    return candidates.slice(0, 8);
+  }
+
+  const fallbackSegments = raw
+    .split(/[。！？!?；;\n]+/)
+    .map((segment) => compactSopSentence(segment))
+    .filter((segment) => segment.length >= 8 && segment.length <= 80);
+
+  for (const segment of fallbackSegments) {
+    const normalized = segment.toLowerCase();
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+    candidates.push(segment);
+    if (candidates.length >= 8) break;
+  }
+
+  return candidates.slice(0, 8);
+}
+
+function inferSopArea(text = "") {
+  const normalized = ensureString(text).toLowerCase();
+  const scoreByArea = {
+    products: 0,
+    customers: 0,
+    monitoring: 0,
+    operations: 0,
+    crisis: 0,
+  };
+
+  const keywordGroups = {
+    products: ["产品", "报价", "功能", "定价", "套餐", "交付", "方案"],
+    customers: ["客户", "续费", "试用", "下单", "拜访", "商机", "意向", "跟进"],
+    monitoring: ["舆情", "监测", "媒体", "品牌", "风险", "话题", "热点", "传播"],
+    operations: ["运营", "排班", "绩效", "考勤", "晋升", "同事", "复盘", "值班"],
+    crisis: ["危机", "投诉", "负面", "公关", "声明", "澄清", "应急", "雷达"],
+  };
+
+  Object.entries(keywordGroups).forEach(([area, keywords]) => {
+    keywords.forEach((keyword) => {
+      if (normalized.includes(keyword.toLowerCase())) {
+        scoreByArea[area] += 1;
+      }
+    });
+  });
+
+  return Object.entries(scoreByArea).sort((left, right) => right[1] - left[1])[0]?.[0] || "operations";
+}
+
+function inferSopOwner(stepText, area) {
+  const normalized = ensureString(stepText).toLowerCase();
+  if (area === "monitoring" || area === "crisis") {
+    if (/声明|口径|回应|公关/.test(normalized)) return "公关负责人";
+    if (/监测|检查|确认|舆情|媒体/.test(normalized)) return "舆情值班";
+  }
+  if (area === "customers") {
+    return /续费|试用|跟进|沟通/.test(normalized) ? "客户负责人" : "销售运营";
+  }
+  if (area === "products") {
+    return /报价|定价/.test(normalized) ? "产品负责人" : "产品经理";
+  }
+  if (area === "operations") {
+    return /考勤|排班/.test(normalized) ? "运营组长" : "运营负责人";
+  }
+  return "待分配";
+}
+
+function buildSopSummary(text, sourceNames = []) {
+  const compact = normalizeImportedText(text).replace(/\s+/g, " ").trim();
+  const lead = compact
+    .split(/[。！？!?]/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .slice(0, 2)
+    .join("；");
+  if (lead) {
+    return lead.slice(0, 120);
+  }
+  if (sourceNames.length) {
+    return `根据 ${sourceNames.join("、")} 自动整理的 SOP 草案。`;
+  }
+  return "根据上传内容自动整理的 SOP 草案。";
+}
+
+function buildSopDraftFromParsedSources(parsedSources, options = {}) {
+  const sources = Array.isArray(parsedSources) ? parsedSources : [];
+  const sourceNames = sources.map((item) => item.fileName || item.name).filter(Boolean);
+  const combinedText = normalizeImportedText(
+    sources
+      .map((item) => item.text || stripHtmlToText(item.html || ""))
+      .filter(Boolean)
+      .join("\n\n"),
+  );
+  const area = inferSopArea(`${options.title || ""}\n${sourceNames.join("\n")}\n${combinedText}`);
+  const areaLabel = {
+    products: "产品管理",
+    customers: "客户管理",
+    monitoring: "舆情监测",
+    operations: "运营工作",
+    crisis: "危机响应",
+  }[area] || "运营工作";
+  const tag = {
+    products: "产品流程",
+    customers: "客户跟进",
+    monitoring: "舆情监测",
+    operations: "运营协同",
+    crisis: "危机处理",
+  }[area] || "自动生成";
+
+  const stepTexts = buildSopSentencesFromText(combinedText);
+  const steps = stepTexts.map((text, index) => ({
+    n: index + 1,
+    text,
+    owner: inferSopOwner(text, area),
+  }));
+
+  return {
+    title: ensureString(options.title).trim() || sourceNames[0]?.replace(/\.[^.]+$/, "") || `${areaLabel} SOP 草案`,
+    area,
+    areaLabel,
+    tag,
+    summary: buildSopSummary(combinedText, sourceNames),
+    analysisMode: "heuristic",
+    sourceFiles: sourceNames,
+    steps,
+  };
+}
+
+app.post("/api/sop/generate", async (req, res) => {
+  try {
+    const files = Array.isArray(req.body?.files) ? req.body.files.slice(0, 8) : [];
+    if (!files.length) {
+      return res.status(400).json({ ok: false, error: "files is required" });
+    }
+
+    const parsedSources = [];
+    for (const file of files) {
+      const resolved = resolveWorkspaceFileReference(file);
+      if (!resolved || !(await fileExists(resolved.localPath))) {
+        continue;
+      }
+      const parsed = await parseImportedFile(resolved.localPath, {
+        title: ensureString(file.title).trim() || path.parse(resolved.name).name,
+        fileUrl: resolved.url,
+      });
+      const text = normalizeImportedText(parsed.text || stripHtmlToText(parsed.html || ""));
+      if (!text) {
+        continue;
+      }
+      parsedSources.push({
+        ...parsed,
+        id: resolved.id,
+        name: resolved.name,
+        url: resolved.url,
+        localPath: resolved.localPath,
+        text,
+      });
+    }
+
+    if (!parsedSources.length) {
+      return res.status(400).json({ ok: false, error: "Unable to extract text from the selected files" });
+    }
+
+    const draft = buildSopDraftFromParsedSources(parsedSources, {
+      title: req.body?.title,
+    });
+
+    if (!Array.isArray(draft.steps) || draft.steps.length === 0) {
+      return res.status(400).json({ ok: false, error: "No SOP steps could be inferred from the selected files" });
+    }
+
+    res.json({
+      ok: true,
+      data: {
+        draft,
+        sources: parsedSources.map((item) => ({
+          id: item.id,
+          name: item.name,
+          fileName: item.fileName,
+          parser: item.parser,
+          url: item.url,
+        })),
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
+async function persistFeishuShareSnapshot(directory, title, snapshot) {
+  const safeBaseName = sanitizeName(title) || "feishu-share";
+  const fileName = `${Date.now()}-${safeBaseName}-${crypto.randomUUID().slice(0, 8)}.html`;
+  const fullPath = path.join(directory, fileName);
+  const documentHtml = `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(title)}</title></head><body>${snapshot.html || plainTextToHtml(snapshot.text)}</body></html>`;
+  await fs.writeFile(fullPath, documentHtml, "utf8");
+  return fullPath;
+}
+
+async function tryLocatorDownload(page, locator, downloadDir) {
+  const target = locator.first();
+  const visible = await target.isVisible({ timeout: 1200 }).catch(() => false);
+  if (!visible) {
+    return null;
+  }
+
+  const downloadPromise = page.waitForEvent("download", { timeout: 5000 }).catch(() => null);
+  await target.click({ timeout: 3000 }).catch(() => null);
+  const download = await downloadPromise;
+  if (!download) {
+    return null;
+  }
+
+  const safeName = sanitizeImportedFilename(download.suggestedFilename(), ".bin");
+  const fullPath = path.join(downloadDir, `${Date.now()}-${safeName}`);
+  await download.saveAs(fullPath);
+  return {
+    path: fullPath,
+    fileName: path.basename(fullPath),
+  };
+}
+
+async function tryDownloadFromSharePage(page, downloadDir) {
+  const downloadLocators = [
+    page.locator("a[download]"),
+    page.locator('a[href*="download"]'),
+    page.getByRole("button", { name: /下载|导出|保存到本地|另存为|Download|Export/i }),
+    page.getByRole("link", { name: /下载|导出|保存到本地|另存为|Download|Export/i }),
+    page.locator('text=/下载|导出|保存到本地|另存为|Download|Export/i'),
+  ];
+
+  for (const locator of downloadLocators) {
+    const downloaded = await tryLocatorDownload(page, locator, downloadDir);
+    if (downloaded) {
+      return downloaded;
+    }
+  }
+
+  const moreLocators = [
+    page.getByRole("button", { name: /更多|更多操作|More/i }),
+    page.locator('text=/更多|更多操作|More/i'),
+  ];
+
+  for (const moreLocator of moreLocators) {
+    const button = moreLocator.first();
+    const visible = await button.isVisible({ timeout: 800 }).catch(() => false);
+    if (!visible) {
+      continue;
+    }
+
+    await button.click({ timeout: 2000 }).catch(() => null);
+    for (const locator of downloadLocators.slice(2)) {
+      const downloaded = await tryLocatorDownload(page, locator, downloadDir);
+      if (downloaded) {
+        return downloaded;
+      }
+    }
+  }
+
+  return null;
+}
+
+function normalizeFeishuEntryText(value) {
+  return ensureString(value)
+    .replace(/\s+/g, " ")
+    .replace(/[\u200b-\u200f\uFEFF]/g, "")
+    .trim();
+}
+
+function isMeaningfulFeishuEntryTitle(value) {
+  const normalized = normalizeFeishuEntryText(value);
+  if (!normalized || normalized.length < 2 || normalized.length > 180) {
+    return false;
+  }
+
+  return !/^(返回|下载|导出|分享|更多|打开|关闭|刷新|搜索|排序|筛选|上传|新建|全部|文件夹|文件|继续访问|继续浏览|飞书云文档|Docs)$/i.test(normalized);
+}
+
+function normalizeFeishuCandidateUrl(rawUrl, currentUrl = "") {
+  let candidate = ensureString(rawUrl).trim();
+  if (!candidate) {
+    return "";
+  }
+
+  candidate = candidate
+    .replace(/\\u002F/gi, "/")
+    .replace(/\\u003A/gi, ":")
+    .replace(/\\u0026/gi, "&")
+    .replace(/\\u003F/gi, "?")
+    .replace(/\\u003D/gi, "=")
+    .replace(/\\\//g, "/")
+    .replace(/&amp;/gi, "&");
+
+  try {
+    const base = ensureString(currentUrl).trim() || FEISHU_SHARE_HOME_URL;
+    const parsed = new URL(candidate, base);
+    const linkInfo = parseFeishuLinkInfo(parsed.toString());
+    return linkInfo?.isFeishuHost ? linkInfo.normalizedUrl : "";
+  } catch {
+    return "";
+  }
+}
+
+function isAllowedFeishuEntryHost(candidateUrl, currentUrl = "") {
+  try {
+    const candidate = new URL(candidateUrl);
+    const current = new URL(ensureString(currentUrl).trim() || FEISHU_SHARE_HOME_URL);
+    const candidateHost = ensureString(candidate.hostname).toLowerCase();
+    const currentHost = ensureString(current.hostname).toLowerCase();
+
+    if (!candidateHost || !currentHost) {
+      return false;
+    }
+
+    if (candidateHost === "login.feishu.cn" || candidateHost === "accounts.feishu.cn") {
+      return false;
+    }
+
+    return candidateHost === currentHost;
+  } catch {
+    return false;
+  }
+}
+
+function buildFeishuUrlFromToken(token, objType = "", currentUrl = "") {
+  const normalizedToken = ensureString(token).trim();
+  if (!normalizedToken) {
+    return "";
+  }
+
+  let origin = "";
+  try {
+    origin = new URL(ensureString(currentUrl).trim() || FEISHU_SHARE_HOME_URL).origin;
+  } catch {
+    origin = "https://my.feishu.cn";
+  }
+
+  const normalizedType = ensureString(objType).trim().toLowerCase();
+  if (normalizedType === "doc" || normalizedType === "docx") {
+    return `${origin}/docx/${normalizedToken}`;
+  }
+  if (normalizedType === "wiki") {
+    return `${origin}/wiki/${normalizedToken}`;
+  }
+  if (normalizedType === "sheet" || normalizedType === "sheets") {
+    return `${origin}/sheets/${normalizedToken}`;
+  }
+  if (normalizedType === "bitable" || normalizedType === "base") {
+    return `${origin}/base/${normalizedToken}`;
+  }
+  if (normalizedType === "file") {
+    return `${origin}/file/${normalizedToken}`;
+  }
+  if (normalizedType === "folder") {
+    return `${origin}/drive/folder/${normalizedToken}`;
+  }
+
+  return "";
+}
+
+function pushFeishuEntryCandidate(results, seen, candidate = {}, currentUrl = "") {
+  const href = normalizeFeishuCandidateUrl(candidate.href || candidate.url || "", currentUrl);
+  if (!href || isSameHttpUrl(href, currentUrl) || !isAllowedFeishuEntryHost(href, currentUrl)) {
+    return;
+  }
+
+  const linkInfo = parseFeishuLinkInfo(href);
+  if (!linkInfo?.isFeishuHost || linkInfo.kind === "unknown") {
+    return;
+  }
+
+  const key = href.toLowerCase();
+  if (seen.has(key)) {
+    return;
+  }
+  seen.add(key);
+
+  const title = isMeaningfulFeishuEntryTitle(candidate.title)
+    ? normalizeFeishuEntryText(candidate.title)
+    : `Feishu ${linkInfo.kind}`;
+
+  results.push({
+    title,
+    href,
+    kind: linkInfo.kind,
+  });
+}
+
+function extractFeishuEntriesFromPayload(payload, currentUrl = "", results = [], seen = new Set(), depth = 0, state = { visited: 0 }) {
+  if (payload == null || depth > 5 || results.length >= 80 || state.visited >= 1200) {
+    return results;
+  }
+  state.visited += 1;
+
+  if (typeof payload === "string") {
+    pushFeishuEntryCandidate(results, seen, { href: payload, title: "" }, currentUrl);
+    return results;
+  }
+
+  if (Array.isArray(payload)) {
+    payload.slice(0, 120).forEach((item) => {
+      extractFeishuEntriesFromPayload(item, currentUrl, results, seen, depth + 1, state);
+    });
+    return results;
+  }
+
+  if (typeof payload !== "object") {
+    return results;
+  }
+
+  const title = [
+    payload.title,
+    payload.name,
+    payload.display_name,
+    payload.file_name,
+    payload.obj_name,
+    payload.node_name,
+    payload.label,
+    payload.text,
+  ].find((value) => isMeaningfulFeishuEntryTitle(value));
+
+  const candidateUrl = [
+    payload.url,
+    payload.href,
+    payload.link,
+    payload.open_url,
+    payload.openUrl,
+    payload.redirect_url,
+    payload.share_url,
+    payload.obj_url,
+    payload.path,
+  ].map((value) => normalizeFeishuCandidateUrl(value, currentUrl)).find(Boolean);
+
+  if (candidateUrl) {
+    pushFeishuEntryCandidate(results, seen, { href: candidateUrl, title }, currentUrl);
+  } else {
+    const token = [
+      payload.obj_token,
+      payload.file_token,
+      payload.folder_token,
+      payload.doc_token,
+      payload.sheet_token,
+      payload.bitable_token,
+      payload.token,
+    ].find((value) => ensureString(value).trim());
+    const tokenUrl = buildFeishuUrlFromToken(token, payload.obj_type || payload.type || payload.kind || payload.file_type, currentUrl);
+    if (tokenUrl) {
+      pushFeishuEntryCandidate(results, seen, { href: tokenUrl, title }, currentUrl);
+    }
+  }
+
+  Object.values(payload).slice(0, 80).forEach((value) => {
+    extractFeishuEntriesFromPayload(value, currentUrl, results, seen, depth + 1, state);
+  });
+
+  return results;
+}
+
+function extractFeishuEntriesFromPageSource(rawHtml, currentUrl = "") {
+  const html = ensureString(rawHtml);
+  if (!html) {
+    return [];
+  }
+
+  const results = [];
+  const seen = new Set();
+  const patterns = [
+    /https?:\\\/\\\/[^"'\\\s<>]+?(?:docx|docs|wiki|sheets|bitable|base|file|drive\/file|folder|drive\/folder)\/[A-Za-z0-9_-]+[^"'\\\s<>]*/gi,
+    /https?:\/\/[^"'\s<>]+?(?:docx|docs|wiki|sheets|bitable|base|file|drive\/file|folder|drive\/folder)\/[A-Za-z0-9_-]+[^"'\s<>]*/gi,
+    /\/(?:docx|docs|wiki|sheets|bitable|base|file|drive\/file|folder|drive\/folder)\/[A-Za-z0-9_-]+/gi,
+  ];
+
+  patterns.forEach((pattern) => {
+    for (const match of html.matchAll(pattern)) {
+      pushFeishuEntryCandidate(results, seen, { href: match[0], title: "" }, currentUrl);
+      if (results.length >= 80) {
+        return;
+      }
+    }
+  });
+
+  return results;
+}
+
+function createFeishuResponseCollector(context) {
+  const records = [];
+  const pending = new Set();
+
+  const onResponse = (response) => {
+    const url = ensureString(response?.url?.() || "");
+    if (!/(feishu\.cn|larksuite\.com|larkoffice\.com)/i.test(url)) {
+      return;
+    }
+
+    const contentType = ensureString(response?.headers?.()["content-type"] || "");
+    if (!/json/i.test(contentType) && !/(api|drive|folder|file|children|list|explorer|share)/i.test(url)) {
+      return;
+    }
+
+    const task = (async () => {
+      try {
+        if (response.status() >= 400) {
+          return;
+        }
+        const text = await response.text();
+        if (!text || text.length > 900_000) {
+          return;
+        }
+        const parsed = JSON.parse(text);
+        records.push({
+          url,
+          data: parsed,
+        });
+      } catch {
+        // Ignore non-JSON or unreadable responses.
+      }
+    })();
+
+    pending.add(task);
+    task.finally(() => pending.delete(task));
+  };
+
+  context.on("response", onResponse);
+
+  return {
+    async flush() {
+      await Promise.allSettled([...pending]);
+      return records.slice();
+    },
+    dispose() {
+      context.off("response", onResponse);
+    },
+  };
+}
+
+function isTransientExecutionContextError(error) {
+  const message = ensureString(error?.message || error);
+  return /Execution context was destroyed|Cannot find context with specified id|Most likely because of a navigation|Target page, context or browser has been closed|FEISHU_SNAPSHOT_ROOT_UNAVAILABLE/i.test(message);
+}
+
+async function waitForFeishuPageStability(page, timeoutMs = 2500) {
+  await page.waitForLoadState("domcontentloaded", { timeout: timeoutMs }).catch(() => null);
+  await page.waitForLoadState("networkidle", { timeout: timeoutMs }).catch(() => null);
+  await page.waitForTimeout(250).catch(() => null);
+}
+
+async function captureSharePageSnapshot(page, attempts = 3) {
+  let lastError = null;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      await waitForFeishuPageStability(page, 2000);
+      return await page.evaluate(() => {
+        const root = document.querySelector("main")
+          || document.querySelector('[role="main"]')
+          || document.querySelector("article")
+          || document.body
+          || document.documentElement;
+        if (!root || typeof root.cloneNode !== "function") {
+          throw new Error("FEISHU_SNAPSHOT_ROOT_UNAVAILABLE");
+        }
+        const clone = root.cloneNode(true);
+        clone.querySelectorAll("script,style,noscript,iframe,canvas,svg").forEach((node) => node.remove());
+        clone.querySelectorAll("[hidden],[aria-hidden='true']").forEach((node) => node.remove());
+
+        const titleNode = document.querySelector("h1") || root.querySelector?.("h1");
+        return {
+          title: (titleNode?.textContent || document.title || "").trim(),
+          html: clone.innerHTML,
+          text: (root.innerText || "").replace(/\u00a0/g, " ").trim(),
+        };
+      });
+    } catch (error) {
+      lastError = error;
+      if (!isTransientExecutionContextError(error) || attempt >= attempts - 1) {
+        throw error;
+      }
+      await waitForFeishuPageStability(page, 2500);
+    }
+  }
+  throw lastError ?? new Error("Failed to capture Feishu share page snapshot.");
+}
+
+function isFeishuAuthOrPermissionGate(snapshot) {
+  const title = ensureString(snapshot?.title);
+  const text = ensureString(snapshot?.text);
+  const html = ensureString(snapshot?.html);
+  const signal = `${title}\n${text}`.toLowerCase();
+
+  if (/飞书\s*-\s*登录|登录|扫码登录|切换至lark登录|立即注册/.test(title)) {
+    return true;
+  }
+  if (/扫码登录|切换至lark登录|还没有账号|立即注册|申请权限|无权限|仅限|受限/.test(text)) {
+    return true;
+  }
+  return /passport-layout|passport-lottie-root|scan-login|cross_login\/auth|login-content-container/.test(html);
+}
+
+function isFeishuQrExpired(snapshot) {
+  const title = ensureString(snapshot?.title);
+  const text = ensureString(snapshot?.text);
+  const html = ensureString(snapshot?.html);
+  const signal = `${title}\n${text}\n${html}`.toLowerCase();
+  return /二维码.*(失效|过期)|已失效|已过期|qr.*expired|expired.*qr|点击刷新|刷新二维码|refresh qr/.test(signal);
+}
+
+function isFeishuLoginUrl(url) {
+  return /accounts\.feishu\.cn\/accounts\//i.test(ensureString(url));
+}
+
+function isFeishuNavigationTimeout(error) {
+  const message = ensureString(error?.message || error);
+  return /page\.goto: Timeout|Timeout \d+ms exceeded|navigating to .* waiting until/i.test(message);
+}
+
+function isFeishuTransientNavigationError(error) {
+  const message = ensureString(error?.message || error);
+  return isFeishuNavigationTimeout(error)
+    || /net::ERR_ABORTED|maybe frame was detached|frame was detached|NS_BINDING_ABORTED|Navigation failed because page was closed/i.test(message);
+}
+
+async function openFeishuSharePage(page, targetUrl) {
+  const destination = ensureString(targetUrl || FEISHU_SHARE_HOME_URL).trim() || FEISHU_SHARE_HOME_URL;
+  let lastError = null;
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await page.goto(destination, { waitUntil: "commit", timeout: 15000 });
+    } catch (error) {
+      lastError = error;
+      if (!isFeishuTransientNavigationError(error)) {
+        throw error;
+      }
+    }
+
+    await page.waitForURL(/feishu\.cn|larksuite\.com|feishu-pre\.cn/i, { timeout: 6000 }).catch(() => null);
+    await page.waitForLoadState("domcontentloaded", { timeout: 12000 }).catch(() => null);
+    await page.waitForLoadState("networkidle", { timeout: 4000 }).catch(() => null);
+    await page.waitForTimeout(900).catch(() => null);
+
+    const currentUrl = ensureString(page.url());
+    if (currentUrl && currentUrl !== "about:blank" && currentUrl !== "chrome-error://chromewebdata/") {
+      return;
+    }
+
+    if (attempt === 0) {
+      await page.reload({ waitUntil: "commit", timeout: 12000 }).catch(() => null);
+      await page.waitForTimeout(900).catch(() => null);
+    }
+  }
+
+  if (lastError) {
+    throw lastError;
+  }
+}
+
+async function inspectFeishuSharePage(page) {
+  const snapshot = await captureSharePageSnapshot(page);
+  const currentUrl = page.url();
+  const needsLogin = isFeishuLoginUrl(currentUrl) || isFeishuAuthOrPermissionGate(snapshot);
+  return {
+    currentUrl,
+    snapshot,
+    title: snapshot.title || "",
+    expired: needsLogin && isFeishuQrExpired(snapshot),
+    ready: !needsLogin,
+  };
+}
+
+function isReasonableFeishuLoginBox(box) {
+  return Boolean(
+    box
+    && box.width >= 180
+    && box.height >= 180
+    && box.width <= 760
+    && box.height <= 980,
+  );
+}
+
+async function captureLocatorPreview(locator, targetPath, ancestorDepth = 4) {
+  let current = locator;
+  for (let depth = 0; depth <= ancestorDepth; depth += 1) {
+    const count = await current.count().catch(() => 0);
+    if (!count) break;
+    await current.first().waitFor({ state: "visible", timeout: 3500 }).catch(() => null);
+    const box = await current.first().boundingBox().catch(() => null);
+    if (isReasonableFeishuLoginBox(box)) {
+      await current.first().screenshot({ path: targetPath, animations: "disabled" }).catch(() => null);
+      return true;
+    }
+    current = current.first().locator("xpath=..");
+  }
+  return false;
+}
+
+async function captureFeishuLoginPreview(page, runDir, fileName) {
+  const targetPath = path.join(runDir, fileName);
+  const directSelectors = [
+    '[class*="scan-login"]',
+    '[class*="scan_login"]',
+    '[class*="scanLogin"]',
+    '[class*="qrcode"]',
+    '[class*="qrCode"]',
+    '[class*="qr-code"]',
+    '[class*="login-content-container"]',
+    '[class*="passport"]',
+  ];
+  for (const selector of directSelectors) {
+    const locator = page.locator(selector).first();
+    if (await captureLocatorPreview(locator, targetPath, 1)) {
+      return targetPath;
+    }
+  }
+
+  const textLocators = [
+    page.locator('text=/扫码登录|扫描登录|扫码即可登录|飞书登录/i').first(),
+    page.locator('text=/二维码|扫码/i').first(),
+  ];
+  for (const locator of textLocators) {
+    if (await captureLocatorPreview(locator, targetPath, 5)) {
+      return targetPath;
+    }
+  }
+
+  await page.waitForTimeout(1200).catch(() => null);
+  for (const selector of directSelectors) {
+    const locator = page.locator(selector).first();
+    if (await captureLocatorPreview(locator, targetPath, 1)) {
+      return targetPath;
+    }
+  }
+
+  await page.screenshot({ path: targetPath, fullPage: true }).catch(() => {});
+  return targetPath;
+}
+
+async function getFeishuShareSessionStatus(options = {}) {
+  const hasProfile = await fileExists(feishuShareCookiePath);
+  if (!hasProfile) {
+    return {
+      hasProfile: false,
+      ready: false,
+      currentUrl: "",
+      title: "",
+      message: "Feishu share-drive session is not initialized yet.",
+    };
+  }
+
+  if (options.verifyLive === false) {
+    return {
+      hasProfile: true,
+      ready: true,
+      currentUrl: "",
+      title: "",
+      message: "Feishu share-drive cookies exist.",
+    };
+  }
+
+  const { context, page } = await launchFeishuShareContext({
+    userDataDir: feishuShareSessionDir,
+    headless: true,
+    acceptDownloads: false,
+  });
+
+  try {
+    await openFeishuSharePage(page, options.url || FEISHU_SHARE_HOME_URL);
+    const state = await inspectFeishuSharePage(page);
+    return {
+      hasProfile: true,
+      ready: state.ready,
+      currentUrl: state.currentUrl,
+      title: state.title,
+      message: state.ready
+        ? "Feishu share-drive session is ready."
+        : "Feishu share-drive session exists, but login is still required.",
+    };
+  } catch (error) {
+    const degradedReady = hasProfile && (isFeishuTransientNavigationError(error) || isTransientExecutionContextError(error));
+    return {
+      hasProfile: true,
+      ready: degradedReady,
+      currentUrl: "",
+      title: "",
+      message: degradedReady
+        ? "Detected Feishu cached session, but live verification timed out. You can continue using the cached session and only rescan if sync still asks for login."
+        : (error?.message || "Failed to inspect Feishu share-drive session."),
+    };
+  } finally {
+    await context.close().catch(() => {});
+  }
+}
+
+async function initFeishuShareLogin(
+  page,
+  runDir,
+  timeoutMs = 10 * 60 * 1000,
+  entryUrl = FEISHU_SHARE_HOME_URL,
+  options = {},
+) {
+  const interactive = Boolean(options?.interactive);
+  await openFeishuSharePage(page, entryUrl);
+
+  const deadline = Date.now() + timeoutMs;
+  let lastRefreshAt = Date.now();
+  let lastState = await inspectFeishuSharePage(page);
+  if (lastState.ready) {
+    await waitForFeishuPageStability(page, 2500);
+    await page.screenshot({ path: path.join(runDir, "feishu-share-login-ready.png"), fullPage: true }).catch(() => {});
+    return {
+      ready: true,
+      currentUrl: lastState.currentUrl,
+      title: lastState.title,
+      message: "Feishu share-drive session is already available.",
+    };
+  }
+  await captureFeishuLoginPreview(page, runDir, "feishu-share-login-start.png");
+
+  while (Date.now() < deadline) {
+    await page.waitForTimeout(1500);
+    lastState = await inspectFeishuSharePage(page);
+    if (lastState.ready) {
+      await waitForFeishuPageStability(page, 2500);
+      await page.screenshot({ path: path.join(runDir, "feishu-share-login-ready.png"), fullPage: true }).catch(() => {});
+      return {
+        ready: true,
+        currentUrl: lastState.currentUrl,
+        title: lastState.title,
+        message: "Feishu share-drive login completed.",
+      };
+    }
+
+    const shouldRefreshQr = !interactive && (lastState.expired || (Date.now() - lastRefreshAt >= 55 * 1000));
+    if (shouldRefreshQr) {
+      await openFeishuSharePage(page, entryUrl);
+      lastRefreshAt = Date.now();
+      lastState = await inspectFeishuSharePage(page);
+      if (lastState.ready) {
+        await waitForFeishuPageStability(page, 2500);
+        await page.screenshot({ path: path.join(runDir, "feishu-share-login-ready.png"), fullPage: true }).catch(() => {});
+        return {
+          ready: true,
+          currentUrl: lastState.currentUrl,
+          title: lastState.title,
+          message: "Feishu share-drive login completed.",
+        };
+      }
+      await captureFeishuLoginPreview(page, runDir, "feishu-share-login-start.png");
+    }
+  }
+
+  await captureFeishuLoginPreview(page, runDir, "feishu-share-login-timeout.png");
+  throw new Error(
+    interactive
+      ? "Feishu share-drive login timed out. Please scan the QR code in the opened browser window."
+      : "Feishu share-drive login timed out. The QR code in the current page now refreshes automatically, please rescan the latest QR code and confirm on your phone.",
+  );
+}
+
+function isSameHttpUrl(left, right) {
+  try {
+    const a = new URL(left);
+    const b = new URL(right);
+    return a.origin === b.origin && a.pathname === b.pathname && a.search === b.search;
+  } catch {
+    return false;
+  }
+}
+
+function classifyFeishuEntry(url, title = "") {
+  const info = parseFeishuLinkInfo(url);
+  if (info?.kind && info.kind !== "unknown") {
+    return info.kind;
+  }
+
+  const loweredTitle = ensureString(title).toLowerCase();
+  if (/\.(docx?|md|txt|pdf|xlsx?|csv|pptx?)$/.test(loweredTitle)) return "file";
+  return "unknown";
+}
+
+async function enumerateFeishuFolderEntries(page) {
+  let rawEntries = [];
+  let lastError = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      await waitForFeishuPageStability(page, 2000);
+      rawEntries = await page.evaluate(() => {
+    const results = [];
+    const seen = new Set();
+    const selectors = [
+      "a[href]",
+      "[role='row']",
+      "[role='gridcell']",
+      "[role='treeitem']",
+      "[role='link']",
+      "[role='button']",
+      "[data-id]",
+      "[data-node-key]",
+      "[data-drive-item-key]",
+      "[data-item-key]",
+      "[data-row-key]",
+      "[data-file-token]",
+      "[data-folder-token]",
+      "[data-testid]",
+      "[tabindex]",
+    ];
+
+    const skipLabels = /^(下载|导出|分享|更多|新建|上传|排序|筛选|返回|刷新|搜索|关闭|打开)$/;
+
+    const pushEntry = (title, href, attrs = {}) => {
+      const cleanTitle = (title || "").replace(/\s+/g, " ").trim();
+      const cleanHref = href ? new URL(href, location.href).toString() : "";
+      if (!cleanTitle || skipLabels.test(cleanTitle)) return;
+      const key = `${cleanTitle}@@${cleanHref}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      results.push({
+        title: cleanTitle,
+        href: cleanHref,
+        attrs,
+      });
+    };
+
+    const nodes = Array.from(document.querySelectorAll(selectors.join(",")));
+    nodes.forEach((node) => {
+      const anchor = node.matches("a[href]") ? node : node.querySelector("a[href]");
+      const href = anchor?.href
+        || node.getAttribute("href")
+        || node.getAttribute("data-href")
+        || node.getAttribute("data-url")
+        || node.getAttribute("data-path")
+        || node.getAttribute("data-link")
+        || "";
+      const title = node.getAttribute("title")
+        || node.getAttribute("aria-label")
+        || node.getAttribute("data-name")
+        || node.getAttribute("data-title")
+        || anchor?.getAttribute("title")
+        || anchor?.getAttribute("aria-label")
+        || anchor?.textContent
+        || node.textContent
+        || "";
+      pushEntry(title, href, {
+        dataId: node.getAttribute("data-id") || "",
+        dataNodeKey: node.getAttribute("data-node-key") || "",
+        dataDriveItemKey: node.getAttribute("data-drive-item-key") || "",
+        dataItemKey: node.getAttribute("data-item-key") || "",
+        dataRowKey: node.getAttribute("data-row-key") || "",
+        dataFileToken: node.getAttribute("data-file-token") || "",
+        dataFolderToken: node.getAttribute("data-folder-token") || "",
+      });
+    });
+
+        return results.slice(0, 400);
+      });
+      lastError = null;
+      break;
+    } catch (error) {
+      lastError = error;
+      if (!isTransientExecutionContextError(error) || attempt >= 2) {
+        throw error;
+      }
+      await waitForFeishuPageStability(page, 2500);
+    }
+  }
+  if (lastError) {
+    throw lastError;
+  }
+
+  const currentUrl = page.url();
+  const filtered = [];
+  const seen = new Set();
+  for (const entry of rawEntries) {
+    if (!entry?.href) continue;
+    if (isSameHttpUrl(entry.href, currentUrl)) continue;
+    const linkInfo = parseFeishuLinkInfo(entry.href);
+    if (!linkInfo?.isFeishuHost) continue;
+    if (isFeishuLoginUrl(entry.href)) continue;
+
+    const kind = classifyFeishuEntry(entry.href, entry.title);
+    const key = `${entry.href}@@${entry.title}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    filtered.push({
+      title: entry.title,
+      href: entry.href,
+      kind,
+      attrs: entry.attrs || null,
+    });
+  }
+
+  return filtered;
+}
+
+async function importFeishuFolderPage(context, page, options = {}) {
+  const depth = Number(options.depth || 0);
+  const maxDepth = Number(options.maxDepth || 1);
+  const maxItems = Number(options.maxItems || 12);
+  const state = await inspectFeishuSharePage(page);
+  await appendFeishuImportDebug(options.runDir, {
+    stage: "folder-state-inspected",
+    depth,
+    ready: state.ready,
+    currentUrl: state.currentUrl || "",
+    title: state.title || "",
+  });
+  if (!state.ready) {
+    throw new Error("Feishu folder page is not accessible with the current session.");
+  }
+
+  const folderTitle = options.titleHint || state.title || "Feishu Shared Folder";
+  let entries = await enumerateFeishuFolderEntries(page);
+  let importableEntries = entries
+    .filter((entry) => entry.kind !== "unknown")
+    .slice(0, maxItems);
+
+  if (!importableEntries.length && options.responseCollector?.flush) {
+    const responseRecords = await options.responseCollector.flush();
+    const responseEntries = extractFeishuEntriesFromPayload(
+      responseRecords.map((record) => record.data),
+      state.currentUrl || page.url(),
+    );
+    if (responseEntries.length) {
+      entries = responseEntries;
+      importableEntries = responseEntries.slice(0, maxItems);
+      await appendFeishuImportDebug(options.runDir, {
+        stage: "folder-response-entries-enumerated",
+        depth,
+        totalEntries: responseEntries.length,
+        sample: responseEntries.slice(0, 5),
+      });
+    }
+  }
+
+  if (!importableEntries.length) {
+    const sourceEntries = extractFeishuEntriesFromPageSource(await page.content().catch(() => ""), state.currentUrl || page.url());
+    if (sourceEntries.length) {
+      entries = sourceEntries;
+      importableEntries = sourceEntries.slice(0, maxItems);
+      await appendFeishuImportDebug(options.runDir, {
+        stage: "folder-source-entries-enumerated",
+        depth,
+        totalEntries: sourceEntries.length,
+        sample: sourceEntries.slice(0, 5),
+      });
+    }
+  }
+  await appendFeishuImportDebug(options.runDir, {
+    stage: "folder-entries-enumerated",
+    depth,
+    folderTitle,
+    totalEntries: entries.length,
+    importableEntries: importableEntries.length,
+    sample: importableEntries.slice(0, 5).map((entry) => ({
+      title: entry.title,
+      href: entry.href,
+      kind: entry.kind,
+      })),
+  });
+
+  const folderSummary = {
+    totalEntries: entries.length,
+    importableEntries: importableEntries.length,
+    processedEntries: importableEntries.length,
+    truncated: entries.length > importableEntries.length,
+    depth,
+    maxDepth,
+    maxItems,
+  };
+  const folderItems = importableEntries.map((entry) => buildFeishuFolderItemRecord(entry));
+
+  const htmlParts = [
+    `<section><h1>${escapeHtml(folderTitle)}</h1>`,
+    `<p>Imported from Feishu shared folder.</p>`,
+  ];
+  const textParts = [`${folderTitle}`, "Imported from Feishu shared folder."];
+
+  if (!importableEntries.length) {
+    const downloaded = await tryDownloadFromSharePage(page, options.runDir);
+    if (downloaded) {
+      const parsed = await parseImportedFile(downloaded.path, {
+        title: folderTitle,
+        fileUrl: buildWorkspaceUploadUrl(downloaded.path),
+      });
+      await appendFeishuImportDebug(options.runDir, {
+        stage: "folder-download-fallback",
+        depth,
+        fileName: parsed.fileName,
+        parser: parsed.parser,
+      });
+      return {
+        title: parsed.title || folderTitle,
+        html: `${htmlParts.join("")}<p>Folder content was imported from the shared-page download/export fallback.</p>${parsed.html || ""}</section>`,
+        text: normalizeImportedText(`${textParts.join("\n")}\nFolder content was imported from the shared-page download/export fallback.\n${parsed.text || ""}`),
+        fileName: parsed.fileName || path.basename(downloaded.path),
+        fileUrl: parsed.fileUrl || buildWorkspaceUploadUrl(downloaded.path),
+        localPath: downloaded.path,
+        cleanupRoot: options.runDir || null,
+        parser: parsed.parser || "binary",
+        method: "browser-folder-download",
+        linkType: "folder",
+        summary: folderSummary,
+        items: folderItems,
+      };
+    }
+
+    const snapshotPath = await persistFeishuShareSnapshot(options.runDir, folderTitle, state.snapshot);
+    const parsed = await parseImportedFile(snapshotPath, { title: folderTitle });
+    return {
+      title: folderTitle,
+      html: `${htmlParts.join("")}<p>No importable files were detected in this folder view.</p>${parsed.html || ""}</section>`,
+      text: normalizeImportedText(`${textParts.join("\n")}\nNo importable files were detected in this folder view.\n${parsed.text || ""}`),
+      fileName: parsed.fileName || path.basename(snapshotPath),
+      fileUrl: parsed.fileUrl || buildWorkspaceUploadUrl(snapshotPath),
+      localPath: snapshotPath,
+      cleanupRoot: options.runDir || null,
+      parser: "feishu-folder",
+      method: "browser-folder",
+      linkType: "folder",
+      summary: folderSummary,
+      items: folderItems,
+    };
+  }
+
+  htmlParts.push("<ul>");
+  importableEntries.forEach((entry) => {
+    htmlParts.push(`<li><a href="${escapeHtml(entry.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(entry.title)}</a> <span>(${escapeHtml(entry.kind)})</span></li>`);
+  });
+  htmlParts.push("</ul>");
+
+  if (entries.length > importableEntries.length) {
+    htmlParts.push(`<p>Only the first ${importableEntries.length} importable items were processed.</p>`);
+    textParts.push(`Only the first ${importableEntries.length} importable items were processed.`);
+  }
+
+  for (const [index, entry] of importableEntries.entries()) {
+    try {
+      await appendFeishuImportDebug(options.runDir, {
+        stage: "folder-child-import-start",
+        depth: depth + 1,
+        title: entry.title,
+        href: entry.href,
+        kind: entry.kind,
+      });
+      const child = await importFeishuShareContentWithContext(context, entry.href, {
+        titleHint: entry.title,
+        runDir: options.runDir,
+        depth: depth + 1,
+        maxDepth,
+        maxItems,
+        reuseExistingPage: false,
+        responseCollector: options.responseCollector,
+      });
+      folderItems[index] = buildFeishuFolderItemRecord(entry, {
+        title: child.title || entry.title,
+        text: child.text || "",
+        html: child.html || "",
+        fileName: child.fileName || "",
+        fileUrl: child.fileUrl || "",
+        parser: child.parser || "",
+        method: child.method || "",
+        linkType: child.linkType || entry.kind,
+        hasLocalContent: Boolean(child.html || child.text || child.fileUrl),
+      });
+      htmlParts.push(`<section><h2>${escapeHtml(child.title || entry.title)}</h2>${child.html || ""}</section>`);
+      textParts.push(`${child.title || entry.title}\n${child.text || ""}`);
+    } catch (error) {
+      folderItems[index] = buildFeishuFolderItemRecord(entry, {
+        error: error?.message || "Unknown error",
+        summary: `本地导入失败：${error?.message || "Unknown error"}`,
+        hasLocalContent: false,
+      });
+      await appendFeishuImportDebug(options.runDir, {
+        stage: "folder-child-import-error",
+        depth: depth + 1,
+        title: entry.title,
+        href: entry.href,
+        message: error?.message || String(error),
+      });
+      htmlParts.push(`<section><h2>${escapeHtml(entry.title)}</h2><p>Import failed: ${escapeHtml(error?.message || "Unknown error")}</p></section>`);
+      textParts.push(`${entry.title}\nImport failed: ${error?.message || "Unknown error"}`);
+    }
+  }
+
+  htmlParts.push("</section>");
+  return {
+    title: folderTitle,
+    html: htmlParts.join(""),
+    text: normalizeImportedText(textParts.join("\n\n")),
+    fileName: null,
+    fileUrl: null,
+    localPath: null,
+    cleanupRoot: options.runDir || null,
+    parser: "feishu-folder",
+    method: depth < maxDepth ? "browser-folder" : "browser-folder-snapshot",
+    linkType: "folder",
+    summary: folderSummary,
+    items: folderItems,
+  };
+}
+
+function isFeishuContextClosedError(error) {
+  const message = ensureString(error?.message || error);
+  return /Target page, context or browser has been closed|browserContext\.newPage/i.test(message);
+}
+
+async function openFeishuSharePageWithRetry(context, initialPage, targetUrl, options = {}) {
+  let page = initialPage;
+  let lastError = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await openFeishuSharePage(page, targetUrl);
+      return page;
+    } catch (error) {
+      lastError = error;
+      if (!(isFeishuTransientNavigationError(error) || isFeishuContextClosedError(error)) || attempt >= 1) {
+        throw error;
+      }
+      page = await getOrCreateFeishuSharePage(context, null, options);
+      await page.waitForTimeout(350).catch(() => null);
+    }
+  }
+  throw lastError ?? new Error("Failed to open Feishu shared page.");
+}
+
+async function getOrCreateFeishuSharePage(context, preferredPage = null, options = {}) {
+  const reuseExisting = options?.reuseExisting !== false;
+  if (preferredPage) {
+    try {
+      if (!preferredPage.isClosed()) {
+        return preferredPage;
+      }
+    } catch {
+      // Ignore closed-page inspection errors and fall through to new page selection.
+    }
+  }
+
+  if (reuseExisting) {
+    const existingPage = context.pages().find((page) => {
+      try {
+        return !page.isClosed();
+      } catch {
+        return false;
+      }
+    });
+    if (existingPage) {
+      return existingPage;
+    }
+  }
+
+  try {
+    return await context.newPage();
+  } catch (error) {
+    if (isFeishuContextClosedError(error)) {
+      throw new Error("Feishu share browser session was interrupted. Please retry sync after the Feishu login task is ready.");
+    }
+    throw error;
+  }
+}
+
+async function importFeishuShareContentWithContext(context, targetUrl, options = {}) {
+  const pageOptions = {
+    reuseExisting: options.reuseExistingPage !== false,
+  };
+  const responseCollector = options.responseCollector || createFeishuResponseCollector(context);
+  const ownsResponseCollector = !options.responseCollector;
+  await appendFeishuImportDebug(options.runDir, {
+    stage: "context-import-start",
+    targetUrl,
+    depth: Number(options.depth || 0),
+    ownsPage: !options.page,
+    reuseExisting: pageOptions.reuseExisting,
+  });
+  let page = await getOrCreateFeishuSharePage(context, options.page, pageOptions);
+  const ownsPage = !options.page;
+
+  try {
+    page = await openFeishuSharePageWithRetry(context, page, targetUrl, pageOptions);
+    await appendFeishuImportDebug(options.runDir, {
+      stage: "page-opened",
+      targetUrl,
+      depth: Number(options.depth || 0),
+      currentUrl: ensureString(page.url()),
+    });
+    const state = await inspectFeishuSharePage(page);
+    await appendFeishuImportDebug(options.runDir, {
+      stage: "state-inspected",
+      targetUrl,
+      depth: Number(options.depth || 0),
+      ready: state.ready,
+      currentUrl: state.currentUrl || "",
+      title: state.title || "",
+    });
+    if (!state.ready) {
+      throw new Error("The shared page still requires login or permission approval.");
+    }
+
+    const resolvedUrl = state.currentUrl || targetUrl;
+    const linkInfo = parseFeishuLinkInfo(resolvedUrl) || parseFeishuLinkInfo(targetUrl);
+    const title = options.titleHint || state.title || "Feishu Shared Link";
+    const depth = Number(options.depth || 0);
+    const maxDepth = Number(options.maxDepth || 1);
+    const maxItems = Number(options.maxItems || 12);
+
+    if (linkInfo?.kind === "folder" && depth < maxDepth) {
+      await appendFeishuImportDebug(options.runDir, {
+        stage: "folder-detected",
+        targetUrl: resolvedUrl,
+        depth,
+        title,
+      });
+      return await importFeishuFolderPage(context, page, {
+        ...options,
+        titleHint: title,
+        depth,
+        maxDepth,
+        maxItems,
+        responseCollector,
+      });
+    }
+
+    await appendFeishuImportDebug(options.runDir, {
+      stage: "non-folder-processing",
+      targetUrl: resolvedUrl,
+      depth,
+      title,
+      linkType: linkInfo?.kind || null,
+    });
+    const downloaded = await tryDownloadFromSharePage(page, options.runDir);
+    const importedPath = downloaded?.path || await persistFeishuShareSnapshot(options.runDir, title, state.snapshot);
+    const parsed = await parseImportedFile(importedPath, { title });
+    const text = normalizeImportedText(parsed.text || state.snapshot.text);
+    const html = parsed.html || state.snapshot.html || plainTextToHtml(text);
+
+    if (!html && !text) {
+      throw new Error("Browser fallback could not extract readable content from the shared link.");
+    }
+
+    return {
+      title: parsed.title || title,
+      html,
+      text,
+      fileName: parsed.fileName || path.basename(importedPath),
+      fileUrl: parsed.fileUrl || buildWorkspaceUploadUrl(importedPath),
+      localPath: importedPath,
+      cleanupRoot: options.runDir || null,
+      parser: parsed.parser || (downloaded ? "browser-download" : "browser-dom"),
+      method: downloaded ? "browser-download" : "browser-dom",
+      linkType: linkInfo?.kind || null,
+    };
+  } catch (error) {
+    await appendFeishuImportDebug(options.runDir, {
+      stage: "context-import-error",
+      targetUrl,
+      depth: Number(options.depth || 0),
+      message: error?.message || String(error),
+      stack: error?.stack || null,
+    });
+    throw error;
+  } finally {
+    if (ownsResponseCollector) {
+      responseCollector.dispose();
+    }
+    await appendFeishuImportDebug(options.runDir, {
+      stage: "context-import-finally",
+      targetUrl,
+      depth: Number(options.depth || 0),
+      ownsPage,
+      pageClosed: (() => {
+        try {
+          return page?.isClosed?.() ?? null;
+        } catch {
+          return null;
+        }
+      })(),
+    });
+    if (ownsPage) {
+      await page.close().catch(() => {});
+    }
+  }
+}
+
+async function importFeishuShareContent(doc) {
+  const targetUrl = ensureString(doc.feishuUrl);
+  if (!targetUrl) {
+    throw new Error("Missing Feishu share URL for browser fallback.");
+  }
+
+  const runDir = path.join(feishuImportDir, `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`);
+  await fs.mkdir(runDir, { recursive: true });
+  await appendFeishuImportDebug(runDir, {
+    stage: "run-created",
+    docId: doc.id,
+    title: doc.title || "",
+    targetUrl,
+  });
+
+  const { context, page } = await launchFeishuShareContext({
+    userDataDir: feishuShareSessionDir,
+    headless: ensureBool(process.env.FEISHU_SHARE_HEADLESS, true),
+    acceptDownloads: true,
+    downloadsPath: runDir,
+  });
+  await appendFeishuImportDebug(runDir, {
+    stage: "context-launched",
+    docId: doc.id,
+    targetUrl,
+    pageCount: (() => {
+      try {
+        return context.pages().length;
+      } catch {
+        return null;
+      }
+    })(),
+  });
+
+  try {
+    return await importFeishuShareContentWithContext(context, targetUrl, {
+      page,
+      titleHint: doc.title,
+      runDir,
+      depth: 0,
+      maxDepth: Number(process.env.FEISHU_SHARE_FOLDER_MAX_DEPTH ?? 1),
+      maxItems: Number(process.env.FEISHU_SHARE_FOLDER_MAX_ITEMS ?? 12),
+    });
+  } finally {
+    await appendFeishuImportDebug(runDir, {
+      stage: "context-closing",
+      docId: doc.id,
+      targetUrl,
+    });
+    await context.close().catch(() => {});
+  }
+}
+
+async function syncFeishuDocCompat(doc) {
+  if (!doc.feishuDocId && !doc.feishuUrl) return false;
+
+  const syncTimestamp = new Date().toISOString();
+  const linkInfo = parseFeishuLinkInfo(doc.feishuUrl || "");
+
+  try {
+    let html = "";
+    let text = "";
+    let markdown = "";
+    let blocks = [];
+    let docInfo = null;
+    let syncMethod = "";
+    let importSource = null;
+    let apiError = null;
+
+    if (doc.feishuDocId && doc.syncMode !== "browser-fallback") {
+      try {
+        markdown = await fetchFeishuDocMarkdown(doc.feishuDocId);
+        if (markdown) {
+          html = feishuMarkdownToHtml(markdown);
+          text = markdown.replace(/<[^>]*>/g, "").replace(/[#*>`\-]/g, "").trim();
+          syncMethod = "openapi";
+        }
+      } catch (error) {
+        apiError = error;
+        console.warn(`[Feishu] OpenAPI sync failed, switching to browser fallback: ${error.message}`);
+      }
+
+      if (!html) {
+        try {
+          const rawDoc = await fetchFeishuDocRaw(doc.feishuDocId);
+          blocks = rawDoc.blocks || [];
+          docInfo = rawDoc.document || null;
+          html = blocksToHtml(blocks);
+          text = stripHtmlToText(html);
+          syncMethod = "openapi";
+          if (docInfo?.title && (!doc.title || /Feishu Doc|椋炰功鏂囨。/.test(doc.title))) {
+            doc.title = docInfo.title;
+          }
+        } catch (error) {
+          apiError = error;
+          console.warn(`[Feishu] Block sync failed, switching to browser fallback: ${error.message}`);
+        }
+      }
+
+      if (html && !blocks.length) {
+        try {
+          const rawDoc = await fetchFeishuDocRaw(doc.feishuDocId);
+          blocks = rawDoc.blocks || [];
+          docInfo = rawDoc.document || docInfo;
+        } catch (error) {
+          console.warn(`[Feishu] Unable to fetch block metadata after markdown sync: ${error.message}`);
+        }
+      }
+
+      const blocksHtml = blocks.length ? blocksToHtml(blocks) : "";
+      if (hasFeishuAssetBlocks(blocks) && blocksHtml) {
+        html = blocksHtml;
+        text = stripHtmlToText(html);
+      }
+
+      if (docInfo?.title && (!doc.title || /Feishu Doc|椋炰功鏂囨。/.test(doc.title))) {
+        doc.title = docInfo.title;
+      }
+    }
+
+    if (!html && doc.feishuUrl) {
+      const imported = await importFeishuShareContent(doc);
+      html = imported.html || "";
+      text = imported.text || "";
+      syncMethod = imported.method || "browser-dom";
+      importSource = {
+        method: syncMethod,
+        parser: imported.parser || null,
+        fileName: imported.fileName || null,
+        fileUrl: imported.fileUrl || null,
+        localPath: imported.localPath || null,
+        cleanupRoot: imported.cleanupRoot || null,
+        sourceUrl: doc.feishuUrl || null,
+        linkType: imported.linkType || linkInfo?.kind || doc.feishuLinkType || null,
+        summary: imported.summary || null,
+        items: imported.items || null,
+      };
+
+      if (imported.title && (!doc.title || /Feishu Doc|Feishu Shared Link|椋炰功鏂囨。/.test(doc.title))) {
+        doc.title = imported.title;
+      }
+    }
+
+    if (!html) {
+      throw apiError || new Error("No content could be synchronized from the Feishu link.");
+    }
+
+    const filePath = docContentPath(doc.id);
+    let content;
+    try {
+      const raw = await fs.readFile(filePath, "utf-8");
+      content = JSON.parse(raw);
+    } catch {
+      content = { version: 0, feishuRaw: null };
+    }
+
+    content.html = html;
+    content.text = normalizeImportedText(text || stripHtmlToText(html));
+    content.version = (content.version || 0) + 1;
+    content.savedAt = syncTimestamp;
+    content.lastSyncAt = syncTimestamp;
+    content.feishuRaw = blocks.length ? blocks : (content.feishuRaw ?? null);
+    content.importSource = importSource || {
+      method: syncMethod || "openapi",
+      parser: markdown ? "raw_content" : "blocks",
+      fileName: null,
+      fileUrl: null,
+      localPath: null,
+      cleanupRoot: null,
+      sourceUrl: doc.feishuUrl || null,
+      linkType: linkInfo?.kind || doc.feishuLinkType || null,
+      summary: null,
+      items: null,
+    };
+
+    await fs.writeFile(filePath, JSON.stringify(content, null, 2), "utf-8");
+
+    const updatedDoc = await patchDocMeta(doc.id, {
+      lastSync: syncTimestamp,
+      updatedAt: syncTimestamp,
+      title: doc.title || "Feishu Doc",
+      lastSyncMethod: syncMethod || "openapi",
+      lastSyncError: null,
+      feishuLinkType: linkInfo?.kind || doc.feishuLinkType || null,
+      syncMode: doc.syncMode || (doc.feishuDocId ? "api-first" : "browser-fallback"),
+      lastImportedFileUrl: content.importSource.fileUrl || null,
+    });
+    if (updatedDoc) {
+      Object.assign(doc, updatedDoc);
+    }
+
+    console.log(`[Feishu] Document synced via ${syncMethod || "openapi"}: ${doc.feishuDocId || doc.feishuUrl} -> ${doc.id}`);
+    return true;
+  } catch (err) {
+    const message = isFeishuContextClosedError(err)
+      ? "Feishu share browser session was interrupted. Please retry sync after the Feishu login task is ready."
+      : (err?.message || "Feishu sync failed.");
+    await patchDocMeta(doc.id, {
+      updatedAt: syncTimestamp,
+      lastSyncError: message,
+      feishuLinkType: linkInfo?.kind || doc.feishuLinkType || null,
+    }).catch(() => null);
+    console.error(`[Feishu] Document sync failed: ${doc.feishuDocId || doc.feishuUrl}`, message);
+    return false;
+  }
+}
+
+async function syncFeishuDoc(doc) {
+  if (!doc.feishuDocId) return false;
+
+  try {
+    let html = "";
+    let text = "";
+    let markdown = "";
+    let blocks = [];
+    let docInfo = null;
+
+    // 方式 1：尝试 raw_content API（返回飞书 Markdown）
+    try {
+      markdown = await fetchFeishuDocMarkdown(doc.feishuDocId);
+      if (markdown) {
+        html = feishuMarkdownToHtml(markdown);
+        text = markdown.replace(/<[^>]*>/g, "").replace(/[#*>`\-]/g, "").trim();
+      }
+    } catch (e) {
+      console.log(`[Feishu] raw_content 失败，回退到 blocks API: ${e.message}`);
+    }
+
+    // 方式 2：回退到 blocks API
+    if (!html) {
+      const rawDoc = await fetchFeishuDocRaw(doc.feishuDocId);
+      blocks = rawDoc.blocks || [];
+      docInfo = rawDoc.document || null;
+      html = blocksToHtml(blocks);
+      text = html.replace(/<[^>]*>/g, "").trim();
+
+      // 从文档信息更新标题
+      if (docInfo?.title && doc.title === "飞书文档") {
+        doc.title = docInfo.title;
+      }
+    }
+
+    if (html && !blocks.length) {
+      try {
+        const rawDoc = await fetchFeishuDocRaw(doc.feishuDocId);
+        blocks = rawDoc.blocks || [];
+        docInfo = rawDoc.document || docInfo;
+      } catch (e) {
+        console.warn(`[Feishu] blocks API 澶辫触锛屼繚鐣?raw_content 缁撴灉: ${e.message}`);
+      }
+    }
+
+    const blocksHtml = blocks.length ? blocksToHtml(blocks) : "";
+    if (hasFeishuAssetBlocks(blocks) && blocksHtml) {
+      html = blocksHtml;
+    }
+
+    if (docInfo?.title && doc.title === "飞书文档") {
+      doc.title = docInfo.title;
+    }
+
+    if (!html) {
+      console.warn(`[Feishu] 文档 ${doc.feishuDocId} 内容为空`);
+      return false;
+    }
+
+    // 更新本地存储
+    const filePath = docContentPath(doc.id);
+    let content;
+    try {
+      const raw = await fs.readFile(filePath, "utf-8");
+      content = JSON.parse(raw);
+    } catch {
+      content = { version: 0, feishuRaw: null };
+    }
+
+    content.html = html;
+    content.text = text;
+    content.version = (content.version || 0) + 1;
+    content.savedAt = new Date().toISOString();
+    content.lastSyncAt = new Date().toISOString();
+
+    await fs.writeFile(filePath, JSON.stringify(content, null, 2), "utf-8");
+
+    // 更新元数据
+    const meta = await readDocsMeta();
+    const idx = meta.findIndex(d => d.id === doc.id);
+    if (idx !== -1) {
+      meta[idx].lastSync = new Date().toISOString();
+      meta[idx].updatedAt = new Date().toISOString();
+      meta[idx].title = doc.title || meta[idx].title;
+      await writeDocsMeta(meta);
+    }
+
+    console.log(`[Feishu] 文档同步成功: ${doc.feishuDocId} → ${doc.id}`);
+    return true;
+  } catch (err) {
+    console.error(`[Feishu] 文档同步失败: ${doc.feishuDocId}`, err.message);
+    return false;
+  }
+}
+
+// SSE 广播客户端列表
+const sseClients = new Set();
+
+/**
+ * 广播文档变更到所有 SSE 客户端
+ * @param {string} event - 事件类型 (doc-update / doc-created)
+ * @param {object} data - 事件数据
+ */
+function broadcastSSE(event, data) {
+  const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const client of sseClients) {
+    try {
+      client.write(payload);
+    } catch {
+      sseClients.delete(client);
+    }
+  }
+}
+
+function shouldRunFeishuSyncInBackground(doc) {
+  if (!doc || doc.source !== "feishu" || !doc.feishuUrl) {
+    return false;
+  }
+
+  const linkInfo = parseFeishuLinkInfo(doc.feishuUrl);
+  return doc.syncMode === "browser-fallback" && (linkInfo?.kind === "folder" || doc.feishuLinkType === "folder");
+}
+
+async function readDocContentIfExists(docId) {
+  try {
+    const raw = await fs.readFile(docContentPath(docId), "utf-8");
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+async function broadcastFeishuDocUpdateById(docId, fallbackDoc = null) {
+  const content = await readDocContentIfExists(docId);
+  if (!content) {
+    return null;
+  }
+
+  const meta = fallbackDoc || (await readDocsMeta()).find((item) => item.id === docId) || null;
+  if (!meta) {
+    return content;
+  }
+
+  broadcastSSE("doc-update", {
+    docId: meta.id,
+    html: content.html,
+    text: content.text,
+    version: content.version,
+    syncedAt: content.lastSyncAt || content.savedAt || null,
+  });
+  return content;
+}
+
+function queueFeishuDocSync(doc, options = {}) {
+  const existing = feishuDocSyncJobs.get(doc.id);
+  if (existing?.status === "running") {
+    return existing;
+  }
+
+  const record = {
+    docId: doc.id,
+    trigger: options.trigger || "manual",
+    status: "running",
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+    error: null,
+    promise: null,
+  };
+
+  const task = (async () => {
+    try {
+      const latestMeta = await readDocsMeta();
+      const latestDoc = latestMeta.find((item) => item.id === doc.id) || doc;
+      const synced = await syncFeishuDocCompat(latestDoc);
+      const updatedMeta = await readDocsMeta();
+      const updatedDoc = updatedMeta.find((item) => item.id === doc.id) || latestDoc;
+
+      if (!synced) {
+        record.status = "failed";
+        record.error = updatedDoc?.lastSyncError || "Feishu sync did not produce updated content.";
+        broadcastSSE("doc-sync-error", {
+          docId: doc.id,
+          error: record.error,
+        });
+        return;
+      }
+
+      await broadcastFeishuDocUpdateById(doc.id, updatedDoc);
+      record.status = "completed";
+    } catch (error) {
+      record.status = "failed";
+      record.error = error?.message || String(error);
+      broadcastSSE("doc-sync-error", {
+        docId: doc.id,
+        error: record.error,
+      });
+    } finally {
+      record.finishedAt = new Date().toISOString();
+      const timer = setTimeout(() => {
+        if (feishuDocSyncJobs.get(doc.id) === record) {
+          feishuDocSyncJobs.delete(doc.id);
+        }
+      }, 10 * 60 * 1000);
+      timer.unref?.();
+    }
+  })();
+
+  record.promise = task;
+  feishuDocSyncJobs.set(doc.id, record);
+  task.catch(() => {});
+  return record;
+}
+
+/**
+ * 从飞书 URL 中提取 document_id
+ * 格式：https://xxx.feishu.cn/docx/doxcnXXXXXXXXXXXX 或 https://xxx.feishu.cn/wiki/...
+ */
+function extractFeishuDocId(url) {
+  try {
+    const u = new URL(url);
+    const parts = u.pathname.split("/").filter(Boolean);
+    // /docx/doxcnXXXX -> parts = ["docx", "doxcnXXXX"]
+    // /wiki/XXXX -> parts = ["wiki", "XXXX"]
+    if (parts.length >= 2 && (parts[0] === "docx" || parts[0] === "wiki" || parts[0] === "sheets" || parts[0] === "bitable")) {
+      return parts[1];
+    }
+    return parts[parts.length - 1] || null;
+  } catch {
+    return null;
+  }
+}
+
+function parseWikiUrl(url) {
+  try {
+    const u = new URL(url);
+    const parts = u.pathname.split("/").filter(Boolean);
+    let nodeToken = null;
+    let spaceId = u.searchParams.get("space");
+
+    if (parts[0] === "wiki") {
+      if (parts[1] === "space" && parts[2]) {
+        spaceId = parts[2];
+      } else if (parts[1]) {
+        nodeToken = parts[1];
+      }
+    }
+
+    return { nodeToken, spaceId };
+  } catch {
+    return null;
+  }
+}
+
+function parseFeishuLinkInfo(url) {
+  try {
+    const parsed = new URL(url);
+    const segments = parsed.pathname.split("/").filter(Boolean);
+    const primary = ensureString(segments[0]).toLowerCase();
+    const secondary = ensureString(segments[1]).toLowerCase();
+    const hostname = ensureString(parsed.hostname).toLowerCase();
+
+    let kind = "unknown";
+    if (primary === "docx" || primary === "docs") {
+      kind = "docx";
+    } else if (primary === "wiki") {
+      kind = "wiki";
+    } else if (primary === "sheets") {
+      kind = "sheets";
+    } else if (primary === "bitable" || primary === "base") {
+      kind = "bitable";
+    } else if (primary === "file" || (primary === "drive" && secondary === "file")) {
+      kind = "file";
+    } else if (primary === "folder" || (primary === "drive" && secondary === "folder")) {
+      kind = "folder";
+    } else if (primary === "share" || segments.includes("share")) {
+      kind = "share";
+    }
+
+    return {
+      normalizedUrl: parsed.toString(),
+      hostname,
+      segments,
+      primary,
+      secondary,
+      kind,
+      isFeishuHost: /(feishu\.cn|larkoffice\.com|larksuite\.com)$/i.test(hostname),
+      requiresBrowserFallback: kind === "share" || kind === "file" || kind === "folder" || kind === "sheets" || kind === "bitable",
+    };
+  } catch {
+    return null;
+  }
+}
+
+function isFeishuDocObjectType(objType) {
+  return objType === "doc" || objType === "docx";
+}
+
+async function resolveWikiNode(nodeToken) {
+  const normalizedToken = ensureString(nodeToken);
+  if (!normalizedToken) {
+    return null;
+  }
+
+  const data = await feishuApi(`/wiki/v2/spaces/get_node?token=${encodeURIComponent(normalizedToken)}`);
+  if (data.code !== 0) {
+    throw new Error(`飞书 Wiki 节点解析失败: code=${data.code} msg=${data.msg}`);
+  }
+
+  const node = data.data?.node;
+  if (!node) {
+    return null;
+  }
+
+  return {
+    nodeToken: ensureString(node.node_token, normalizedToken) || normalizedToken,
+    objToken: ensureString(node.obj_token),
+    objType: ensureString(node.obj_type),
+    title: ensureString(node.title, "飞书文档") || "飞书文档",
+    spaceId: ensureString(node.space_id),
+  };
+}
+
+async function resolveFeishuDocBinding(feishuUrl) {
+  const normalizedUrl = ensureString(feishuUrl);
+  if (!normalizedUrl) {
+    return null;
+  }
+
+  if (!normalizedUrl.includes("/wiki/")) {
+    const docId = extractFeishuDocId(normalizedUrl);
+    if (!docId) {
+      return null;
+    }
+    return {
+      docId,
+      title: "飞书文档",
+      resolvedUrl: normalizedUrl,
+    };
+  }
+
+  const parsed = parseWikiUrl(normalizedUrl);
+  if (!parsed?.nodeToken) {
+    return null;
+  }
+
+  const resolvedNode = await resolveWikiNode(parsed.nodeToken);
+  if (!resolvedNode?.objToken) {
+    throw new Error("无法从该 Wiki 链接解析出真实文档");
+  }
+  if (!isFeishuDocObjectType(resolvedNode.objType)) {
+    throw new Error("当前 Wiki 链接不是单篇文档，请改用知识库批量绑定或打开具体文档页后再绑定");
+  }
+
+  return {
+    docId: resolvedNode.objToken,
+    title: resolvedNode.title || "飞书文档",
+    resolvedUrl: normalizedUrl,
+    nodeToken: resolvedNode.nodeToken,
+    spaceId: resolvedNode.spaceId,
+  };
+}
+
+async function resolveFeishuDocBindingCompat(feishuUrl) {
+  const normalizedUrl = ensureString(feishuUrl);
+  if (!normalizedUrl) {
+    return null;
+  }
+
+  const linkInfo = parseFeishuLinkInfo(normalizedUrl);
+  if (!linkInfo?.isFeishuHost) {
+    return null;
+  }
+
+  const fallbackBinding = (overrides = {}) => ({
+    docId: null,
+    title: "Feishu Shared Link",
+    resolvedUrl: normalizedUrl,
+    linkType: linkInfo.kind,
+    syncMode: "browser-fallback",
+    allowBrowserFallback: true,
+    ...overrides,
+  });
+
+  if (linkInfo.kind !== "wiki") {
+    if (linkInfo.requiresBrowserFallback || linkInfo.kind === "share" || linkInfo.kind === "file" || linkInfo.kind === "folder") {
+      return fallbackBinding();
+    }
+    const docId = extractFeishuDocId(normalizedUrl);
+    if (docId) {
+      return {
+        docId,
+        title: "Feishu Doc",
+        resolvedUrl: normalizedUrl,
+        linkType: linkInfo.kind,
+        syncMode: linkInfo.requiresBrowserFallback ? "browser-fallback" : "api-first",
+        allowBrowserFallback: true,
+      };
+    }
+    if (linkInfo.requiresBrowserFallback || linkInfo.kind === "unknown") {
+      return fallbackBinding();
+    }
+    return null;
+  }
+
+  const parsed = parseWikiUrl(normalizedUrl);
+  if (!parsed?.nodeToken) {
+    return fallbackBinding();
+  }
+
+  try {
+    const resolvedNode = await resolveWikiNode(parsed.nodeToken);
+    if (!resolvedNode?.objToken) {
+      return fallbackBinding({ bindingError: "Unable to resolve wiki node from share link." });
+    }
+    if (!isFeishuDocObjectType(resolvedNode.objType)) {
+      return fallbackBinding({
+        title: resolvedNode.title || "Feishu Shared Link",
+        bindingError: "Wiki link points to a non-document resource.",
+      });
+    }
+
+    return {
+      docId: resolvedNode.objToken,
+      title: resolvedNode.title || "Feishu Doc",
+      resolvedUrl: normalizedUrl,
+      nodeToken: resolvedNode.nodeToken,
+      spaceId: resolvedNode.spaceId,
+      linkType: linkInfo.kind,
+      syncMode: "api-first",
+      allowBrowserFallback: true,
+    };
+  } catch (error) {
+    return fallbackBinding({ bindingError: error?.message || "Failed to resolve Feishu wiki link." });
+  }
+}
+
+async function fetchWikiChildren(spaceId, parentToken = null) {
+  const docs = [];
+  let pageToken = null;
+
+  do {
+    let url = `/wiki/v2/spaces/${spaceId}/nodes?page_size=500`;
+    if (parentToken) url += `&parent_node_token=${parentToken}`;
+    if (pageToken) url += `&page_token=${pageToken}`;
+
+    const data = await feishuApi(url);
+    if (data.code !== 0) {
+      throw new Error(`飞书 Wiki API 错误: code=${data.code} msg=${data.msg}`);
+    }
+
+    const items = data.data?.items || [];
+    for (const item of items) {
+      docs.push({
+        nodeToken: item.node_token,
+        objToken: item.obj_token,
+        title: item.title || "无标题",
+        objType: item.obj_type,
+        hasChild: item.has_child || false,
+        spaceId: item.space_id || spaceId,
+      });
+
+      if (item.has_child && item.obj_type === "doc") {
+        const children = await fetchWikiChildren(spaceId, item.node_token);
+        docs.push(...children);
+      }
+    }
+
+    pageToken = data.data?.page_token || null;
+  } while (pageToken);
+
+  return docs;
+}
+
+/**
+ * 确保文档存储目录存在
+ */
+async function ensureDocsDir() {
+  await fs.mkdir(docsStorageDir, { recursive: true });
+}
+
+/**
+ * 获取文档元数据文件路径
+ */
+function docMetaPath() {
+  return path.join(docsStorageDir, "_meta.json");
+}
+
+/**
+ * 获取文档内容文件路径
+ */
+function docContentPath(docId) {
+  return path.join(docsStorageDir, `${docId}.json`);
+}
+
+/**
+ * 读取文档元数据列表
+ */
+function cloneDocsMeta(meta) {
+  return structuredClone(Array.isArray(meta) ? meta : []);
+}
+
+function updateDocsMetaCache(meta) {
+  docsMetaCache.loaded = true;
+  docsMetaCache.value = cloneDocsMeta(meta);
+  return cloneDocsMeta(docsMetaCache.value);
+}
+
+async function readDocsMeta(options = {}) {
+  await ensureDocsDir();
+
+  if (!options.force && docsMetaCache.loaded) {
+    return cloneDocsMeta(docsMetaCache.value);
+  }
+
+  if (!options.force && docsMetaCache.pending) {
+    return cloneDocsMeta(await docsMetaCache.pending);
+  }
+
+  try {
+    docsMetaCache.pending = (async () => {
+      const raw = await fs.readFile(docMetaPath(), "utf-8");
+      const parsed = JSON.parse(raw);
+      return updateDocsMetaCache(parsed);
+    })();
+    return cloneDocsMeta(await docsMetaCache.pending);
+  } catch {
+    return updateDocsMetaCache([]);
+  } finally {
+    docsMetaCache.pending = null;
+  }
+}
+
+/**
+ * 写入文档元数据列表
+ */
+async function writeDocsMeta(meta) {
+  await ensureDocsDir();
+  const nextMeta = cloneDocsMeta(meta);
+  await fs.writeFile(docMetaPath(), JSON.stringify(nextMeta, null, 2), "utf-8");
+  updateDocsMetaCache(nextMeta);
+}
+
+// GET /api/feishu/docs — 获取文档列表
+async function patchDocMeta(docId, patch = {}) {
+  const meta = await readDocsMeta();
+  const index = meta.findIndex((item) => item.id === docId);
+  if (index === -1) {
+    return null;
+  }
+
+  meta[index] = {
+    ...meta[index],
+    ...patch,
+  };
+  await writeDocsMeta(meta);
+  return meta[index];
+}
+
+function normalizeConfiguredDir(candidate) {
+  if (!candidate) return "";
+  return path.isAbsolute(candidate) ? candidate : path.resolve(projectRoot, candidate);
+}
+
+function createHttpError(statusCode, message) {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  return error;
+}
+
+function getPrResourceConfig(kind) {
+  const config = prResourceConfigs[kind];
+  if (!config) {
+    throw createHttpError(500, `Unsupported PR resource: ${kind}`);
+  }
+  return config;
+}
+
+async function resolvePrManagementDir() {
+  if (!prManagementDirPromise) {
+    prManagementDirPromise = (async () => {
+      const seen = new Set();
+      for (const candidate of prManagementDirCandidates) {
+        const normalized = normalizeConfiguredDir(candidate);
+        if (!normalized || seen.has(normalized)) {
+          continue;
+        }
+        seen.add(normalized);
+        if (await fileExists(normalized)) {
+          return normalized;
+        }
+      }
+
+      const fallbackDir = normalizeConfiguredDir(defaultPrManagementDir);
+      await fs.mkdir(fallbackDir, { recursive: true });
+      return fallbackDir;
+    })();
+  }
+
+  return prManagementDirPromise;
+}
+
+async function ensurePrManagementDir() {
+  const targetDir = await resolvePrManagementDir();
+  await fs.mkdir(targetDir, { recursive: true });
+  return targetDir;
+}
+
+function buildEmptyPrCollection(config) {
+  return {
+    [config.collectionKey]: [],
+    lastUpdated: null,
+  };
+}
+
+function ensureObject(value, fallback = {}) {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value;
+  }
+  return fallback;
+}
+
+function ensureString(value, fallback = "") {
+  if (value == null) return fallback;
+  return String(value).trim();
+}
+
+function ensureArray(value) {
+  return Array.isArray(value) ? value : [];
+}
+
+function normalizeStringArray(value, fallback = []) {
+  const items = ensureArray(value)
+    .map((item) => ensureString(item))
+    .filter(Boolean);
+  return items.length ? items : fallback;
+}
+
+function normalizePrice(value, legacyPriceCode = "") {
+  const source = ensureObject(value, {});
+  const amountRaw = source.amount ?? source.value ?? source.price ?? "";
+  const amountText = String(amountRaw ?? "").trim();
+  const parsedAmount = amountText ? Number(amountText) : Number.NaN;
+  return {
+    amount: Number.isFinite(parsedAmount) ? parsedAmount : null,
+    currency: ensureString(source.currency, "CNY") || "CNY",
+    billingCycle: ensureString(source.billingCycle, "project") || "project",
+    notes: ensureString(source.notes ?? source.note ?? legacyPriceCode),
+  };
+}
+
+function normalizeFollowUpRecord(record, index = 0) {
+  const source = ensureObject(record, {});
+  return {
+    id: ensureString(source.id) || `follow-${index + 1}-${crypto.randomUUID()}`,
+    date: ensureString(source.date),
+    result: ensureString(source.result),
+    nextStep: ensureString(source.nextStep),
+    notes: ensureString(source.notes),
+    owner: ensureString(source.owner),
+    status: ensureString(source.status),
+  };
+}
+
+function inferRenewalIntent(payload, followUpRecords) {
+  const direct = ensureString(payload.renewalIntent);
+  if (direct) return direct;
+  const latest = followUpRecords[0] || {};
+  const signalText = [
+    latest.result,
+    latest.nextStep,
+    latest.notes,
+    ensureString(payload?.followUp?.result),
+    ensureString(payload?.followUp?.nextStep),
+    ensureString(payload?.followUp?.notes),
+  ].join(" ");
+
+  if (/续订|续费|继续订购|继续合作|签约|报价/.test(signalText)) return "interested";
+  if (/拒绝|放弃|不续|终止/.test(signalText)) return "not-interested";
+  if (payload.isTrial || /试用|等待|跟进|反馈/.test(signalText)) return "pending";
+  return "unknown";
+}
+
+function normalizeWorkStatus(value) {
+  const source = ensureObject(value, {});
+  return {
+    currentFocus: ensureString(source.currentFocus ?? source.summary),
+    currentProjects: normalizeStringArray(source.currentProjects ?? source.projects, []),
+    progressSummary: ensureString(source.progressSummary ?? source.progress),
+    blockers: ensureString(source.blockers),
+    priority: ensureString(source.priority),
+  };
+}
+
+function inferScheduleType(payload) {
+  const direct = ensureString(payload.scheduleType);
+  if (direct) return direct;
+  const signalText = JSON.stringify(payload ?? {});
+  if (/运营|排班管理|值班专员|运营/.test(signalText)) return "operations";
+  return "monitoring";
+}
+
+function normalizeScheduleShift(shift, index = 0) {
+  const source = ensureObject(shift, {});
+  return {
+    id: ensureString(source.id) || `shift-${index + 1}-${crypto.randomUUID()}`,
+    time: ensureString(source.time),
+    staff: ensureString(source.staff),
+    role: ensureString(source.role),
+    notes: ensureString(source.notes),
+  };
+}
+
+function normalizeScheduleDay(day, index = 0) {
+  const source = ensureObject(day, {});
+  const shifts = ensureArray(source.shifts).map((item, itemIndex) => normalizeScheduleShift(item, itemIndex));
+  return {
+    id: ensureString(source.id) || `day-${index + 1}-${crypto.randomUUID()}`,
+    date: ensureString(source.date),
+    dayName: ensureString(source.dayName),
+    handoverNotes: ensureString(source.handoverNotes),
+    shifts: shifts.length ? shifts : [normalizeScheduleShift({}, 0)],
+  };
+}
+
+function shapePrRecord(kind, payload, options = {}) {
+  const config = getPrResourceConfig(kind);
+  const source = ensureObject(payload, {});
+  const existing = ensureObject(options.existing, null);
+  const now = new Date().toISOString();
+  const merged = {
+    ...(existing || {}),
+    ...source,
+  };
+
+  if (kind !== "schedule") {
+    const name = ensureString(merged.name);
+    if (!name) {
+      throw createHttpError(400, `${config.label} name is required`);
+    }
+    merged.name = name;
+  }
+
+  if (kind === "products") {
+    merged.type = ensureString(merged.type, "service") || "service";
+    merged.status = ensureString(merged.status, "active") || "active";
+    merged.priceCode = ensureString(merged.priceCode);
+    merged.mainFunctions = normalizeStringArray(
+      merged.mainFunctions,
+      ensureString(merged.description) ? [ensureString(merged.description)] : [],
+    );
+    merged.price = normalizePrice(merged.price, merged.priceCode);
+    merged.description = ensureString(
+      merged.description,
+      merged.mainFunctions.length ? merged.mainFunctions.join("、") : "",
+    );
+  }
+
+  if (kind === "customers") {
+    const legacyFollowUp = ensureObject(merged.followUp, {});
+    const explicitFollowUps = ensureArray(merged.followUpRecords);
+    const normalizedFollowUps = (explicitFollowUps.length ? explicitFollowUps : [legacyFollowUp])
+      .map((item, index) => normalizeFollowUpRecord(item, index))
+      .filter((item) => item.date || item.result || item.nextStep || item.notes || item.owner || item.status);
+
+    merged.contact = ensureString(merged.contact);
+    merged.phone = ensureString(merged.phone);
+    merged.email = ensureString(merged.email);
+    merged.orderDate = ensureString(merged.orderDate);
+    merged.trialEndDate = ensureString(merged.trialEndDate);
+    merged.products = normalizeStringArray(merged.products, []);
+    merged.status = ensureString(merged.status, merged.isTrial ? "trial" : "active") || "active";
+    merged.isTrial = Boolean(merged.isTrial);
+    merged.followUpRecords = normalizedFollowUps;
+    merged.followUp = normalizedFollowUps[0] || normalizeFollowUpRecord({}, 0);
+    merged.renewalIntent = inferRenewalIntent(merged, normalizedFollowUps);
+  }
+
+  if (kind === "staff") {
+    const performance = ensureObject(merged.performance, {});
+    merged.position = ensureString(merged.position);
+    merged.department = ensureString(merged.department);
+    merged.entryDate = ensureString(merged.entryDate);
+    merged.status = ensureString(merged.status, "active") || "active";
+    merged.workStatus = normalizeWorkStatus(merged.workStatus);
+    merged.performance = {
+      month: ensureString(performance.month),
+      score: Number.isFinite(Number(performance.score)) ? Number(performance.score) : 0,
+      metrics: {
+        reportCount: Number.isFinite(Number(performance?.metrics?.reportCount)) ? Number(performance.metrics.reportCount) : 0,
+        alertAccuracy: Number.isFinite(Number(performance?.metrics?.alertAccuracy)) ? Number(performance.metrics.alertAccuracy) : 0,
+        responseTime: ensureString(performance?.metrics?.responseTime),
+      },
+      notes: ensureString(performance.notes),
+    };
+    const attendance = ensureObject(merged.attendance, {});
+    merged.attendance = {
+      month: ensureString(attendance.month),
+      workDays: Number.isFinite(Number(attendance.workDays)) ? Number(attendance.workDays) : 0,
+      actualDays: Number.isFinite(Number(attendance.actualDays)) ? Number(attendance.actualDays) : 0,
+      lateCount: Number.isFinite(Number(attendance.lateCount)) ? Number(attendance.lateCount) : 0,
+      absenceCount: Number.isFinite(Number(attendance.absenceCount)) ? Number(attendance.absenceCount) : 0,
+      leaveDays: Number.isFinite(Number(attendance.leaveDays)) ? Number(attendance.leaveDays) : 0,
+    };
+    const promotion = ensureObject(merged.promotion, {});
+    merged.promotion = {
+      currentLevel: ensureString(promotion.currentLevel),
+      targetLevel: ensureString(promotion.targetLevel),
+      progress: Number.isFinite(Number(promotion.progress)) ? Number(promotion.progress) : 0,
+      nextReview: ensureString(promotion.nextReview),
+      requirements: normalizeStringArray(promotion.requirements, [""]),
+    };
+  }
+
+  if (kind === "schedule") {
+    merged.scheduleType = inferScheduleType(merged);
+    merged.weekStart = ensureString(merged.weekStart);
+    if (!merged.weekStart) {
+      throw createHttpError(400, "schedule weekStart is required");
+    }
+    merged.weekEnd = ensureString(merged.weekEnd);
+    merged.summary = ensureString(merged.summary);
+    merged.shifts = ensureArray(merged.shifts).map((item, index) => normalizeScheduleDay(item, index));
+    if (!merged.shifts.length) {
+      merged.shifts = [normalizeScheduleDay({}, 0)];
+    }
+  }
+
+  merged.id = ensureString(existing?.id ?? merged.id) || `${config.idPrefix}-${crypto.randomUUID()}`;
+  merged.createdAt = ensureString(existing?.createdAt ?? merged.createdAt) || now;
+  merged.updatedAt = options.touch ? now : (ensureString(merged.updatedAt) || merged.createdAt);
+  return merged;
+}
+
+function getPrCollectionPayload(body, collectionKey) {
+  if (Array.isArray(body)) {
+    return body;
+  }
+  if (Array.isArray(body?.[collectionKey])) {
+    return body[collectionKey];
+  }
+  if (Array.isArray(body?.items)) {
+    return body.items;
+  }
+  return null;
+}
+
+async function prCollectionPath(kind) {
+  const config = getPrResourceConfig(kind);
+  const targetDir = await ensurePrManagementDir();
+  return path.join(targetDir, config.fileName);
+}
+
+async function readPrCollection(kind) {
+  const config = getPrResourceConfig(kind);
+  const filePath = await prCollectionPath(kind);
+  try {
+    const raw = await fs.readFile(filePath, "utf-8");
+    const parsed = JSON.parse(raw);
+    const items = Array.isArray(parsed?.[config.collectionKey]) ? parsed[config.collectionKey] : [];
+    return {
+      [config.collectionKey]: items.map((item) => shapePrRecord(kind, item, { touch: false })),
+      lastUpdated: typeof parsed?.lastUpdated === "string" ? parsed.lastUpdated : null,
+    };
+  } catch (error) {
+    if (error?.code === "ENOENT") {
+      return buildEmptyPrCollection(config);
+    }
+    throw error;
+  }
+}
+
+async function writePrCollection(kind, items) {
+  const config = getPrResourceConfig(kind);
+  const filePath = await prCollectionPath(kind);
+  const normalizedItems = ensureArray(items).map((item) => shapePrRecord(kind, item, { touch: kind === "schedule" }));
+  const payload = {
+    [config.collectionKey]: normalizedItems,
+    lastUpdated: new Date().toISOString(),
+  };
+  await fs.writeFile(filePath, JSON.stringify(payload, null, 2), "utf-8");
+  return payload;
+}
+
+function createPrResponse(kind, payload) {
+  const config = getPrResourceConfig(kind);
+  const items = Array.isArray(payload?.[config.collectionKey]) ? payload[config.collectionKey] : [];
+  return {
+    ok: true,
+    data: {
+      items,
+      lastUpdated: payload?.lastUpdated || null,
+    },
+    [config.collectionKey]: items,
+    lastUpdated: payload?.lastUpdated || null,
+  };
+}
+
+function createPrItemResponse(kind, item, lastUpdated, extra = {}) {
+  const config = getPrResourceConfig(kind);
+  return {
+    ok: true,
+    data: {
+      item,
+      lastUpdated: lastUpdated || null,
+      ...extra,
+    },
+    [config.singularKey]: item,
+    lastUpdated: lastUpdated || null,
+    ...extra,
+  };
+}
+
+function normalizePrRecord(kind, payload, existing = null) {
+  return shapePrRecord(kind, payload, { existing, touch: true });
+}
+
+async function handlePrCollectionGet(kind, res) {
+  const payload = await readPrCollection(kind);
+  res.json(createPrResponse(kind, payload));
+}
+
+async function handlePrCollectionCreate(kind, req, res) {
+  const config = getPrResourceConfig(kind);
+  const payload = await readPrCollection(kind);
+  const items = Array.isArray(payload[config.collectionKey]) ? payload[config.collectionKey] : [];
+  const item = normalizePrRecord(kind, req.body);
+  const nextPayload = await writePrCollection(kind, [item, ...items]);
+  res.status(201).json(createPrItemResponse(kind, item, nextPayload.lastUpdated));
+}
+
+async function handlePrCollectionUpdate(kind, req, res) {
+  const config = getPrResourceConfig(kind);
+  const payload = await readPrCollection(kind);
+  const items = Array.isArray(payload[config.collectionKey]) ? payload[config.collectionKey] : [];
+  const index = items.findIndex((item) => String(item?.id) === String(req.params.id));
+  if (index === -1) {
+    throw createHttpError(404, `${config.label} not found`);
+  }
+
+  const item = normalizePrRecord(kind, req.body, items[index]);
+  const nextItems = [...items];
+  nextItems[index] = item;
+  const nextPayload = await writePrCollection(kind, nextItems);
+  res.json(createPrItemResponse(kind, item, nextPayload.lastUpdated));
+}
+
+async function handlePrCollectionDelete(kind, req, res) {
+  const config = getPrResourceConfig(kind);
+  const payload = await readPrCollection(kind);
+  const items = Array.isArray(payload[config.collectionKey]) ? payload[config.collectionKey] : [];
+  const index = items.findIndex((item) => String(item?.id) === String(req.params.id));
+  if (index === -1) {
+    throw createHttpError(404, `${config.label} not found`);
+  }
+
+  const [deletedItem] = items.splice(index, 1);
+  const nextPayload = await writePrCollection(kind, items);
+  res.json(createPrItemResponse(kind, deletedItem, nextPayload.lastUpdated, { deleted: true }));
+}
+
+function extractScheduleItems(body) {
+  const items = getPrCollectionPayload(body, "schedules");
+  if (items) {
+    return items;
+  }
+
+  if (body?.schedule && typeof body.schedule === "object" && !Array.isArray(body.schedule)) {
+    return [body.schedule];
+  }
+
+  if (body && typeof body === "object" && !Array.isArray(body) && (body.weekStart || body.weekEnd || body.shifts)) {
+    return [body];
+  }
+
+  return null;
+}
+
+app.get("/api/pr/products", async (req, res) => {
+  try {
+    await handlePrCollectionGet("products", res);
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.post("/api/pr/products", async (req, res) => {
+  try {
+    await handlePrCollectionCreate("products", req, res);
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.put("/api/pr/products/:id", async (req, res) => {
+  try {
+    await handlePrCollectionUpdate("products", req, res);
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.delete("/api/pr/products/:id", async (req, res) => {
+  try {
+    await handlePrCollectionDelete("products", req, res);
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.get("/api/pr/customers", async (req, res) => {
+  try {
+    await handlePrCollectionGet("customers", res);
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.post("/api/pr/customers", async (req, res) => {
+  try {
+    await handlePrCollectionCreate("customers", req, res);
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.put("/api/pr/customers/:id", async (req, res) => {
+  try {
+    await handlePrCollectionUpdate("customers", req, res);
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.delete("/api/pr/customers/:id", async (req, res) => {
+  try {
+    await handlePrCollectionDelete("customers", req, res);
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.get("/api/pr/staff", async (req, res) => {
+  try {
+    await handlePrCollectionGet("staff", res);
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.post("/api/pr/staff", async (req, res) => {
+  try {
+    await handlePrCollectionCreate("staff", req, res);
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.put("/api/pr/staff/:id", async (req, res) => {
+  try {
+    await handlePrCollectionUpdate("staff", req, res);
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.delete("/api/pr/staff/:id", async (req, res) => {
+  try {
+    await handlePrCollectionDelete("staff", req, res);
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.get("/api/pr/schedule", async (req, res) => {
+  try {
+    await handlePrCollectionGet("schedule", res);
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.put("/api/pr/schedule", async (req, res) => {
+  try {
+    const schedules = extractScheduleItems(req.body);
+    if (!schedules) {
+      throw createHttpError(400, "schedules payload is required");
+    }
+
+    const nextPayload = await writePrCollection("schedule", schedules);
+    res.json(createPrResponse("schedule", nextPayload));
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.get("/api/feishu/webhook/config", (req, res) => {
+  res.json({
+    ok: true,
+    data: {
+      publicUrl: buildAbsoluteUrl(FEISHU_WEBHOOK_PUBLIC_BASE_URL, FEISHU_WEBHOOK_PATH),
+      validationMode: getFeishuWebhookValidationMode(),
+      encryptKeyConfigured: Boolean(FEISHU_WEBHOOK_ENCRYPT_KEY),
+      verificationTokenConfigured: Boolean(FEISHU_WEBHOOK_VERIFICATION_TOKEN),
+    },
+  });
+});
+
+app.get("/api/feishu/proxy/image/:token", async (req, res) => {
+  try {
+    await proxyFeishuMedia(req, res, req.params.token, "image");
+  } catch (err) {
+    console.error("[Feishu Proxy] image failed:", err.message);
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.get("/api/feishu/proxy/file/:token", async (req, res) => {
+  try {
+    await proxyFeishuMedia(req, res, req.params.token, "file");
+  } catch (err) {
+    console.error("[Feishu Proxy] file failed:", err.message);
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.get("/api/feishu/docs", async (req, res) => {
+  try {
+    const meta = await readDocsMeta();
+    res.json({ ok: true, data: meta });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// POST /api/feishu/docs — 新建文档 / 绑定飞书文档
+app.post("/api/feishu/docs", async (req, res) => {
+  try {
+    const { title, source, feishuUrl } = req.body;
+    const meta = await readDocsMeta();
+    const binding = source === "feishu" ? await resolveFeishuDocBindingCompat(feishuUrl) : null;
+    const feishuDocId = binding?.docId || null;
+
+    if (source === "feishu" && !binding) {
+      return res.status(400).json({ ok: false, error: "Unable to resolve Feishu document link." });
+    }
+
+    if (false && source === "feishu" && !feishuDocId) {
+      return res.status(400).json({ ok: false, error: "无法解析飞书文档链接" });
+    }
+
+    if (source === "feishu") {
+      const existingDoc = meta.find((item) => (
+        feishuDocId
+          ? item.feishuDocId === feishuDocId
+          : ensureString(item.feishuUrl) === ensureString(binding?.resolvedUrl || feishuUrl)
+      ));
+      if (existingDoc) {
+        let existingContent = null;
+        try {
+          const raw = await fs.readFile(docContentPath(existingDoc.id), "utf-8");
+          existingContent = JSON.parse(raw);
+        } catch {
+          existingContent = null;
+        }
+
+        return res.json({
+          ok: true,
+          data: existingDoc,
+          content: existingContent,
+          reused: true,
+        });
+      }
+    }
+
+    const docId = crypto.randomUUID();
+    const now = new Date().toISOString();
+
+    let doc = {
+      id: docId,
+      title: title || (source === "feishu" ? "飞书文档" : "未命名文档"),
+      source: source || "local",
+      feishuUrl: source === "feishu" ? feishuUrl : null,
+      feishuDocId,
+      feishuLinkType: binding?.linkType || null,
+      syncMode: binding?.syncMode || (feishuDocId ? "api-first" : "browser-fallback"),
+      lastSyncMethod: null,
+      lastSyncError: binding?.bindingError || null,
+      createdAt: now,
+      updatedAt: now,
+      lastSaved: now,
+      lastSync: null,
+    };
+    doc.title = title || binding?.title || (source === "feishu" ? "飞书文档" : "未命名文档");
+    doc.feishuUrl = source === "feishu" ? (binding?.resolvedUrl || feishuUrl) : null;
+    doc.title = title || binding?.title || (source === "feishu" ? "Feishu Doc" : "Untitled Document");
+
+    // 初始化文档内容
+    const content = {
+      html: `<h1>${doc.title}</h1><p>开始编辑...</p>`,
+      text: doc.title,
+      feishuRaw: null, // 飞书原始 Block 数据（后续对接时填充）
+      version: 1,
+    };
+    content.html = `<h1>${doc.title}</h1><p>Loading Feishu content...</p>`;
+    content.text = doc.title;
+    content.version = 1;
+    await fs.writeFile(docContentPath(docId), JSON.stringify(content, null, 2), "utf-8");
+
+    meta.unshift(doc);
+    await writeDocsMeta(meta);
+
+    // 广播文档创建事件（前端立即显示在列表中）
+    broadcastSSE("doc-created", doc);
+
+    // 如果是飞书文档，后台异步拉取内容（不阻塞绑定响应）
+    if (false && source === "feishu" && doc.feishuDocId) {
+      console.log(`[Feishu] 首次绑定文档，后台异步拉取: ${doc.feishuDocId}`);
+      // 异步拉取，不 await
+      (async () => {
+        try {
+          const synced = await syncFeishuDocCompat(doc);
+          if (synced) {
+            // 读取更新后的内容，通过 SSE 广播给前端
+            const raw = await fs.readFile(docContentPath(docId), "utf-8");
+            const content = JSON.parse(raw);
+            broadcastSSE("doc-update", {
+              docId: doc.id,
+              html: content.html,
+              text: content.text,
+              version: content.version,
+            });
+            console.log(`[Feishu] 异步拉取成功，已广播: ${doc.feishuDocId}`);
+          } else {
+            console.warn(`[Feishu] 异步拉取失败: ${doc.feishuDocId}`);
+          }
+        } catch (err) {
+          console.error(`[Feishu] 异步拉取异常: ${doc.feishuDocId}`, err.message);
+        }
+      })();
+    }
+
+    let syncedContent = null;
+    let syncError = null;
+    let syncPending = false;
+    let syncMessage = "";
+    if (source === "feishu" && (doc.feishuDocId || doc.feishuUrl)) {
+      if (shouldRunFeishuSyncInBackground(doc)) {
+        queueFeishuDocSync(doc, { trigger: "bind" });
+        syncedContent = await readDocContentIfExists(docId);
+        syncPending = true;
+        syncMessage = "文件夹同步已转入后台处理，当前页面会在同步完成后自动刷新内容。";
+      } else {
+        try {
+          const synced = await syncFeishuDocCompat(doc);
+          if (synced) {
+            syncedContent = await readDocContentIfExists(docId);
+            const updatedMeta = await readDocsMeta();
+            doc = updatedMeta.find((item) => item.id === docId) || doc;
+            if (syncedContent) {
+              broadcastSSE("doc-update", {
+                docId: doc.id,
+                html: syncedContent.html,
+                text: syncedContent.text,
+                version: syncedContent.version,
+                syncedAt: syncedContent.lastSyncAt,
+              });
+            }
+          } else {
+            const updatedMeta = await readDocsMeta();
+            doc = updatedMeta.find((item) => item.id === docId) || doc;
+            syncError = doc.lastSyncError || "Initial sync failed. Please check Feishu document permissions and retry.";
+          }
+        } catch (syncErr) {
+          syncError = syncErr?.message || "Initial sync failed.";
+        }
+      }
+    }
+
+    res.json({ ok: true, data: doc, content: syncedContent, syncError, pending: syncPending, message: syncMessage });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// GET /api/feishu/docs/:docId/content — 获取文档内容
+app.get("/api/feishu/docs/:docId/content", async (req, res) => {
+  try {
+    const { docId } = req.params;
+    const filePath = docContentPath(docId);
+    try {
+      const raw = await fs.readFile(filePath, "utf-8");
+      const content = JSON.parse(raw);
+      res.json({ ok: true, ...content });
+    } catch {
+      res.json({ ok: true, html: "<p>空文档</p>", text: "", version: 0 });
+    }
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// PUT /api/feishu/docs/:docId/content — 保存文档内容（前端编辑后 debounce 调用）
+app.put("/api/feishu/docs/:docId/content", async (req, res) => {
+  try {
+    const { docId } = req.params;
+    const { html, text } = req.body;
+    const filePath = docContentPath(docId);
+
+    let content;
+    try {
+      const raw = await fs.readFile(filePath, "utf-8");
+      content = JSON.parse(raw);
+    } catch {
+      content = { version: 0, feishuRaw: null };
+    }
+
+    content.html = html;
+    content.text = text;
+    content.version = (content.version || 0) + 1;
+    content.savedAt = new Date().toISOString();
+
+    await fs.writeFile(filePath, JSON.stringify(content, null, 2), "utf-8");
+
+    // 更新元数据
+    const meta = await readDocsMeta();
+    const doc = meta.find(d => d.id === docId);
+    if (doc) {
+      doc.lastSaved = new Date().toISOString();
+      doc.updatedAt = new Date().toISOString();
+      await writeDocsMeta(meta);
+    }
+
+    // TODO: 如果是飞书文档且配置了写入权限，可以推送到飞书
+    // if (doc?.source === "feishu" && doc.feishuDocId) {
+    //   await pushToFeishuDoc(doc.feishuDocId, html);
+    // }
+
+    res.json({ ok: true, version: content.version });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// DELETE /api/feishu/docs/:docId — 删除文档
+app.delete("/api/feishu/docs/:docId", async (req, res) => {
+  try {
+    const { docId } = req.params;
+    const meta = await readDocsMeta();
+    const idx = meta.findIndex(d => d.id === docId);
+    if (idx === -1) {
+      return res.status(404).json({ ok: false, error: "Document not found" });
+    }
+
+    let content = null;
+    try {
+      const raw = await fs.readFile(docContentPath(docId), "utf-8");
+      content = JSON.parse(raw);
+    } catch {
+      content = null;
+    }
+
+    await cleanupFeishuDocImportedArtifacts(content);
+
+    meta.splice(idx, 1);
+    await writeDocsMeta(meta);
+
+    // 删除内容文件（忽略不存在的文件）
+    try {
+      await fs.unlink(docContentPath(docId));
+    } catch { /* ignore */ }
+
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// GET /api/feishu/sse — SSE 长连接，实时推送文档变更
+app.get("/api/feishu/sse", (req, res) => {
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+
+  // 发送心跳
+  const heartbeat = setInterval(() => {
+    try {
+      res.write(": heartbeat\n\n");
+    } catch {
+      clearInterval(heartbeat);
+      sseClients.delete(res);
+    }
+  }, 30000);
+
+  sseClients.add(res);
+
+  req.on("close", () => {
+    clearInterval(heartbeat);
+    sseClients.delete(res);
+  });
+});
+
+function calculateFeishuWebhookSignature(timestamp, nonce, bodyBuffer) {
+  const prefix = Buffer.from(`${timestamp}${nonce}${FEISHU_WEBHOOK_ENCRYPT_KEY}`, "utf8");
+  return crypto.createHash("sha256")
+    .update(Buffer.concat([prefix, bodyBuffer]))
+    .digest("hex");
+}
+
+function verifyFeishuWebhookSignature(req) {
+  if (!FEISHU_WEBHOOK_ENCRYPT_KEY) {
+    return;
+  }
+
+  const timestamp = req.get("X-Lark-Request-Timestamp") || "";
+  const nonce = req.get("X-Lark-Request-Nonce") || "";
+  const signature = (req.get("X-Lark-Signature") || "").toLowerCase();
+  if (!timestamp || !nonce || !signature) {
+    const error = new Error("Missing Feishu signature headers");
+    error.statusCode = 401;
+    throw error;
+  }
+
+  const actual = calculateFeishuWebhookSignature(
+    timestamp,
+    nonce,
+    req.rawBodyBuffer || Buffer.from(req.rawBodyText || "", "utf8"),
+  );
+  if (actual.length !== signature.length) {
+    const error = new Error("Invalid Feishu signature");
+    error.statusCode = 401;
+    throw error;
+  }
+
+  const left = Buffer.from(actual, "utf8");
+  const right = Buffer.from(signature, "utf8");
+  if (!crypto.timingSafeEqual(left, right)) {
+    const error = new Error("Invalid Feishu signature");
+    error.statusCode = 401;
+    throw error;
+  }
+}
+
+function decryptFeishuWebhookBody(encrypted) {
+  if (!FEISHU_WEBHOOK_ENCRYPT_KEY) {
+    const error = new Error("Missing FEISHU_WEBHOOK_ENCRYPT_KEY for encrypted Feishu webhook");
+    error.statusCode = 500;
+    throw error;
+  }
+
+  const payload = Buffer.from(encrypted, "base64");
+  const iv = payload.subarray(0, 16);
+  const ciphertext = payload.subarray(16);
+  const key = crypto.createHash("sha256").update(FEISHU_WEBHOOK_ENCRYPT_KEY, "utf8").digest();
+  const decipher = crypto.createDecipheriv("aes-256-cbc", key, iv);
+  decipher.setAutoPadding(true);
+  const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+  return JSON.parse(decrypted.toString("utf8"));
+}
+
+function parseFeishuWebhookPayload(req) {
+  if (req.body?.encrypt) {
+    return decryptFeishuWebhookBody(req.body.encrypt);
+  }
+  return req.body ?? {};
+}
+
+function verifyFeishuWebhookToken(payload) {
+  if (!FEISHU_WEBHOOK_VERIFICATION_TOKEN) {
+    return;
+  }
+  const providedToken = payload?.token || payload?.header?.token;
+  if (providedToken !== FEISHU_WEBHOOK_VERIFICATION_TOKEN) {
+    const error = new Error("Invalid Feishu verification token");
+    error.statusCode = 401;
+    throw error;
+  }
+}
+
+function normalizeFeishuWebhookEvent(payload) {
+  const event = payload?.event;
+  if (!event || typeof event !== "object") {
+    return null;
+  }
+
+  if (event.change_type) {
+    return event;
+  }
+
+  const eventType = payload?.header?.event_type || payload?.event_type;
+  if (eventType === "drive.file.edit_v1") {
+    const fileType = String(event.file_type || "").toLowerCase();
+    if (fileType && fileType !== "doc" && fileType !== "docx") {
+      console.log(`[Feishu Webhook] ignored ${eventType} for unsupported file type: ${fileType}`);
+      return null;
+    }
+    if (!event.file_token) {
+      console.log(`[Feishu Webhook] ignored ${eventType} without file_token`);
+      return null;
+    }
+    return {
+      ...event,
+      obj_token: event.file_token,
+      doc_token: event.file_token,
+      change_type: "content_modified",
+      source_event_type: eventType,
+    };
+  }
+
+  return event;
+}
+
+async function processFeishuWebhookEvent(event) {
+  if (!event) {
+    return;
+  }
+
+  const { doc_token, obj_token, change_type } = event;
+  if (change_type !== "docx_changed" && change_type !== "content_modified") {
+    return;
+  }
+
+  const docToken = obj_token || doc_token;
+  if (!docToken) {
+    return;
+  }
+
+  const meta = await readDocsMeta();
+  const doc = meta.find((item) => item.feishuDocId === docToken);
+  if (!doc) {
+    console.log(`[Feishu Webhook] ignored unbound doc change: ${docToken}`);
+    return;
+  }
+
+  console.log(`[Feishu Webhook] syncing ${docToken} -> ${doc.id} (${doc.title})`);
+  const synced = await syncFeishuDocCompat(doc);
+  if (!synced) {
+    return;
+  }
+
+  const filePath = docContentPath(doc.id);
+  const raw = await fs.readFile(filePath, "utf-8");
+  const content = JSON.parse(raw);
+  broadcastSSE("doc-update", {
+    docId: doc.id,
+    html: content.html,
+    text: content.text,
+    version: content.version,
+    syncedAt: content.lastSyncAt,
+  });
+  console.log(`[Feishu Webhook] broadcast doc update: ${doc.id}`);
+}
+
+app.post("/api/feishu/webhook", async (req, res) => {
+  try {
+    verifyFeishuWebhookSignature(req);
+    const payload = parseFeishuWebhookPayload(req);
+    verifyFeishuWebhookToken(payload);
+
+    if (payload?.type === "url_verification") {
+      return res.json({ challenge: payload.challenge });
+    }
+
+    const event = normalizeFeishuWebhookEvent(payload);
+    if (!event) {
+      return res.json({ code: 0 });
+    }
+
+    res.json({ code: 0 });
+
+    void processFeishuWebhookEvent(event).catch((err) => {
+      console.error("[Feishu Webhook] Error processing event:", err);
+    });
+  } catch (err) {
+    if (res.headersSent) {
+      return;
+    }
+    const statusCode = err?.statusCode || 500;
+    console.error("[Feishu Webhook] request rejected:", err?.message || err);
+    res.status(statusCode).json({ code: statusCode, msg: err?.message || "Webhook processing failed" });
+  }
+});
+
+app.post("/api/feishu/docs/:docId/sync", async (req, res) => {
+  try {
+    const { docId } = req.params;
+    const meta = await readDocsMeta();
+    const doc = meta.find(d => d.id === docId);
+
+    if (!doc) {
+      return res.status(404).json({ ok: false, error: "文档不存在" });
+    }
+    if (doc.source !== "feishu" || (!doc.feishuDocId && !doc.feishuUrl)) {
+      return res.status(400).json({ ok: false, error: "该文档不是飞书文档，无法同步" });
+    }
+
+    if (shouldRunFeishuSyncInBackground(doc)) {
+      const job = queueFeishuDocSync(doc, { trigger: "manual-sync" });
+      const content = await readDocContentIfExists(docId);
+      return res.status(202).json({
+        ok: true,
+        pending: true,
+        message: job.status === "running"
+          ? "文件夹同步已转入后台处理，完成后当前页面会自动刷新。"
+          : "文件夹同步任务已创建，完成后当前页面会自动刷新。",
+        data: doc,
+        content,
+      });
+    }
+
+    const synced = await syncFeishuDocCompat(doc);
+
+    if (synced) {
+      const filePath = docContentPath(docId);
+      const raw = await fs.readFile(filePath, "utf-8");
+      const content = JSON.parse(raw);
+
+      // 广播更新
+      broadcastSSE("doc-update", {
+        docId: doc.id,
+        html: content.html,
+        text: content.text,
+        version: content.version,
+        syncedAt: content.lastSyncAt,
+      });
+
+      // 返回最新的元数据
+      const updatedMeta = await readDocsMeta();
+      const updatedDoc = updatedMeta.find(d => d.id === docId);
+
+      res.json({ ok: true, data: updatedDoc, content });
+    } else {
+      const updatedMeta = await readDocsMeta();
+      const updatedDoc = updatedMeta.find(d => d.id === docId) || doc;
+      res.json({
+        ok: false,
+        error: updatedDoc?.lastSyncError || "同步失败，请检查飞书文档权限",
+      });
+    }
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// POST /api/feishu/wiki/parse — 解析知识库链接，获取文档列表
+app.post("/api/feishu/wiki/parse", async (req, res) => {
+  try {
+    const { url } = req.body;
+    if (!url) {
+      return res.status(400).json({ ok: false, error: "缺少 url 参数" });
+    }
+
+    const linkInfo = parseFeishuLinkInfo(url);
+    if (!linkInfo?.isFeishuHost) {
+      return res.status(400).json({ ok: false, error: "鏃犳硶瑙ｆ瀽椋炰功閾炬帴" });
+    }
+
+    if (linkInfo.requiresBrowserFallback || linkInfo.kind === "share" || linkInfo.kind === "file" || linkInfo.kind === "folder") {
+      return res.json({
+        ok: true,
+        type: "doc",
+        docId: null,
+        title: "Feishu Shared Link",
+        fallback: true,
+        linkType: linkInfo.kind,
+      });
+    }
+
+    const parsed = parseWikiUrl(url);
+    if (!parsed) {
+      return res.status(400).json({ ok: false, error: "无法解析飞书链接" });
+    }
+
+    const docId = extractFeishuDocId(url);
+    if (docId && !url.includes("/wiki/")) {
+      return res.json({ ok: true, type: "doc", docId, title: "飞书文档" });
+    }
+
+    let { spaceId, nodeToken } = parsed;
+
+    if (nodeToken) {
+      try {
+        const resolvedNode = await resolveWikiNode(nodeToken);
+        if (resolvedNode && isFeishuDocObjectType(resolvedNode.objType) && resolvedNode.objToken) {
+          return res.json({
+            ok: true,
+            type: "doc",
+            docId: resolvedNode.objToken,
+            title: resolvedNode.title || "Feishu Doc",
+            source: "wiki",
+            nodeToken: resolvedNode.nodeToken,
+          });
+        }
+        if (!spaceId && resolvedNode?.spaceId) {
+          spaceId = resolvedNode.spaceId;
+        }
+      } catch (error) {
+        return res.json({
+          ok: true,
+          type: "doc",
+          docId: null,
+          title: "Feishu Shared Link",
+          fallback: true,
+          linkType: linkInfo.kind,
+          errorHint: error?.message || "Failed to resolve wiki link.",
+        });
+      }
+    }
+
+    if (!spaceId) {
+      return res.status(400).json({ ok: false, error: "无法获取知识空间 ID，请确认链接格式是否正确" });
+    }
+
+    const docs = nodeToken
+      ? await fetchWikiChildren(spaceId, nodeToken)
+      : await fetchWikiChildren(spaceId);
+
+    const docItems = docs.filter((item) => item.objType === "doc");
+
+    res.json({
+      ok: true,
+      type: "wiki",
+      spaceId,
+      nodeToken,
+      docs: docItems,
+      total: docs.length,
+      docCount: docItems.length,
+    });
+  } catch (err) {
+    console.error("[Feishu Wiki] parse failed:", err.message);
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// POST /api/feishu/wiki/bind-batch — 批量绑定知识库文档
+app.post("/api/feishu/wiki/bind-batch", async (req, res) => {
+  try {
+    const { items } = req.body;
+    if (!items || !Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ ok: false, error: "items 不能为空" });
+    }
+
+    const meta = await readDocsMeta();
+    const boundDocs = [];
+
+    for (const item of items) {
+      if (!item?.objToken) continue;
+
+      const docId = crypto.randomUUID();
+      const now = new Date().toISOString();
+      const doc = {
+        id: docId,
+        title: item.title || "飞书文档",
+        source: "feishu",
+        feishuUrl: `https://open.feishu.cn/docx/${item.objToken}`,
+        feishuDocId: item.objToken,
+        createdAt: now,
+        updatedAt: now,
+        lastSaved: now,
+        lastSync: null,
+      };
+
+      const content = {
+        html: `<h1>${doc.title}</h1><p>同步中...</p>`,
+        text: doc.title,
+        feishuRaw: null,
+        version: 1,
+      };
+      await fs.writeFile(docContentPath(docId), JSON.stringify(content, null, 2), "utf-8");
+
+      meta.unshift(doc);
+      boundDocs.push(doc);
+    }
+
+    await writeDocsMeta(meta);
+
+    for (const doc of boundDocs) {
+      broadcastSSE("doc-created", doc);
+    }
+
+    (async () => {
+      for (const doc of boundDocs) {
+        try {
+          const synced = await syncFeishuDocCompat(doc);
+          if (!synced) continue;
+
+          const raw = await fs.readFile(docContentPath(doc.id), "utf-8");
+          const content = JSON.parse(raw);
+          broadcastSSE("doc-update", {
+            docId: doc.id,
+            html: content.html,
+            text: content.text,
+            version: content.version,
+          });
+          console.log(`[Feishu Wiki] 批量拉取成功: ${doc.title}`);
+        } catch (err) {
+          console.error(`[Feishu Wiki] 批量拉取失败: ${doc.title}`, err.message);
+        }
+      }
+    })();
+
+    res.json({ ok: true, data: boundDocs, count: boundDocs.length });
+  } catch (err) {
+    console.error("[Feishu Wiki] bind-batch failed:", err.message);
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// SPA 兜底：非 API、非静态资源的 GET 请求返回 index.html
+// 排除 /login 相关路径，避免登录页被主应用覆盖
+app.get(/^(?!\/(login|api|assets|logs|uploads|generated|favicon\.ico)).*/, async (req, res) => {
+  res.sendFile(path.join(distDir, "index.html"));
+});
+
+await ensureBaseDirs();
+
+const port = Number(process.env.PORT ?? 3088);
+app.listen(port, () => {
+  console.log(`WeChat MP desktop console: http://127.0.0.1:${port}`);
+  console.log(`[Feishu Webhook] public url: ${buildAbsoluteUrl(FEISHU_WEBHOOK_PUBLIC_BASE_URL, FEISHU_WEBHOOK_PATH)}`);
+  console.log(`[Feishu Webhook] validation mode: ${getFeishuWebhookValidationMode()}`);
+});
