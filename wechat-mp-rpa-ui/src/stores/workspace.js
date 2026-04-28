@@ -447,8 +447,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
             const json = JSON.parse(trimmed.slice(6))
             if (json.error) {
               aiStreamText.value += `\n\n❌ ${json.error}`
-            } else if (json.text) {
-              aiStreamText.value += json.text
+            } else {
+              const chunk = normalizeAiStreamChunk(json.text ?? json.content ?? '')
+              if (chunk) aiStreamText.value += chunk
             }
           } catch { /* skip malformed JSON */ }
         }
@@ -468,6 +469,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   function clearAiChat() {
     aiStreamText.value = ''
     aiHistory.value = []
+  }
+
+  function normalizeAiStreamChunk(value) {
+    return String(value ?? '')
+      .normalize('NFC')
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
   }
 
   return {

@@ -12,6 +12,7 @@
  *  - 快速切换场景自动取消当前流式请求
  */
 import { ref, computed, nextTick, watch, onBeforeUnmount } from 'vue'
+import { marked } from 'marked'
 import { useWorkspaceStore } from '../stores/workspace.js'
 import { queueKanbanCards } from '../services/operationTaskSync.js'
 
@@ -35,8 +36,30 @@ const panelOpen = computed({
 })
 
 const inputText = ref('')
+
+const ASSISTANT_PROFILES = {
+  investment: {
+    title: 'AI 新媒体运营助理',
+    intro: '你好，我是 AI 新媒体运营助理。可以帮你做选题策划、内容拆解、发布排期、复盘总结，也可以读取选中文件后输出结构化建议。',
+    greeting: '📊 已切换到新媒体运营模式。我会优先关注选题、内容生产、发布节奏和复盘数据。',
+    emoji: '📊',
+  },
+  operation: {
+    title: 'AI 公关运营助理',
+    intro: '你好，我是 AI 公关运营助理。可以帮你梳理产品、客户、舆情、运营任务，也可以把文档转成 SOP 和任务看板。',
+    greeting: '👋 已切换到舆情公关模式。我会优先关注风险、客户跟进、运营排班和任务闭环。',
+    emoji: '👋',
+  },
+}
+
+const assistantProfile = computed(() => ASSISTANT_PROFILES[ws.activeScene] || ASSISTANT_PROFILES.operation)
+
+function getAssistantIntro(scene = ws.activeScene) {
+  return (ASSISTANT_PROFILES[scene] || ASSISTANT_PROFILES.operation).intro
+}
+
 const messages = ref([
-  { role: 'assistant', content: '你好，我是 AI 公关助理。可以自由对话，或切换到「策略投喂」模式使用预设模板。', strategyId: null, kanbanCards: null, pushed: false },
+  { role: 'assistant', content: getAssistantIntro(), strategyId: null, kanbanCards: null, pushed: false },
 ])
 const isStreaming = ref(false)
 const abortCtrl = ref(null)
@@ -58,6 +81,10 @@ const lastGreetingTime = ref(0)
 /** 监听场景切换，触发开场白 */
 watch(() => ws.activeScene, (newScene, oldScene) => {
   if (!newScene || newScene === oldScene) return
+
+  if (messages.value.length === 1 && messages.value[0]?.role === 'assistant') {
+    messages.value[0].content = getAssistantIntro(newScene)
+  }
 
   // 快速切换场景 → 取消当前流式请求，重置为 GREETING (Protocol §7)
   if (isStreaming.value && abortCtrl.value) {
@@ -93,15 +120,15 @@ function getSceneGreeting(scene, trigger) {
   const map = {
     operation: {
       scene_enter: {
-        message: '👋 已切换到舆情公关模式。检测到新的工作环境，需要我做什么？',
-        emoji: '👋',
+        message: ASSISTANT_PROFILES.operation.greeting,
+        emoji: ASSISTANT_PROFILES.operation.emoji,
         quickActions: getQuickActions('operation').slice(0, 3),
       },
     },
     investment: {
       scene_enter: {
-        message: '📊 已切换到新媒体运营模式。有什么需要我帮忙的？',
-        emoji: '📊',
+        message: ASSISTANT_PROFILES.investment.greeting,
+        emoji: ASSISTANT_PROFILES.investment.emoji,
         quickActions: getQuickActions('investment').slice(0, 3),
       },
     },
@@ -122,9 +149,10 @@ function getQuickActions(scene) {
       { id: 'pr_media_monitor', label: '媒体监控', icon: '📡', prompt: '分析当前媒体反馈分布，指出需要重点关注的平台和KOL', style: 'gold' },
     ],
     investment: [
-      { id: 'inv_brief', label: '投研简报', icon: '📊', prompt: '请基于选中的研报文件，生成今日投研简报，突出核心观点和风险提示', style: 'gold' },
-      { id: 'inv_extract', label: '提取观点', icon: '💡', prompt: '请从选中的研报中提取核心投资逻辑和关键变量', style: 'gold' },
-      { id: 'inv_compare', label: '对比分析', icon: '⚖️', prompt: '请对比分析选中的多份研报，找出共识与分歧', style: 'blue' },
+      { id: 'media_topics', label: '选题策划', icon: '🧭', prompt: '请基于当前资料，生成一份新媒体选题策划：包含选题标题、目标用户、内容角度、发布平台和优先级。请用 Markdown 表格输出。', style: 'gold' },
+      { id: 'media_copy', label: '文案拆解', icon: '✍️', prompt: '请把当前资料拆解成可发布的新媒体内容：包含标题、开头钩子、正文结构、金句、结尾引导和注意事项。', style: 'gold' },
+      { id: 'media_schedule', label: '发布排期', icon: '🗓️', prompt: '请根据当前资料制定 7 天新媒体发布排期：包含每天主题、平台、素材准备、负责人和复盘指标。', style: 'blue' },
+      { id: 'media_review', label: '复盘建议', icon: '📈', prompt: '请根据当前资料输出新媒体运营复盘：内容表现假设、可观察指标、问题判断和下一步优化动作。', style: 'gold' },
     ],
     media: [
       { id: 'media_transcribe', label: '开始转写', icon: '🎵', prompt: '请将选中的音频/视频文件转写为文字，标注时间戳和说话人', style: 'blue' },
@@ -148,7 +176,8 @@ const showQuickActions = computed(() => {
 
 const mode = ref('chat')
 
-const STRATEGIES = [
+const STRATEGY_SETS = {
+  operation: [
   {
     id: 'crisis-assess', icon: '🚨', label: '危机研判', desc: '快速评估舆情等级与传播风险', pushKanban: false,
     prompt: '请基于当前选中文件，对舆情事件进行研判：\n1. 事件性质（负面/中性/正面）\n2. 传播风险等级（高/中/低）及理由\n3. 可能的扩散路径\n4. 需要立即关注的核心问题\n请用结构化输出，简洁直接。',
@@ -169,7 +198,32 @@ const STRATEGIES = [
     id: 'media-monitor', icon: '📡', label: '传播监测', desc: '分析舆情传播节点与关键媒体', pushKanban: false,
     prompt: '请基于当前选中文件，分析舆情传播情况：\n1. 主要传播平台与传播量级估算\n2. 关键KOL/媒体节点识别\n3. 用户情绪分布（正/负/中立 %）\n4. 二次传播风险点\n5. 建议介入时机与方式\n请给出可执行的监测建议。',
   },
-]
+  ],
+  investment: [
+  {
+    id: 'media-content-plan', icon: '🧭', label: '内容策划', desc: '把资料转成可执行选题和内容框架', pushKanban: true,
+    prompt: '请基于当前选中文件，生成一份新媒体内容策划：\n1. 核心主题与目标受众\n2. 3-5 个可发布选题\n3. 每个选题的标题、平台、内容结构、素材需求\n4. 按优先级给出本周执行顺序\n输出要结构化、可直接拆成任务。',
+  },
+  {
+    id: 'media-copy-polish', icon: '✍️', label: '文案优化', desc: '提炼标题、钩子、金句和发布口径', pushKanban: false,
+    prompt: '请基于当前选中文件，提炼一套新媒体发布文案：\n1. 5 个标题备选\n2. 3 个开头钩子\n3. 正文分段大纲\n4. 可直接使用的金句\n5. 结尾互动引导\n请保持表达清晰、有传播感。',
+  },
+  {
+    id: 'media-schedule', icon: '🗓️', label: '发布排期', desc: '生成 7 天发布节奏与复盘指标', pushKanban: true,
+    prompt: '请基于当前选中文件，制定 7 天新媒体发布排期：\n- 每天发布主题、平台、负责人、素材准备\n- 标注优先级和预计完成时间\n- 给出复盘指标：阅读、互动、转化或线索\n输出为编号列表或表格。',
+  },
+  {
+    id: 'media-sop', icon: '📋', label: '生成 SOP', desc: '沉淀内容生产流程', pushKanban: true,
+    prompt: '请基于当前选中文件，生成一份新媒体内容生产 SOP：\n- 选题确认\n- 素材收集\n- 文案撰写\n- 审核发布\n- 数据复盘\n每一步需要包含责任人、输入物、输出物和检查标准。',
+  },
+  ],
+}
+
+const currentStrategies = computed(() => STRATEGY_SETS[ws.activeScene] || STRATEGY_SETS.operation)
+
+function findStrategyById(strategyId) {
+  return Object.values(STRATEGY_SETS).flat().find((item) => item.id === strategyId)
+}
 
 const activeStrategy = ref(null)
 
@@ -255,8 +309,10 @@ async function doSend(text, strategyId = null) {
           const json = JSON.parse(trimmed.slice(6))
           if (json.error) {
             aiMsg.content += `\n\n❌ ${json.error}`
-          } else if (json.text) {
-            aiMsg.content += json.text
+          } else {
+            const chunk = normalizeAiTextChunk(json.text ?? json.content ?? '')
+            if (!chunk) continue
+            aiMsg.content += chunk
             await nextTick()
             scrollToBottom()
           }
@@ -277,7 +333,7 @@ async function doSend(text, strategyId = null) {
       const idx = messages.value.indexOf(aiMsg)
       if (idx > -1) messages.value.splice(idx, 1)
     } else if (strategyId) {
-      const strategy = STRATEGIES.find(s => s.id === strategyId)
+      const strategy = findStrategyById(strategyId)
       if (strategy?.pushKanban) {
         aiMsg.kanbanCards = parseKanbanCards(aiMsg.content, strategyId)
       }
@@ -346,6 +402,18 @@ function pushToKanban(msg) {
   msg.pushed = true
 }
 
+function normalizeAiTextChunk(value) {
+  return String(value ?? '')
+    .normalize('NFC')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
+}
+
+function renderAssistantMessage(content) {
+  const normalized = normalizeAiTextChunk(content)
+  if (!normalized.trim()) return ''
+  return marked.parse(normalized, { breaks: true, gfm: true })
+}
+
 function closePanel() {
   if (isStreaming.value && abortCtrl.value) abortCtrl.value.abort()
   panelOpen.value = false
@@ -376,7 +444,7 @@ onBeforeUnmount(() => {
         <div class="copilot-panel__header">
           <div class="flex items-center gap-2">
             <span class="copilot-panel__dot" />
-            <span class="copilot-panel__title">AI 公关助理</span>
+            <span class="copilot-panel__title">{{ assistantProfile.title }}</span>
             <span v-if="copilotState === 'THINKING'" class="copilot-panel__status copilot-panel__status--thinking">
               <span class="copilot-dot-pulse" />
               思考中
@@ -449,7 +517,7 @@ onBeforeUnmount(() => {
                   </svg>
                 </div>
                 <div class="copilot-msg__content">
-                  <div class="copilot-msg__bubble copilot-msg__bubble--ai" v-html="msg.content.replace(/\n/g, '<br/>')" />
+                  <div class="copilot-msg__bubble copilot-msg__bubble--ai copilot-markdown" v-html="renderAssistantMessage(msg.content)" />
                   <!-- 推送到看板按钮 -->
                   <button
                     v-if="msg.kanbanCards?.length && !msg.pushed"
@@ -543,7 +611,7 @@ onBeforeUnmount(() => {
 
             <div class="copilot-strategy-list">
               <button
-                v-for="s in STRATEGIES"
+                v-for="s in currentStrategies"
                 :key="s.id"
                 class="copilot-strategy-card"
                 :class="{ 'copilot-strategy-card--active': activeStrategy === s.id }"
@@ -860,6 +928,40 @@ body.scene-operation .copilot-greeting {
   border: 1px solid var(--brand-border, rgba(240, 185, 11, 0.25));
   color: var(--text-primary, #EAECEF);
   border-top-right-radius: var(--radius-xs, 4px);
+}
+.copilot-markdown :deep(p) {
+  margin: 0 0 8px;
+}
+.copilot-markdown :deep(p:last-child) {
+  margin-bottom: 0;
+}
+.copilot-markdown :deep(ul),
+.copilot-markdown :deep(ol) {
+  margin: 8px 0;
+  padding-left: 18px;
+}
+.copilot-markdown :deep(li) {
+  margin: 4px 0;
+}
+.copilot-markdown :deep(strong) {
+  color: var(--text-primary, #fff);
+}
+.copilot-markdown :deep(table) {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0;
+  font-size: 12px;
+}
+.copilot-markdown :deep(th),
+.copilot-markdown :deep(td) {
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+.copilot-markdown :deep(th) {
+  color: var(--brand, #f0b90b);
+  background: var(--brand-dim, rgba(240, 185, 11, 0.08));
 }
 
 /* 流式光标 */

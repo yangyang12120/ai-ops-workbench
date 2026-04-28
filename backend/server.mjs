@@ -137,6 +137,55 @@ function sanitizeName(value) {
     .slice(0, 80);
 }
 
+function countMojibakeSignals(value) {
+  return (String(value ?? "").match(/[ÃÂÄÅÆÇÈÉäåæçèé�]/g) || []).length;
+}
+
+function decodePossiblyMojibakeFilename(value) {
+  const original = String(value ?? "").trim();
+  if (!original || !/[ÃÂÄÅÆÇÈÉäåæçèé�]/.test(original)) {
+    return original;
+  }
+
+  try {
+    const decoded = Buffer.from(original, "latin1").toString("utf8").trim();
+    const originalScore = countMojibakeSignals(original);
+    const decodedScore = countMojibakeSignals(decoded);
+    if (decoded && decodedScore < originalScore) {
+      return decoded;
+    }
+  } catch {
+    // Keep the original name if decoding fails.
+  }
+
+  return original;
+}
+
+function decodeTextBufferBestEffort(buffer) {
+  const source = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer ?? "");
+  const utf8 = source.toString("utf8");
+  const utf8Badness = (utf8.match(/\uFFFD/g) || []).length;
+  if (utf8Badness === 0) {
+    return utf8;
+  }
+
+  try {
+    const gb18030 = new TextDecoder("gb18030").decode(source);
+    const gbBadness = (gb18030.match(/\uFFFD/g) || []).length;
+    if (gbBadness < utf8Badness) {
+      return gb18030;
+    }
+  } catch {
+    // TextDecoder may not support gb18030 in very old runtimes.
+  }
+
+  return utf8;
+}
+
+async function readTextFileBestEffort(filePath) {
+  return decodeTextBufferBestEffort(await fs.readFile(filePath));
+}
+
 function captureRawJsonBody(req, res, buf) {
   req.rawBodyBuffer = Buffer.from(buf ?? Buffer.alloc(0));
   req.rawBodyText = req.rawBodyBuffer.toString("utf8");
@@ -373,7 +422,8 @@ async function startAutomation(kind, taskFn) {
 }
 
 async function persistUploadedFile(file, label) {
-  const ext = path.extname(file.originalname || "") || ".bin";
+  const originalName = decodePossiblyMojibakeFilename(file.originalname || file.filename || "");
+  const ext = path.extname(originalName || "") || ".bin";
   const nextName = `${Date.now()}-${sanitizeName(label)}${ext}`;
   const destination = path.join(uploadsDir, nextName);
   await fs.rename(file.path, destination);
@@ -1190,9 +1240,10 @@ async function cleanupFeishuDocImportedArtifacts(content) {
 }
 
 async function moveWorkspaceUpload(file) {
-  const parsed = path.parse(file.originalname || file.filename || "file");
+  const originalName = decodePossiblyMojibakeFilename(file.originalname || file.filename || "file");
+  const parsed = path.parse(originalName || "file");
   const baseName = sanitizeName(parsed.name) || "file";
-  const ext = parsed.ext || path.extname(file.originalname || "") || ".bin";
+  const ext = parsed.ext || path.extname(originalName || "") || ".bin";
   const nextName = `${Date.now()}-${baseName}-${crypto.randomUUID().slice(0, 8)}${ext}`;
   const destination = path.join(uploadsDir, nextName);
   await fs.rename(file.path, destination);
@@ -1336,6 +1387,181 @@ const OPENAI_BASE_URL = process.env.OPENAI_BASE_URL || "";
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY || "";
 const OPENAI_MODEL   = process.env.OPENAI_MODEL || "gpt-4o-mini";
 
+function writeAiSse(res, payload) {
+  res.write(`data: ${JSON.stringify(payload)}\n\n`);
+}
+
+function normalizeAiDelta(value) {
+  return String(value ?? "")
+    .normalize("NFC")
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "");
+}
+
+function collectAiFileRefs(body = {}) {
+  const refs = [];
+  if (Array.isArray(body.files)) {
+    refs.push(...body.files);
+  }
+  if (Array.isArray(body.file_ids)) {
+    refs.push(...body.file_ids.map((id) => ({ id })));
+  }
+  return refs.slice(0, 8);
+}
+
+function buildAiSystemPrompt(context = {}, sourceContexts = []) {
+  const scene = ensureString(context.scene);
+  const sceneLabel = scene === "investment"
+    ? "新媒体运营"
+    : scene === "operation"
+      ? "舆情公关与运营管理"
+      : "内容运营";
+  const sourceLine = sourceContexts.length
+    ? `你已收到 ${sourceContexts.length} 份文件上下文，回答时必须优先依据文件内容。`
+    : "如果没有足够上下文，请明确说明需要补充什么资料。";
+
+  return [
+    `你是${sceneLabel}场景的 AI 助手。`,
+    sourceLine,
+    "输出要求：",
+    "1. 使用简体中文，禁止输出乱码、重复残片、无意义符号。",
+    "2. 用 Markdown 组织内容，优先使用小标题、编号列表、表格。",
+    "3. 先给结论，再给依据和行动项；涉及任务时写清负责人、优先级、截止建议。",
+    "4. 如果用户要求 SOP，请按「适用场景 / 输入资料 / 流程步骤 / 责任人 / 输出物 / 检查点 / 风险处理」输出。",
+  ].join("\n");
+}
+
+async function loadAiSourceContexts(fileRefs = []) {
+  const contexts = [];
+  for (const fileRef of fileRefs) {
+    const resolved = resolveWorkspaceFileReference(fileRef);
+    if (!resolved || !(await fileExists(resolved.localPath))) {
+      continue;
+    }
+
+    try {
+      const parsed = await parseImportedFile(resolved.localPath, {
+        title: ensureString(fileRef.title || fileRef.name).trim() || path.parse(resolved.name).name,
+        fileUrl: resolved.url,
+      });
+      const text = normalizeImportedText(parsed.text || stripHtmlToText(parsed.html || ""));
+      if (!text) continue;
+      contexts.push({
+        name: decodePossiblyMojibakeFilename(parsed.fileName || resolved.name),
+        parser: parsed.parser,
+        text: text.length > 8000 ? `${text.slice(0, 8000)}\n\n... [文件已截断]` : text,
+      });
+    } catch (error) {
+      contexts.push({
+        name: decodePossiblyMojibakeFilename(fileRef.name || resolved.name),
+        parser: "error",
+        text: `文件解析失败：${error.message}`,
+      });
+    }
+  }
+  return contexts;
+}
+
+async function handleAiExtractStream(req, res) {
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders?.();
+
+  try {
+    const body = req.body ?? {};
+    const instruction = ensureString(body.instruction ?? body.prompt ?? body.message);
+    if (!instruction) {
+      writeAiSse(res, { error: "prompt is required" });
+      res.end();
+      return;
+    }
+
+    if (!OPENAI_API_KEY) {
+      writeAiSse(res, { error: "OPENAI_API_KEY not configured" });
+      res.end();
+      return;
+    }
+
+    const sourceContexts = await loadAiSourceContexts(collectAiFileRefs(body));
+    const messages = [
+      { role: "system", content: buildAiSystemPrompt(body.context || {}, sourceContexts) },
+      ...sourceContexts.map((source) => ({
+        role: "user",
+        content: `[文件：${source.name} | parser=${source.parser}]\n${source.text}`,
+      })),
+      { role: "user", content: instruction },
+    ];
+
+    const baseUrl = OPENAI_BASE_URL || "https://api.openai.com/v1";
+    const useModel = body.model || OPENAI_MODEL;
+    const chatRes = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${OPENAI_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: useModel,
+        messages,
+        stream: true,
+        temperature: 0.35,
+        max_tokens: 2600,
+      }),
+      signal: AbortSignal.timeout(120_000),
+    });
+
+    if (!chatRes.ok) {
+      const errText = await chatRes.text().catch(() => "Unknown error");
+      writeAiSse(res, { error: `Upstream error: ${chatRes.status} - ${errText}` });
+      res.end();
+      return;
+    }
+
+    const reader = chatRes.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed === "data: [DONE]") continue;
+        if (!trimmed.startsWith("data: ")) continue;
+
+        try {
+          const json = JSON.parse(trimmed.slice(6));
+          const delta = normalizeAiDelta(json.choices?.[0]?.delta?.content || "");
+          if (delta) {
+            writeAiSse(res, { text: delta, content: delta });
+          }
+        } catch {
+          // Skip malformed upstream chunks.
+        }
+      }
+    }
+
+    const tail = decoder.decode();
+    if (tail.trim()) {
+      buffer += tail;
+    }
+
+    res.write("data: [DONE]\n\n");
+    res.end();
+  } catch (error) {
+    writeAiSse(res, { error: error instanceof Error ? error.message : String(error) });
+    res.end();
+  }
+}
+
+app.post("/api/v1/ai/extract", handleAiExtractStream);
+
 app.post("/api/ai/chat", async (req, res) => {
   // ── SSE 响应头 ──
   res.setHeader("Content-Type", "text/event-stream");
@@ -1356,7 +1582,7 @@ app.post("/api/ai/chat", async (req, res) => {
     // 构建 system prompt（根据文件上下文）
     let systemPrompt = "你是一个高效的 AI 助手，擅长分析文件内容并生成结构化输出。";
     if (files && files.length > 0) {
-      const fileNames = files.map(f => f.name).join("、");
+      const fileNames = files.map(f => decodePossiblyMojibakeFilename(f.name)).join("、");
       systemPrompt += `\n\n用户提供了以下文件：${fileNames}。请基于这些文件的内容来回答。如果无法从文件中获取足够信息，请如实告知。`;
     }
 
@@ -1372,12 +1598,12 @@ app.post("/api/ai/chat", async (req, res) => {
         try {
           const filePath = path.resolve(projectRoot, file.url?.replace(/^\//, ""));
           if (await fileExists(filePath) && ![".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg"].includes(path.extname(filePath).toLowerCase())) {
-            const content = await fs.readFile(filePath, "utf-8");
+            const content = await readTextFileBestEffort(filePath);
             // 限制每个文件 8KB
             const truncated = content.length > 8192 ? content.slice(0, 8192) + "\n\n... [文件已截断]" : content;
             messages.splice(1, 0, {
               role: "user",
-              content: `[文件: ${file.name}]\n${truncated}`,
+              content: `[文件: ${decodePossiblyMojibakeFilename(file.name)}]\n${truncated}`,
             });
           }
         } catch { /* skip unreadable files */ }
@@ -1438,9 +1664,9 @@ app.post("/api/ai/chat", async (req, res) => {
 
         try {
           const json = JSON.parse(trimmed.slice(6));
-          const delta = json.choices?.[0]?.delta?.content;
+          const delta = normalizeAiDelta(json.choices?.[0]?.delta?.content);
           if (delta) {
-            res.write(`data: ${JSON.stringify({ content: delta })}\n\n`);
+            res.write(`data: ${JSON.stringify({ text: delta, content: delta })}\n\n`);
           }
         } catch { /* skip malformed chunks */ }
       }
@@ -1978,10 +2204,12 @@ function feishuMarkdownToHtml(md) {
  */
 function normalizeImportedText(value) {
   return ensureString(value)
+    .normalize("NFC")
     .replace(/\r\n/g, "\n")
     .replace(/\r/g, "\n")
     .replace(/\u00a0/g, " ")
     .replace(/\t/g, " ")
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
@@ -2048,7 +2276,7 @@ function buildFeishuFolderItemRecord(entry, extra = {}) {
 }
 
 function sanitizeImportedFilename(fileName, fallbackExt = ".bin") {
-  const parsed = path.parse(ensureString(fileName));
+  const parsed = path.parse(decodePossiblyMojibakeFilename(ensureString(fileName)));
   const baseName = sanitizeName(parsed.name) || "feishu-import";
   const ext = parsed.ext || fallbackExt;
   return `${baseName}${ext}`;
@@ -2148,7 +2376,7 @@ async function parseImportedFile(filePath, metadata = {}) {
   }
 
   if (ext === ".html" || ext === ".htm") {
-    const raw = await fs.readFile(filePath, "utf8");
+    const raw = await readTextFileBestEffort(filePath);
     const bodyMatch = raw.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
     const html = (bodyMatch?.[1] || raw).trim();
     return {
@@ -2162,7 +2390,7 @@ async function parseImportedFile(filePath, metadata = {}) {
   }
 
   if (ext === ".md" || ext === ".markdown") {
-    const raw = await fs.readFile(filePath, "utf8");
+    const raw = await readTextFileBestEffort(filePath);
     const text = normalizeImportedText(raw);
     return {
       title: fallbackTitle,
@@ -2175,7 +2403,7 @@ async function parseImportedFile(filePath, metadata = {}) {
   }
 
   if (ext === ".json") {
-    const raw = await fs.readFile(filePath, "utf8");
+    const raw = await readTextFileBestEffort(filePath);
     let formatted = raw;
     try {
       formatted = JSON.stringify(JSON.parse(raw), null, 2);
@@ -2193,7 +2421,7 @@ async function parseImportedFile(filePath, metadata = {}) {
   }
 
   if ([".txt", ".csv", ".tsv"].includes(ext)) {
-    const raw = await fs.readFile(filePath, "utf8");
+    const raw = await readTextFileBestEffort(filePath);
     const text = normalizeImportedText(raw);
     return {
       title: fallbackTitle,
