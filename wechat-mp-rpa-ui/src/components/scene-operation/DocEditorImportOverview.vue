@@ -25,26 +25,89 @@ function formatTime(ts) {
   })
 }
 
-function kindLabel(kind) {
-  const normalized = String(kind || '').toLowerCase()
+function normalizeKind(kind = '') {
+  const normalized = String(kind || '').toLowerCase().trim()
+  if (!normalized) return 'item'
+  if (normalized.includes('folder')) return 'folder'
+  if (normalized.includes('sheet')) return 'sheet'
+  if (normalized.includes('wiki')) return 'wiki'
+  if (normalized.includes('doc')) return 'doc'
+  if (normalized.includes('external')) return 'external'
+  if (normalized.includes('link')) return 'link'
+  if (normalized.includes('file')) return 'file'
+  return normalized
+}
+
+function kindLabel(kind = '') {
   const labels = {
     folder: '文件夹',
     file: '文件',
-    sheets: '表格',
     sheet: '表格',
     doc: '文档',
     wiki: '知识库',
     external: '外部链接',
     link: '链接',
+    item: '条目',
   }
-  return labels[normalized] || kind || '条目'
+  return labels[normalizeKind(kind)] || kind || '条目'
+}
+
+function kindGlyph(kind = '') {
+  const glyphs = {
+    folder: '夹',
+    file: '文',
+    sheet: '表',
+    doc: '稿',
+    wiki: '知',
+    external: '外',
+    link: '链',
+    item: '项',
+  }
+  return glyphs[normalizeKind(kind)] || '项'
+}
+
+function kindTone(kind = '') {
+  const tones = {
+    folder: 'emerald',
+    file: 'slate',
+    sheet: 'amber',
+    doc: 'sky',
+    wiki: 'violet',
+    external: 'rose',
+    link: 'teal',
+    item: 'neutral',
+  }
+  return tones[normalizeKind(kind)] || 'neutral'
+}
+
+function collectLinks(node) {
+  return Array.from(node.querySelectorAll('a'))
+    .map((link, index) => {
+      const title = cleanText(link.textContent) || `链接 ${index + 1}`
+      const href = link.getAttribute('href') || ''
+      return href ? { title, href } : null
+    })
+    .filter(Boolean)
+}
+
+function pushSection(sections, currentSection) {
+  if (!currentSection?.title) return
+  const excerpt = cleanText(currentSection.excerpt)
+  sections.push({
+    key: currentSection.key,
+    title: currentSection.title,
+    excerpt: excerpt || '暂未提取到更完整的内容摘要，可以切换到原始长文查看。',
+    links: currentSection.links.slice(0, 3),
+  })
 }
 
 function parseFolderHtml(html) {
   if (!html) return { title: '', intro: '', items: [], sections: [] }
+
   const parser = new DOMParser()
   const documentNode = parser.parseFromString(html, 'text/html')
   const root = documentNode.body.querySelector('section') || documentNode.body
+  const children = Array.from(root.children)
 
   const title = cleanText(root.querySelector('h1')?.textContent) || ''
   const paragraphs = Array.from(root.querySelectorAll('p'))
@@ -55,40 +118,74 @@ function parseFolderHtml(html) {
     !/^Imported from Feishu shared folder\.?$/i.test(text)
     && !/^Only the first \d+ importable items were processed\.?$/i.test(text)
     && !/^No importable files were detected in this folder view\.?$/i.test(text)
-  )) || '目录概览'
+  )) || '已将飞书共享目录整理为可浏览的导入概览。'
 
-  const listNode = Array.from(root.children).find((node) => node.tagName === 'UL') || root.querySelector('ul')
+  const listNode = children.find((node) => node.tagName === 'UL') || root.querySelector('ul')
   const items = listNode
     ? Array.from(listNode.children)
       .filter((node) => node.tagName === 'LI')
       .map((node, index) => {
         const link = node.querySelector('a')
-        const text = cleanText(node.textContent)
-        const kindMatch = text.match(/\(([^)]+)\)\s*$/)
-        const titleText = cleanText(link?.textContent || text.replace(/\s*\([^)]+\)\s*$/, '')) || `条目 ${index + 1}`
+        const rawText = cleanText(node.textContent)
+        const kindMatch = rawText.match(/\(([^)]+)\)\s*$/)
+        const titleText = cleanText(link?.textContent || rawText.replace(/\s*\([^)]+\)\s*$/, '')) || `条目 ${index + 1}`
+        const note = cleanText(
+          rawText
+            .replace(titleText, '')
+            .replace(/\s*\([^)]+\)\s*$/, ''),
+        )
+
         return {
           title: titleText,
           href: link?.getAttribute('href') || '',
           kind: kindMatch?.[1] || 'item',
-          text,
+          note,
+          text: rawText,
         }
       })
     : []
 
-  const sections = Array.from(root.children)
-    .filter((node) => node.tagName === 'SECTION')
-    .map((section, index) => {
-      const titleText = cleanText(section.querySelector(':scope > h2')?.textContent || section.querySelector('h2')?.textContent || '')
-      const firstParagraph = cleanText(section.querySelector('p')?.textContent || '')
-      const fallbackText = cleanText(section.textContent || '')
-      const excerpt = firstParagraph || fallbackText.replace(titleText, '').trim() || ''
-      return {
-        key: `${titleText || 'section'}-${index}`,
-        title: titleText || `内容块 ${index + 1}`,
-        excerpt: excerpt || '暂无摘要',
+  const sections = []
+  let currentSection = null
+  let afterCatalog = !listNode
+
+  children.forEach((node, index) => {
+    if (node === listNode) {
+      afterCatalog = true
+      return
+    }
+    if (!afterCatalog) return
+
+    const tag = node.tagName?.toUpperCase()
+    if (tag === 'H1') return
+
+    if (tag === 'H2' || tag === 'H3') {
+      pushSection(sections, currentSection)
+      currentSection = {
+        key: `section-${index}`,
+        title: cleanText(node.textContent) || `内容块 ${sections.length + 1}`,
+        excerpt: '',
+        links: [],
       }
-    })
-    .filter((section) => section.title)
+      return
+    }
+
+    if (!currentSection) return
+
+    const nodeText = cleanText(node.textContent)
+    if (nodeText) {
+      currentSection.excerpt = currentSection.excerpt
+        ? `${currentSection.excerpt} ${nodeText}`
+        : nodeText
+    }
+
+    const links = collectLinks(node)
+    if (links.length) {
+      currentSection.links.push(...links)
+    }
+  })
+
+  pushSection(sections, currentSection)
 
   return {
     title,
@@ -103,15 +200,47 @@ const overview = computed(() => {
   const html = props.content?.html || ''
   const parsed = parseFolderHtml(html)
   const summary = importSource.summary ?? {}
-  const items = Array.isArray(importSource.items) && importSource.items.length
+  const rawItems = Array.isArray(importSource.items) && importSource.items.length
     ? importSource.items
     : parsed.items
+
+  const items = rawItems.map((item, index) => {
+    const title = cleanText(item.title || item.name || item.text || '') || `条目 ${index + 1}`
+    const kind = normalizeKind(item.kind)
+    const note = cleanText(
+      item.note
+      || item.description
+      || String(item.text || '')
+        .replace(title, '')
+        .replace(/\s*\([^)]+\)\s*$/, ''),
+    )
+
+    return {
+      key: `${title}-${item.href || item.url || index}`,
+      index: index + 1,
+      title,
+      href: item.href || item.url || '',
+      kind,
+      kindLabel: kindLabel(kind),
+      kindGlyph: kindGlyph(kind),
+      tone: kindTone(kind),
+      note,
+      text: cleanText(item.text || title),
+    }
+  })
+
+  const sections = parsed.sections.map((section, index) => ({
+    key: section.key || `section-${index + 1}`,
+    title: cleanText(section.title) || `内容摘要 ${index + 1}`,
+    excerpt: cleanText(section.excerpt),
+    links: Array.isArray(section.links) ? section.links : [],
+  }))
 
   return {
     title: parsed.title || props.doc?.title || 'Feishu Shared Link',
     intro: parsed.intro,
     items,
-    sections: parsed.sections,
+    sections,
     summary: {
       totalEntries: summary.totalEntries ?? items.length ?? 0,
       importableEntries: summary.importableEntries ?? items.length ?? 0,
@@ -128,27 +257,72 @@ const overview = computed(() => {
 })
 
 const visibleItems = computed(() => overview.value.items.slice(0, 12))
-const visibleSections = computed(() => overview.value.sections.slice(0, 6))
+const visibleSections = computed(() => overview.value.sections.slice(0, 5))
+const remainingItemCount = computed(() => Math.max(overview.value.items.length - visibleItems.value.length, 0))
+
 const sourceLabel = computed(() => {
   if (overview.value.method === 'browser-folder-download') return '下载导入'
   if (overview.value.method === 'browser-folder') return '页面导入'
   if (overview.value.method === 'browser-folder-snapshot') return '快照导入'
-  return overview.value.method || '导入'
+  return overview.value.method || '目录导入'
 })
+
+const kindBreakdown = computed(() => {
+  const counter = new Map()
+  overview.value.items.forEach((item) => {
+    const current = counter.get(item.kind) || 0
+    counter.set(item.kind, current + 1)
+  })
+
+  return Array.from(counter.entries())
+    .map(([kind, count]) => ({
+      key: kind,
+      label: kindLabel(kind),
+      count,
+      tone: kindTone(kind),
+    }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 4)
+})
+
+const primaryItem = computed(() => visibleItems.value[0] || null)
+
+const digestText = computed(() => {
+  const total = overview.value.summary.importableEntries
+  if (!total) return '当前目录已同步，但还没有识别出可展示的导入条目。'
+
+  const leadKinds = kindBreakdown.value.slice(0, 2)
+  if (!leadKinds.length) return `本次同步整理出 ${total} 条可导入内容。`
+
+  const kindSentence = leadKinds
+    .map((entry) => `${entry.label}${entry.count}项`)
+    .join('，')
+
+  return `本次同步共整理出 ${total} 条可导入资料，当前以 ${kindSentence} 为主。`
+})
+
+const sourceMeta = computed(() => [
+  { label: '导入方式', value: sourceLabel.value },
+  { label: '解析器', value: overview.value.parser || 'feishu-folder' },
+  { label: '文件名', value: overview.value.fileName || '共享目录导入' },
+  { label: '最近同步', value: formatTime(overview.value.lastSyncAt) },
+])
 </script>
 
 <template>
   <section class="feishu-folder-overview">
     <header class="feishu-folder-overview__hero">
-      <div class="feishu-folder-overview__hero-main">
-        <p class="feishu-folder-overview__kicker">Feishu Folder Import</p>
+      <div class="feishu-folder-overview__hero-copy">
+        <p class="feishu-folder-overview__eyebrow">Feishu Folder Digest</p>
         <h2 class="feishu-folder-overview__title">{{ overview.title }}</h2>
-        <p class="feishu-folder-overview__copy">
+        <p class="feishu-folder-overview__intro">
           {{ overview.intro }}
-          <span v-if="overview.summary.truncated">已截断显示前 {{ overview.summary.importableEntries }} 项可导入内容。</span>
+        </p>
+        <p class="feishu-folder-overview__digest">
+          {{ digestText }}
         </p>
 
-        <div class="feishu-folder-overview__chips">
+        <div class="feishu-folder-overview__chip-row">
           <span class="feishu-folder-overview__chip">总条目 {{ overview.summary.totalEntries }}</span>
           <span class="feishu-folder-overview__chip">可导入 {{ overview.summary.importableEntries }}</span>
           <span class="feishu-folder-overview__chip">已处理 {{ overview.summary.processedEntries }}</span>
@@ -156,78 +330,167 @@ const sourceLabel = computed(() => {
         </div>
       </div>
 
-      <div class="feishu-folder-overview__actions">
-        <button class="feishu-folder-overview__primary-btn" type="button" :disabled="syncing" @click="emit('sync')">
-          {{ syncing ? '同步中...' : '立即同步' }}
-        </button>
-        <button class="feishu-folder-overview__ghost-btn" type="button" @click="emit('open-raw')">
-          查看原文
-        </button>
-      </div>
+      <aside class="feishu-folder-overview__hero-side">
+        <article class="feishu-folder-overview__hero-stat">
+          <span>目录已整理</span>
+          <strong>{{ overview.summary.importableEntries }}</strong>
+          <p>按可导入资料视图重组，适合快速浏览和筛选。</p>
+        </article>
+
+        <div class="feishu-folder-overview__hero-meta">
+          <div v-for="item in sourceMeta" :key="item.label" class="feishu-folder-overview__hero-meta-item">
+            <span>{{ item.label }}</span>
+            <strong>{{ item.value }}</strong>
+          </div>
+        </div>
+
+        <div class="feishu-folder-overview__hero-actions">
+          <button class="feishu-folder-overview__primary-btn" type="button" :disabled="syncing" @click="emit('sync')">
+            {{ syncing ? '同步中...' : '重新同步' }}
+          </button>
+          <button class="feishu-folder-overview__ghost-btn" type="button" @click="emit('open-raw')">
+            查看原始长文
+          </button>
+        </div>
+      </aside>
     </header>
 
-    <div class="feishu-folder-overview__meta-grid">
-      <article class="feishu-folder-overview__meta-card">
-        <span>来源链接</span>
-        <strong :title="overview.sourceUrl">{{ overview.sourceUrl || 'Feishu shared folder' }}</strong>
-      </article>
-      <article class="feishu-folder-overview__meta-card">
-        <span>文件名</span>
-        <strong>{{ overview.fileName || '目录导入' }}</strong>
-      </article>
-      <article class="feishu-folder-overview__meta-card">
-        <span>解析器</span>
-        <strong>{{ overview.parser }}</strong>
-      </article>
-      <article class="feishu-folder-overview__meta-card">
-        <span>最近同步</span>
-        <strong>{{ formatTime(overview.lastSyncAt) }}</strong>
-      </article>
-    </div>
-
-    <section class="feishu-folder-overview__section">
-      <div class="feishu-folder-overview__section-head">
-        <h3>目录项</h3>
-        <span>{{ visibleItems.length }} / {{ overview.summary.importableEntries }}</span>
-      </div>
-
-      <div v-if="visibleItems.length" class="feishu-folder-overview__item-grid">
-        <article v-for="item in visibleItems" :key="`${item.title}-${item.href}`" class="feishu-folder-overview__item-card">
-          <div class="feishu-folder-overview__item-top">
-            <h4>{{ item.title }}</h4>
-            <span class="feishu-folder-overview__item-kind">{{ kindLabel(item.kind) }}</span>
+    <div class="feishu-folder-overview__dashboard">
+      <section class="feishu-folder-overview__panel feishu-folder-overview__panel--catalog">
+        <div class="feishu-folder-overview__panel-head">
+          <div>
+            <p>Catalog</p>
+            <h3>目录清单</h3>
           </div>
-          <p class="feishu-folder-overview__item-text">{{ item.text }}</p>
-          <a
-            v-if="item.href"
-            :href="item.href"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="feishu-folder-overview__item-link"
+          <span>{{ visibleItems.length }} / {{ overview.summary.importableEntries }}</span>
+        </div>
+
+        <div v-if="visibleItems.length" class="feishu-folder-overview__catalog-list">
+          <article
+            v-for="item in visibleItems"
+            :key="item.key"
+            class="feishu-folder-overview__catalog-item"
+            :class="`feishu-folder-overview__catalog-item--${item.tone}`"
           >
-            打开原链接
-          </a>
-        </article>
-      </div>
+            <div class="feishu-folder-overview__catalog-index">{{ item.index }}</div>
+            <div class="feishu-folder-overview__catalog-main">
+              <div class="feishu-folder-overview__catalog-top">
+                <div>
+                  <h4>{{ item.title }}</h4>
+                  <p>{{ item.note || '来自飞书共享目录的导入条目，可继续打开原始链接查看。' }}</p>
+                </div>
+                <span class="feishu-folder-overview__catalog-kind">
+                  <i>{{ item.kindGlyph }}</i>
+                  {{ item.kindLabel }}
+                </span>
+              </div>
 
-      <div v-else class="feishu-folder-overview__empty">
-        当前没有可展示的目录项。
-      </div>
-    </section>
+              <div class="feishu-folder-overview__catalog-foot">
+                <span class="feishu-folder-overview__catalog-text">{{ item.text }}</span>
+                <a
+                  v-if="item.href"
+                  :href="item.href"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="feishu-folder-overview__catalog-link"
+                >
+                  打开原链
+                </a>
+              </div>
+            </div>
+          </article>
+        </div>
 
-    <section v-if="visibleSections.length" class="feishu-folder-overview__section">
-      <div class="feishu-folder-overview__section-head">
-        <h3>内容块</h3>
-        <span>{{ visibleSections.length }}</span>
-      </div>
+        <div v-else class="feishu-folder-overview__empty">
+          当前目录已经同步，但没有识别出可展示的目录条目。
+        </div>
 
-      <div class="feishu-folder-overview__block-list">
-        <article v-for="block in visibleSections" :key="block.key" class="feishu-folder-overview__block-card">
-          <strong>{{ block.title }}</strong>
-          <p>{{ block.excerpt }}</p>
-        </article>
-      </div>
-    </section>
+        <p v-if="overview.summary.truncated || remainingItemCount > 0" class="feishu-folder-overview__footnote">
+          <span v-if="overview.summary.truncated">
+            当前只优先展示可导入条目中的前 {{ visibleItems.length }} 项。
+          </span>
+          <span v-if="remainingItemCount > 0">
+            还有 {{ remainingItemCount }} 项已折叠，可切换到原始长文继续查看。
+          </span>
+        </p>
+      </section>
+
+      <aside class="feishu-folder-overview__panel feishu-folder-overview__panel--intel">
+        <div class="feishu-folder-overview__panel-head">
+          <div>
+            <p>Import Intel</p>
+            <h3>导入情报</h3>
+          </div>
+          <span>实时摘要</span>
+        </div>
+
+        <div class="feishu-folder-overview__intel-stack">
+          <article v-if="primaryItem" class="feishu-folder-overview__intel-card feishu-folder-overview__intel-card--lead">
+            <span class="feishu-folder-overview__intel-label">优先关注</span>
+            <strong>{{ primaryItem.title }}</strong>
+            <p>{{ primaryItem.note || '这是当前目录中的首个可导入条目，适合作为快速切入点。' }}</p>
+          </article>
+
+          <article class="feishu-folder-overview__intel-card">
+            <div class="feishu-folder-overview__intel-title">
+              <h4>类型分布</h4>
+              <span>{{ kindBreakdown.length }} 类</span>
+            </div>
+            <div class="feishu-folder-overview__intel-tags">
+              <span
+                v-for="entry in kindBreakdown"
+                :key="entry.key"
+                class="feishu-folder-overview__intel-tag"
+                :class="`feishu-folder-overview__intel-tag--${entry.tone}`"
+              >
+                {{ entry.label }} {{ entry.count }}
+              </span>
+            </div>
+          </article>
+
+          <article v-if="visibleSections.length" class="feishu-folder-overview__intel-card">
+            <div class="feishu-folder-overview__intel-title">
+              <h4>内容提要</h4>
+              <span>{{ visibleSections.length }} 段</span>
+            </div>
+
+            <div class="feishu-folder-overview__summary-list">
+              <article v-for="section in visibleSections" :key="section.key" class="feishu-folder-overview__summary-card">
+                <strong>{{ section.title }}</strong>
+                <p>{{ section.excerpt }}</p>
+                <div v-if="section.links.length" class="feishu-folder-overview__summary-links">
+                  <a
+                    v-for="link in section.links.slice(0, 2)"
+                    :key="`${section.key}-${link.href}`"
+                    :href="link.href"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {{ link.title }}
+                  </a>
+                </div>
+              </article>
+            </div>
+          </article>
+
+          <article v-if="overview.fileUrl" class="feishu-folder-overview__intel-card">
+            <div class="feishu-folder-overview__intel-title">
+              <h4>导入附件</h4>
+              <span>可直接访问</span>
+            </div>
+            <p>同步结果中包含附件或导出文件，适合直接下载核对原始资料。</p>
+            <a
+              :href="overview.fileUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="feishu-folder-overview__download-link"
+            >
+              打开 {{ overview.fileName || '导入附件' }}
+            </a>
+          </article>
+        </div>
+      </aside>
+    </div>
   </section>
 </template>
 
@@ -235,76 +498,163 @@ const sourceLabel = computed(() => {
 .feishu-folder-overview {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  height: 100%;
+  gap: 18px;
   min-height: 0;
-  padding: 18px 20px 24px;
+  padding: 22px 24px 28px;
   overflow: auto;
   background:
-    radial-gradient(circle at top left, rgba(14, 203, 129, 0.08), transparent 34%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(248, 252, 250, 0.98));
+    radial-gradient(circle at top left, rgba(18, 184, 134, 0.14), transparent 24%),
+    radial-gradient(circle at bottom right, rgba(59, 130, 246, 0.12), transparent 26%),
+    linear-gradient(180deg, #f6fbf8 0%, #f8fafc 100%);
 }
 
 .feishu-folder-overview__hero {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.75fr);
   gap: 18px;
-  padding: 22px;
-  border-radius: 24px;
-  border: 1px solid rgba(14, 203, 129, 0.14);
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(240, 251, 247, 0.94));
-  box-shadow: 0 18px 42px rgba(15, 159, 110, 0.08);
+  padding: 26px;
+  border-radius: 28px;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(239, 251, 246, 0.96)),
+    linear-gradient(135deg, rgba(18, 184, 134, 0.12), rgba(59, 130, 246, 0.08));
+  border: 1px solid rgba(18, 184, 134, 0.16);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.08);
 }
 
-.feishu-folder-overview__kicker {
-  margin: 0 0 8px;
+.feishu-folder-overview__hero-copy,
+.feishu-folder-overview__hero-side {
+  min-width: 0;
+}
+
+.feishu-folder-overview__eyebrow {
+  margin: 0 0 10px;
   font-size: 11px;
   font-weight: 800;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.2em;
   text-transform: uppercase;
   color: #0f9f6e;
 }
 
 .feishu-folder-overview__title {
   margin: 0;
-  font-size: 28px;
-  line-height: 1.15;
-  letter-spacing: -0.04em;
-  color: #101828;
+  max-width: 12ch;
+  font-size: clamp(30px, 4vw, 42px);
+  line-height: 1.02;
+  letter-spacing: -0.05em;
+  color: #0f172a;
 }
 
-.feishu-folder-overview__copy {
-  margin: 10px 0 0;
-  max-width: 840px;
+.feishu-folder-overview__intro {
+  margin: 14px 0 0;
+  max-width: 760px;
+  font-size: 14px;
+  line-height: 1.8;
+  color: #475467;
+}
+
+.feishu-folder-overview__digest {
+  margin: 14px 0 0;
+  max-width: 700px;
   font-size: 13px;
   line-height: 1.75;
-  color: #667085;
+  color: #0d7a53;
 }
 
-.feishu-folder-overview__chips {
+.feishu-folder-overview__chip-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 14px;
+  gap: 10px;
+  margin-top: 18px;
 }
 
 .feishu-folder-overview__chip {
   display: inline-flex;
   align-items: center;
-  min-height: 28px;
-  padding: 0 10px;
+  min-height: 30px;
+  padding: 0 12px;
   border-radius: 999px;
-  background: rgba(14, 203, 129, 0.08);
-  border: 1px solid rgba(14, 203, 129, 0.14);
-  color: #0d7a53;
+  background: rgba(18, 184, 134, 0.08);
+  border: 1px solid rgba(18, 184, 134, 0.14);
+  color: #106c4b;
   font-size: 11px;
   font-weight: 700;
 }
 
-.feishu-folder-overview__actions {
+.feishu-folder-overview__hero-side {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  gap: 12px;
+}
+
+.feishu-folder-overview__hero-stat,
+.feishu-folder-overview__hero-meta,
+.feishu-folder-overview__panel,
+.feishu-folder-overview__intel-card {
+  border-radius: 22px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.05);
+}
+
+.feishu-folder-overview__hero-stat {
+  padding: 18px;
+}
+
+.feishu-folder-overview__hero-stat span,
+.feishu-folder-overview__hero-meta-item span,
+.feishu-folder-overview__panel-head p,
+.feishu-folder-overview__intel-label,
+.feishu-folder-overview__intel-title span {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.feishu-folder-overview__hero-stat strong {
+  display: block;
+  margin-top: 10px;
+  font-size: 44px;
+  line-height: 1;
+  letter-spacing: -0.06em;
+  color: #0f172a;
+}
+
+.feishu-folder-overview__hero-stat p {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #475467;
+}
+
+.feishu-folder-overview__hero-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  padding: 1px;
+  overflow: hidden;
+  background: rgba(226, 232, 240, 0.8);
+}
+
+.feishu-folder-overview__hero-meta-item {
+  padding: 14px 15px;
+  background: rgba(255, 255, 255, 0.96);
+}
+
+.feishu-folder-overview__hero-meta-item strong {
+  display: block;
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feishu-folder-overview__hero-actions {
+  display: flex;
   gap: 10px;
 }
 
@@ -313,27 +663,27 @@ const sourceLabel = computed(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 122px;
-  min-height: 40px;
+  min-height: 42px;
   padding: 0 16px;
-  border-radius: 12px;
+  border-radius: 14px;
   border: 1px solid transparent;
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
-  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
 }
 
 .feishu-folder-overview__primary-btn {
+  flex: 1;
   color: #fff;
-  background: linear-gradient(135deg, #0f9f6e, #22c55e);
-  box-shadow: 0 12px 24px rgba(15, 159, 110, 0.18);
+  background: linear-gradient(135deg, #0f9f6e 0%, #2563eb 100%);
+  box-shadow: 0 16px 30px rgba(37, 99, 235, 0.18);
 }
 
 .feishu-folder-overview__ghost-btn {
-  color: #0f9f6e;
-  background: rgba(14, 203, 129, 0.08);
-  border-color: rgba(14, 203, 129, 0.14);
+  color: #0f172a;
+  background: rgba(248, 250, 252, 0.92);
+  border-color: rgba(148, 163, 184, 0.24);
 }
 
 .feishu-folder-overview__primary-btn:hover:not(:disabled),
@@ -342,186 +692,380 @@ const sourceLabel = computed(() => {
 }
 
 .feishu-folder-overview__primary-btn:disabled {
-  opacity: 0.65;
+  opacity: 0.68;
   cursor: not-allowed;
   transform: none;
 }
 
-.feishu-folder-overview__meta-grid {
+.feishu-folder-overview__dashboard {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: minmax(0, 1.2fr) minmax(320px, 0.8fr);
+  gap: 18px;
+  min-height: 0;
 }
 
-.feishu-folder-overview__meta-card,
-.feishu-folder-overview__item-card,
-.feishu-folder-overview__block-card {
-  border-radius: 18px;
-  border: 1px solid rgba(15, 23, 42, 0.06);
-  background: rgba(255, 255, 255, 0.94);
-  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.04);
+.feishu-folder-overview__panel {
+  padding: 18px;
 }
 
-.feishu-folder-overview__meta-card {
-  padding: 14px 15px;
+.feishu-folder-overview__panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 16px;
 }
 
-.feishu-folder-overview__meta-card span {
-  display: block;
+.feishu-folder-overview__panel-head p {
+  margin: 0 0 6px;
+}
+
+.feishu-folder-overview__panel-head h3 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+  color: #0f172a;
+}
+
+.feishu-folder-overview__panel-head > span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.04);
+  color: #475467;
   font-size: 11px;
-  color: #667085;
+  font-weight: 700;
 }
 
-.feishu-folder-overview__meta-card strong {
-  display: block;
-  margin-top: 5px;
+.feishu-folder-overview__catalog-list,
+.feishu-folder-overview__intel-stack,
+.feishu-folder-overview__summary-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.feishu-folder-overview__catalog-item {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 14px;
+  padding: 16px;
+  border-radius: 20px;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(248, 250, 252, 0.94));
+}
+
+.feishu-folder-overview__catalog-item--emerald {
+  box-shadow: inset 3px 0 0 #10b981;
+}
+
+.feishu-folder-overview__catalog-item--slate {
+  box-shadow: inset 3px 0 0 #64748b;
+}
+
+.feishu-folder-overview__catalog-item--amber {
+  box-shadow: inset 3px 0 0 #f59e0b;
+}
+
+.feishu-folder-overview__catalog-item--sky {
+  box-shadow: inset 3px 0 0 #38bdf8;
+}
+
+.feishu-folder-overview__catalog-item--violet {
+  box-shadow: inset 3px 0 0 #8b5cf6;
+}
+
+.feishu-folder-overview__catalog-item--rose {
+  box-shadow: inset 3px 0 0 #f43f5e;
+}
+
+.feishu-folder-overview__catalog-item--teal {
+  box-shadow: inset 3px 0 0 #14b8a6;
+}
+
+.feishu-folder-overview__catalog-index {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(15, 159, 110, 0.12), rgba(37, 99, 235, 0.12));
+  color: #0f172a;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.feishu-folder-overview__catalog-main {
+  min-width: 0;
+}
+
+.feishu-folder-overview__catalog-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.feishu-folder-overview__catalog-top h4 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.45;
+  color: #0f172a;
+}
+
+.feishu-folder-overview__catalog-top p {
+  margin: 8px 0 0;
   font-size: 13px;
-  line-height: 1.55;
-  color: #101828;
+  line-height: 1.72;
+  color: #475467;
+}
+
+.feishu-folder-overview__catalog-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.05);
+  color: #334155;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.feishu-folder-overview__catalog-kind i {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: rgba(15, 159, 110, 0.12);
+  color: #0d7a53;
+  font-style: normal;
+  font-size: 10px;
+}
+
+.feishu-folder-overview__catalog-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 14px;
+}
+
+.feishu-folder-overview__catalog-text {
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #64748b;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.feishu-folder-overview__section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.feishu-folder-overview__section-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.feishu-folder-overview__section-head h3 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 800;
-  color: #101828;
-}
-
-.feishu-folder-overview__section-head span {
-  font-size: 11px;
-  color: #667085;
-}
-
-.feishu-folder-overview__item-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 12px;
-}
-
-.feishu-folder-overview__item-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 15px;
-}
-
-.feishu-folder-overview__item-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.feishu-folder-overview__item-top h4 {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
-  color: #101828;
-}
-
-.feishu-folder-overview__item-kind {
-  flex: none;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: rgba(14, 203, 129, 0.08);
-  color: #0d7a53;
-  font-size: 10px;
-  font-weight: 700;
-}
-
-.feishu-folder-overview__item-text {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.6;
-  color: #667085;
-  word-break: break-word;
-}
-
-.feishu-folder-overview__item-link {
-  font-size: 11px;
-  font-weight: 700;
+.feishu-folder-overview__catalog-link,
+.feishu-folder-overview__download-link,
+.feishu-folder-overview__summary-links a {
   color: #0f9f6e;
   text-decoration: none;
+  font-size: 12px;
+  font-weight: 700;
 }
 
-.feishu-folder-overview__item-link:hover {
+.feishu-folder-overview__catalog-link:hover,
+.feishu-folder-overview__download-link:hover,
+.feishu-folder-overview__summary-links a:hover {
   text-decoration: underline;
 }
 
-.feishu-folder-overview__empty {
-  padding: 18px;
-  border-radius: 18px;
-  border: 1px dashed rgba(15, 159, 110, 0.18);
-  color: #667085;
-  font-size: 13px;
-  background: rgba(255, 255, 255, 0.92);
+.feishu-folder-overview__intel-card {
+  padding: 16px;
 }
 
-.feishu-folder-overview__block-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 12px;
+.feishu-folder-overview__intel-card--lead {
+  background: linear-gradient(135deg, rgba(15, 159, 110, 0.94), rgba(37, 99, 235, 0.94));
+  color: #fff;
+  border-color: transparent;
 }
 
-.feishu-folder-overview__block-card {
-  padding: 15px;
+.feishu-folder-overview__intel-card--lead .feishu-folder-overview__intel-label,
+.feishu-folder-overview__intel-card--lead p {
+  color: rgba(255, 255, 255, 0.78);
 }
 
-.feishu-folder-overview__block-card strong {
+.feishu-folder-overview__intel-card--lead strong {
   display: block;
-  margin-bottom: 8px;
+  margin-top: 10px;
+  font-size: 24px;
+  line-height: 1.18;
+}
+
+.feishu-folder-overview__intel-card--lead p {
+  margin: 10px 0 0;
   font-size: 13px;
-  color: #101828;
+  line-height: 1.75;
 }
 
-.feishu-folder-overview__block-card p {
+.feishu-folder-overview__intel-title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.feishu-folder-overview__intel-title h4 {
   margin: 0;
-  font-size: 12px;
-  line-height: 1.65;
-  color: #667085;
+  font-size: 15px;
+  color: #0f172a;
 }
 
-@media (max-width: 1180px) {
+.feishu-folder-overview__intel-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.feishu-folder-overview__intel-tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.feishu-folder-overview__intel-tag--emerald {
+  background: rgba(16, 185, 129, 0.1);
+  color: #047857;
+}
+
+.feishu-folder-overview__intel-tag--slate {
+  background: rgba(100, 116, 139, 0.12);
+  color: #334155;
+}
+
+.feishu-folder-overview__intel-tag--amber {
+  background: rgba(245, 158, 11, 0.12);
+  color: #b45309;
+}
+
+.feishu-folder-overview__intel-tag--sky {
+  background: rgba(14, 165, 233, 0.12);
+  color: #0369a1;
+}
+
+.feishu-folder-overview__intel-tag--violet {
+  background: rgba(139, 92, 246, 0.12);
+  color: #6d28d9;
+}
+
+.feishu-folder-overview__intel-tag--rose {
+  background: rgba(244, 63, 94, 0.12);
+  color: #be123c;
+}
+
+.feishu-folder-overview__intel-tag--teal {
+  background: rgba(20, 184, 166, 0.12);
+  color: #0f766e;
+}
+
+.feishu-folder-overview__intel-tag--neutral {
+  background: rgba(15, 23, 42, 0.06);
+  color: #334155;
+}
+
+.feishu-folder-overview__summary-card {
+  padding: 14px;
+  border-radius: 16px;
+  background: rgba(248, 250, 252, 0.92);
+  border: 1px solid rgba(226, 232, 240, 0.86);
+}
+
+.feishu-folder-overview__summary-card strong {
+  display: block;
+  font-size: 14px;
+  color: #0f172a;
+}
+
+.feishu-folder-overview__summary-card p,
+.feishu-folder-overview__intel-card p {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.72;
+  color: #475467;
+}
+
+.feishu-folder-overview__summary-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.feishu-folder-overview__download-link {
+  display: inline-flex;
+  margin-top: 12px;
+}
+
+.feishu-folder-overview__empty,
+.feishu-folder-overview__footnote {
+  font-size: 13px;
+  line-height: 1.7;
+  color: #64748b;
+}
+
+.feishu-folder-overview__empty {
+  padding: 16px;
+  border-radius: 18px;
+  border: 1px dashed rgba(15, 159, 110, 0.24);
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.feishu-folder-overview__footnote {
+  margin: 14px 0 0;
+}
+
+@media (max-width: 1280px) {
+  .feishu-folder-overview__hero,
+  .feishu-folder-overview__dashboard {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 860px) {
+  .feishu-folder-overview {
+    padding: 16px;
+  }
+
   .feishu-folder-overview__hero {
+    padding: 20px;
+  }
+
+  .feishu-folder-overview__hero-meta {
     grid-template-columns: 1fr;
   }
 
-  .feishu-folder-overview__actions {
+  .feishu-folder-overview__hero-actions,
+  .feishu-folder-overview__catalog-top,
+  .feishu-folder-overview__catalog-foot {
+    flex-direction: column;
     align-items: flex-start;
   }
 
-  .feishu-folder-overview__meta-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 720px) {
-  .feishu-folder-overview {
-    padding: 14px;
-  }
-
-  .feishu-folder-overview__hero {
-    padding: 18px;
-  }
-
-  .feishu-folder-overview__meta-grid {
+  .feishu-folder-overview__catalog-item {
     grid-template-columns: 1fr;
+  }
+
+  .feishu-folder-overview__catalog-index {
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
   }
 }
 </style>

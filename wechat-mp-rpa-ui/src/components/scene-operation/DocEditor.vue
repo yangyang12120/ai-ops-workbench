@@ -107,12 +107,31 @@ const activeDocSourceText = computed(() =>
 )
 const activeDocImportSource = computed(() => activeDocContent.value?.importSource || {})
 const activeDocImportSummary = computed(() => activeDocImportSource.value?.summary || {})
+
+function looksLikeFolderImportContent(content) {
+  if (!content) return false
+
+  const importSource = content.importSource || {}
+  if (importSource.linkType === 'folder' || String(importSource.method || '').startsWith('browser-folder')) {
+    return true
+  }
+
+  const blob = `${content.html || ''}\n${content.text || ''}`
+  if (!blob.trim()) return false
+
+  return /Imported from Feishu shared folder/i.test(blob)
+    || /Only the first \d+ importable items were processed/i.test(blob)
+    || /No importable files were detected in this folder view/i.test(blob)
+    || (
+      /<ul[\s>]/i.test(blob)
+      && /<(h1|h2|h3|section)[\s>]/i.test(blob)
+      && /\((folder|file|sheets?|doc|wiki|external|link)\)/i.test(blob)
+    )
+}
+
 const activeDocIsFolderImport = computed(() => (
   activeDoc.value?.source === 'feishu'
-  && (
-    activeDocImportSource.value?.linkType === 'folder'
-    || String(activeDocImportSource.value?.method || '').startsWith('browser-folder')
-  )
+  && looksLikeFolderImportContent(activeDocContent.value)
 ))
 const activeDocSummaryText = computed(() => {
   if (!activeDoc.value) return '选择文档后即可继续编辑'
@@ -556,6 +575,7 @@ async function selectDoc(docId) {
 
   syncFeedback.value = ''
   activeDocId.value = docId
+  showImportedRawView.value = false
 
   // 加载文档内容
   try {
