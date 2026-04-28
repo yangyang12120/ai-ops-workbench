@@ -31,6 +31,7 @@ import TableCell from '@tiptap/extension-table-cell'
 import TableHeader from '@tiptap/extension-table-header'
 import { tokenStorage } from '../../services/http.js'
 import DocEditorFeishuBindModal from './DocEditorFeishuBindModal.vue'
+import DocEditorImportOverview from './DocEditorImportOverview.vue'
 import DocEditorSidebar from './DocEditorSidebar.vue'
 import DocEditorWorkspaceHero from './DocEditorWorkspaceHero.vue'
 
@@ -38,10 +39,12 @@ import DocEditorWorkspaceHero from './DocEditorWorkspaceHero.vue'
 const docs = ref([])
 const docsLoading = ref(true)
 const activeDocId = ref(null)
+const activeDocContent = ref(null)
 const saving = ref(false)
 const syncing = ref(false)
 const syncFeedback = ref('')
 const lastSyncFromFeishu = ref(null) // 飞书同步时间戳
+const showImportedRawView = ref(false)
 
 // ── 新建文档弹窗 ──────────────────────────────────────────────
 const showNewDocModal = ref(false)
@@ -559,6 +562,7 @@ async function selectDoc(docId) {
     const res = await fetch(`/api/feishu/docs/${encodeURIComponent(docId)}/content`)
     if (res.ok) {
       const json = await res.json()
+      activeDocContent.value = json
       const html = json?.html || json?.content || '<p>空文档</p>'
       if (editor.value) {
         editor.value.commands.setContent(html)
@@ -566,6 +570,7 @@ async function selectDoc(docId) {
     }
   } catch (e) {
     console.error('[DocEditor] loadDocContent failed:', e)
+    activeDocContent.value = null
     if (editor.value) editor.value.commands.setContent('<p>加载文档内容失败</p>')
   }
 }
@@ -659,6 +664,8 @@ async function doBindSingleDoc(url) {
           syncFeedback.value = json.message || '文件夹同步已转入后台处理，完成后当前页面会自动刷新内容'
         } else if (json.content) {
           activeDocId.value = newDoc.id
+          activeDocContent.value = json.content
+          showImportedRawView.value = false
           if (editor.value) {
             editor.value.commands.setContent(json.content.html || '')
           }
@@ -799,6 +806,9 @@ async function syncFromFeishu(targetDocId = activeDocId.value) {
         if (json.data) {
           upsertDocMeta(json.data)
         }
+        if (json.content) {
+          activeDocContent.value = json.content
+        }
         if (json.content && targetDocId === activeDocId.value && editor.value) {
           editor.value.commands.setContent(json.content.html || '')
         }
@@ -806,6 +816,8 @@ async function syncFromFeishu(targetDocId = activeDocId.value) {
         return true
       }
       if (json.ok && json.content) {
+        activeDocContent.value = json.content
+        showImportedRawView.value = false
         // 更新编辑器内容
         if (targetDocId === activeDocId.value && editor.value) {
           editor.value.commands.setContent(json.content.html || '')
