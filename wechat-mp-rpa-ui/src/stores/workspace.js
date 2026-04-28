@@ -11,6 +11,7 @@
 
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
+import { openAiExtractStream } from '../services/aiStream.js'
 
 export const useWorkspaceStore = defineStore('workspace', () => {
   // ─────────────────────────────────────────────
@@ -405,21 +406,16 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     signal?.throwIfAborted?.()
 
     try {
-      const res = await fetch('/api/v1/ai/extract', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: instruction.trim(),
-          file_ids: selectedFiles.value.map(f => f.id),
-        }),
+      const res = await openAiExtractStream({
+        prompt: instruction.trim(),
+        files: selectedFiles.value,
+        context: {
+          scene: activeScene.value,
+          activePage: activePage.value,
+          selectedFilesCount: selectedFiles.value.length,
+        },
         signal,
       })
-
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
-        aiStreamText.value = `❌ ${err.error || '请求失败'}`
-        return
-      }
 
       const reader = res.body.getReader()
       const decoder = new TextDecoder()

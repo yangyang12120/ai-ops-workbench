@@ -14,6 +14,7 @@
 import { ref, computed, nextTick, watch, onBeforeUnmount } from 'vue'
 import { marked } from 'marked'
 import { useWorkspaceStore } from '../stores/workspace.js'
+import { openAiExtractStream } from '../services/aiStream.js'
 import { queueKanbanCards } from '../services/operationTaskSync.js'
 
 const ws = useWorkspaceStore()
@@ -264,26 +265,16 @@ async function doSend(text, strategyId = null) {
   scrollToBottom()
 
   try {
-    const res = await fetch('/api/v1/ai/extract', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        prompt: text,
-        file_ids: ws.selectedFiles.map(f => f.id),
-        context: {
-          scene: ws.activeScene,
-          activePage: ws.activePage,
-          selectedFilesCount: ws.selectedFiles.length,
-        },
-      }),
+    const res = await openAiExtractStream({
+      prompt: text,
+      files: ws.selectedFiles,
+      context: {
+        scene: ws.activeScene,
+        activePage: ws.activePage,
+        selectedFilesCount: ws.selectedFiles.length,
+      },
       signal: abortCtrl.value.signal,
     })
-
-    if (!res.ok) {
-      aiMsg.content = '❌ 请求失败，请稍后重试。'
-      copilotState.value = 'COMPLETED'
-      return
-    }
 
     // 首 token 到达 → 切换到 STREAMING
     copilotState.value = 'STREAMING'
