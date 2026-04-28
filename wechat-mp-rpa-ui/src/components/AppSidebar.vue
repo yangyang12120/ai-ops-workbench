@@ -144,13 +144,15 @@ const navItems = computed(() =>
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  padding: 6px 4px;
+  gap: 4px;
+  padding: 7px 6px;
   border-radius: 9px;
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
   color: rgba(148, 163, 184, 0.5);
   background: transparent;
   border: 1px solid transparent;

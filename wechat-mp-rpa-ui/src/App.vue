@@ -158,10 +158,10 @@ onUnmounted(() => {
 
 <!-- ═══ 全局样式（非 scoped）— body 级场景覆盖 ═══ -->
 <style>
-/* 公关模式侧边栏收窄：200→140px */
+/* 公关模式侧边栏：保持 200px，不再收窄 */
 body.scene-operation .app-sidebar {
-  width: 180px !important;
-  padding: 16px 10px !important;
+  width: 200px !important;
+  padding: 16px 12px !important;
   background: rgba(255, 255, 255, 0.85) !important;
   backdrop-filter: blur(20px) saturate(140%) !important;
   -webkit-backdrop-filter: blur(20px) saturate(140%) !important;
@@ -171,21 +171,21 @@ body.scene-operation .app-sidebar {
 
 /* 公关模式导航项适配 */
 body.scene-operation .app-sidebar__item {
-  padding: 9px 12px !important;
-  gap: 9px !important;
+  padding: 9px 14px !important;
+  gap: 10px !important;
   font-size: 13px !important;
 }
 
 /* 公关模式 AI 助理入口同步适配 */
 body.scene-operation .app-sidebar__ai-entry {
-  padding: 9px 12px !important;
-  gap: 9px !important;
+  padding: 9px 14px !important;
+  gap: 10px !important;
   font-size: 13px !important;
 }
 
 /* 公关模式工作区同步释放空间 */
 body.scene-operation .app-workspace {
-  padding-left: 200px !important;
+  padding-left: 220px !important;
 }
 
 /* 公关模式子组件撑满工作区高度 */
