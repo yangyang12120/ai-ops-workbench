@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 const props = defineProps({
   doc: { type: Object, default: null },
@@ -80,6 +80,12 @@ function kindTone(kind = '') {
   return tones[normalizeKind(kind)] || 'neutral'
 }
 
+function clampText(value = '', max = 220) {
+  const normalized = cleanText(value)
+  if (!normalized) return ''
+  return normalized.length > max ? `${normalized.slice(0, max)}...` : normalized
+}
+
 function collectLinks(node) {
   return Array.from(node.querySelectorAll('a'))
     .map((link, index) => {
@@ -98,6 +104,7 @@ function pushSection(sections, currentSection) {
     title: currentSection.title,
     excerpt: excerpt || '暂未提取到更完整的内容摘要，可以切换到原始长文查看。',
     links: currentSection.links.slice(0, 3),
+    html: (currentSection.htmlParts || []).join('').trim(),
   })
 }
 
@@ -166,6 +173,7 @@ function parseFolderHtml(html) {
         title: cleanText(node.textContent) || `内容块 ${sections.length + 1}`,
         excerpt: '',
         links: [],
+        htmlParts: [],
       }
       return
     }
@@ -182,6 +190,10 @@ function parseFolderHtml(html) {
     const links = collectLinks(node)
     if (links.length) {
       currentSection.links.push(...links)
+    }
+
+    if (typeof node.outerHTML === 'string') {
+      currentSection.htmlParts.push(node.outerHTML)
     }
   })
 
@@ -204,9 +216,33 @@ const overview = computed(() => {
     ? importSource.items
     : parsed.items
 
+  const sections = parsed.sections.map((section, index) => ({
+    key: section.key || `section-${index + 1}`,
+    title: cleanText(section.title) || `内容摘要 ${index + 1}`,
+    excerpt: cleanText(section.excerpt),
+    links: Array.isArray(section.links) ? section.links : [],
+    html: String(section.html || ''),
+  }))
+
+  const titleBuckets = new Map()
+  sections.forEach((section) => {
+    const key = cleanText(section.title).toLowerCase()
+    const bucket = titleBuckets.get(key) || []
+    bucket.push(section)
+    titleBuckets.set(key, bucket)
+  })
+
   const items = rawItems.map((item, index) => {
     const title = cleanText(item.title || item.name || item.text || '') || `条目 ${index + 1}`
     const kind = normalizeKind(item.kind)
+    const titleKey = title.toLowerCase()
+    const bucket = titleBuckets.get(titleKey) || []
+    const matchedSection = bucket.shift() || sections[index] || null
+    if (bucket.length) {
+      titleBuckets.set(titleKey, bucket)
+    } else if (titleBuckets.has(titleKey)) {
+      titleBuckets.delete(titleKey)
+    }
     const note = cleanText(
       item.note
       || item.description
@@ -226,15 +262,19 @@ const overview = computed(() => {
       tone: kindTone(kind),
       note,
       text: cleanText(item.text || title),
+      summary: clampText(item.summary || matchedSection?.excerpt || note || item.text || title, 240),
+      contentHtml: String(item.html || matchedSection?.html || ''),
+      contentText: cleanText(item.text || matchedSection?.excerpt || ''),
+      fileName: cleanText(item.fileName || ''),
+      fileUrl: item.fileUrl || '',
+      parser: cleanText(item.parser || ''),
+      method: cleanText(item.method || ''),
+      linkType: cleanText(item.linkType || kind),
+      hasLocalContent: Boolean(item.hasLocalContent || item.html || matchedSection?.html || item.text || matchedSection?.excerpt || item.fileUrl),
+      error: cleanText(item.error || ''),
+      importedAt: cleanText(item.importedAt || ''),
     }
   })
-
-  const sections = parsed.sections.map((section, index) => ({
-    key: section.key || `section-${index + 1}`,
-    title: cleanText(section.title) || `内容摘要 ${index + 1}`,
-    excerpt: cleanText(section.excerpt),
-    links: Array.isArray(section.links) ? section.links : [],
-  }))
 
   return {
     title: parsed.title || props.doc?.title || 'Feishu Shared Link',
@@ -259,6 +299,29 @@ const overview = computed(() => {
 const visibleItems = computed(() => overview.value.items.slice(0, 12))
 const visibleSections = computed(() => overview.value.sections.slice(0, 5))
 const remainingItemCount = computed(() => Math.max(overview.value.items.length - visibleItems.value.length, 0))
+const selectedItemKey = ref('')
+
+watch(
+  visibleItems,
+  (items) => {
+    if (!items.length) {
+      selectedItemKey.value = ''
+      return
+    }
+
+    if (!items.some((item) => item.key === selectedItemKey.value)) {
+      const preferred = items.find((item) => item.hasLocalContent) || items[0]
+      selectedItemKey.value = preferred.key
+    }
+  },
+  { immediate: true },
+)
+
+const selectedItem = computed(() => (
+  visibleItems.value.find((item) => item.key === selectedItemKey.value)
+  || visibleItems.value[0]
+  || null
+))
 
 const sourceLabel = computed(() => {
   if (overview.value.method === 'browser-folder-download') return '下载导入'
@@ -370,14 +433,22 @@ const sourceMeta = computed(() => [
             v-for="item in visibleItems"
             :key="item.key"
             class="feishu-folder-overview__catalog-item"
-            :class="`feishu-folder-overview__catalog-item--${item.tone}`"
+            :class="[
+              `feishu-folder-overview__catalog-item--${item.tone}`,
+              { 'feishu-folder-overview__catalog-item--active': selectedItem?.key === item.key },
+            ]"
+            role="button"
+            tabindex="0"
+            @click="selectedItemKey = item.key"
+            @keydown.enter.prevent="selectedItemKey = item.key"
+            @keydown.space.prevent="selectedItemKey = item.key"
           >
             <div class="feishu-folder-overview__catalog-index">{{ item.index }}</div>
             <div class="feishu-folder-overview__catalog-main">
               <div class="feishu-folder-overview__catalog-top">
                 <div>
                   <h4>{{ item.title }}</h4>
-                  <p>{{ item.note || '来自飞书共享目录的导入条目，可继续打开原始链接查看。' }}</p>
+                  <p>{{ item.summary || item.note || '来自飞书共享目录的导入条目，可直接查看本地留存内容。' }}</p>
                 </div>
                 <span class="feishu-folder-overview__catalog-kind">
                   <i>{{ item.kindGlyph }}</i>
@@ -386,13 +457,16 @@ const sourceMeta = computed(() => [
               </div>
 
               <div class="feishu-folder-overview__catalog-foot">
-                <span class="feishu-folder-overview__catalog-text">{{ item.text }}</span>
+                <span class="feishu-folder-overview__catalog-text">
+                  {{ item.hasLocalContent ? '已生成本地留存，可直接在右侧查看。' : (item.error || '暂未留存本地内容。') }}
+                </span>
                 <a
                   v-if="item.href"
                   :href="item.href"
                   target="_blank"
                   rel="noopener noreferrer"
                   class="feishu-folder-overview__catalog-link"
+                  @click.stop
                 >
                   打开原链
                 </a>
@@ -425,6 +499,59 @@ const sourceMeta = computed(() => [
         </div>
 
         <div class="feishu-folder-overview__intel-stack">
+          <article v-if="selectedItem" class="feishu-folder-overview__intel-card feishu-folder-overview__detail-card">
+            <div class="feishu-folder-overview__intel-title">
+              <div>
+                <span class="feishu-folder-overview__intel-label">Local Snapshot</span>
+                <h4 class="feishu-folder-overview__detail-title">{{ selectedItem.title }}</h4>
+              </div>
+              <span>{{ selectedItem.kindLabel }}</span>
+            </div>
+
+            <p class="feishu-folder-overview__detail-summary">
+              {{ selectedItem.summary || '当前目录项没有额外摘要，建议查看原始长文或重新同步。' }}
+            </p>
+
+            <div class="feishu-folder-overview__detail-actions">
+              <a
+                v-if="selectedItem.href"
+                :href="selectedItem.href"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="feishu-folder-overview__download-link"
+              >
+                打开原链
+              </a>
+              <a
+                v-if="selectedItem.fileUrl"
+                :href="selectedItem.fileUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="feishu-folder-overview__download-link"
+              >
+                打开留存附件
+              </a>
+            </div>
+
+            <div v-if="selectedItem.error" class="feishu-folder-overview__detail-error">
+              {{ selectedItem.error }}
+            </div>
+
+            <div
+              v-else-if="selectedItem.contentHtml"
+              class="feishu-folder-overview__detail-body"
+              v-html="selectedItem.contentHtml"
+            />
+
+            <div v-else-if="selectedItem.contentText" class="feishu-folder-overview__detail-plain">
+              {{ selectedItem.contentText }}
+            </div>
+
+            <div v-else class="feishu-folder-overview__detail-empty">
+              这个目录项目前还没有完整本地留存内容，可以先保留当前目录概览，再按需重新同步。
+            </div>
+          </article>
+
           <article v-if="primaryItem" class="feishu-folder-overview__intel-card feishu-folder-overview__intel-card--lead">
             <span class="feishu-folder-overview__intel-label">优先关注</span>
             <strong>{{ primaryItem.title }}</strong>
@@ -756,6 +883,21 @@ const sourceMeta = computed(() => [
   border-radius: 20px;
   border: 1px solid rgba(226, 232, 240, 0.9);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(248, 250, 252, 0.94));
+  cursor: pointer;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.feishu-folder-overview__catalog-item:hover,
+.feishu-folder-overview__catalog-item:focus-visible {
+  transform: translateY(-1px);
+  border-color: rgba(15, 159, 110, 0.2);
+  box-shadow: 0 16px 32px rgba(15, 23, 42, 0.08);
+  outline: none;
+}
+
+.feishu-folder-overview__catalog-item--active {
+  border-color: rgba(15, 159, 110, 0.28);
+  box-shadow: 0 18px 34px rgba(15, 159, 110, 0.12);
 }
 
 .feishu-folder-overview__catalog-item--emerald {
@@ -884,6 +1026,114 @@ const sourceMeta = computed(() => [
 
 .feishu-folder-overview__intel-card {
   padding: 16px;
+}
+
+.feishu-folder-overview__detail-card {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(247, 250, 252, 0.98));
+}
+
+.feishu-folder-overview__detail-title {
+  margin: 6px 0 0;
+  font-size: 20px;
+  line-height: 1.2;
+  color: #0f172a;
+}
+
+.feishu-folder-overview__detail-summary {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.75;
+  color: #475467;
+}
+
+.feishu-folder-overview__detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.feishu-folder-overview__detail-error,
+.feishu-folder-overview__detail-empty,
+.feishu-folder-overview__detail-plain {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 16px;
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.feishu-folder-overview__detail-error {
+  background: rgba(254, 242, 242, 0.96);
+  border: 1px solid rgba(248, 113, 113, 0.18);
+  color: #b42318;
+}
+
+.feishu-folder-overview__detail-empty {
+  background: rgba(248, 250, 252, 0.96);
+  border: 1px dashed rgba(148, 163, 184, 0.32);
+  color: #64748b;
+}
+
+.feishu-folder-overview__detail-plain {
+  background: rgba(248, 250, 252, 0.96);
+  border: 1px solid rgba(226, 232, 240, 0.8);
+  color: #334155;
+  white-space: pre-wrap;
+}
+
+.feishu-folder-overview__detail-body {
+  margin-top: 14px;
+  padding: 16px 18px;
+  max-height: 520px;
+  overflow: auto;
+  border-radius: 18px;
+  border: 1px solid rgba(226, 232, 240, 0.86);
+  background: rgba(255, 255, 255, 0.98);
+}
+
+.feishu-folder-overview__detail-body :deep(h1),
+.feishu-folder-overview__detail-body :deep(h2),
+.feishu-folder-overview__detail-body :deep(h3) {
+  color: #0f172a;
+  line-height: 1.25;
+}
+
+.feishu-folder-overview__detail-body :deep(h1) {
+  margin: 0 0 16px;
+  font-size: 26px;
+}
+
+.feishu-folder-overview__detail-body :deep(h2) {
+  margin: 18px 0 10px;
+  font-size: 20px;
+}
+
+.feishu-folder-overview__detail-body :deep(h3) {
+  margin: 14px 0 8px;
+  font-size: 16px;
+}
+
+.feishu-folder-overview__detail-body :deep(p),
+.feishu-folder-overview__detail-body :deep(li) {
+  font-size: 13px;
+  line-height: 1.8;
+  color: #334155;
+}
+
+.feishu-folder-overview__detail-body :deep(ul),
+.feishu-folder-overview__detail-body :deep(ol) {
+  padding-left: 20px;
+}
+
+.feishu-folder-overview__detail-body :deep(img) {
+  max-width: 100%;
+  border-radius: 14px;
+  margin: 10px 0;
+}
+
+.feishu-folder-overview__detail-body :deep(a) {
+  color: #0f9f6e;
 }
 
 .feishu-folder-overview__intel-card--lead {
