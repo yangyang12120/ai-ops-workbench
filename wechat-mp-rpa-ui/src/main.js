@@ -4,6 +4,13 @@ import { useWorkspaceStore } from './stores/workspace.js'
 import App from './App.vue'
 import './style.css'
 
+// ── /login 路径重定向到独立登录页 ──
+// SPA 的 try_files 回退会让 /login 也加载 index.html，
+// 但用户期望看到独立的 login.html 页面。
+if (location.pathname === '/login' && !location.pathname.endsWith('.html')) {
+  location.replace('/login.html')
+}
+
 ;(async () => {
   let needsLogin = true
   let serverActiveScene = null
