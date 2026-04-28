@@ -15,6 +15,7 @@ import { ref, computed, nextTick, watch, onBeforeUnmount } from 'vue'
 import { marked } from 'marked'
 import { useWorkspaceStore } from '../stores/workspace.js'
 import { openAiExtractStream } from '../services/aiStream.js'
+import { clearAiMemory, loadAiMemory, saveAiMemory } from '../services/aiMemory.js'
 import { queueKanbanCards } from '../services/operationTaskSync.js'
 
 const ws = useWorkspaceStore()
@@ -59,12 +60,27 @@ function getAssistantIntro(scene = ws.activeScene) {
   return (ASSISTANT_PROFILES[scene] || ASSISTANT_PROFILES.operation).intro
 }
 
-const messages = ref([
-  { role: 'assistant', content: getAssistantIntro(), strategyId: null, kanbanCards: null, pushed: false },
-])
+const MEMORY_SCOPE = 'copilot'
+
+function buildDefaultMessages(scene = ws.activeScene) {
+  return [
+    {
+      role: 'assistant',
+      content: getAssistantIntro(scene),
+      strategyId: null,
+      kanbanCards: null,
+      pushed: false,
+      createdAt: new Date().toISOString(),
+    },
+  ]
+}
+
+const messages = ref(buildDefaultMessages())
 const isStreaming = ref(false)
 const abortCtrl = ref(null)
 const chatBody = ref(null)
+const memoryLoaded = ref(false)
+const memorySaving = ref(false)
 
 // ── 首次打开标记（触发阻尼动画） ──
 const hasOpenedOnce = ref(false)
@@ -113,6 +129,9 @@ watch(() => ws.activeScene, (newScene, oldScene) => {
 watch(panelOpen, (open) => {
   if (open && !hasOpenedOnce.value) {
     hasOpenedOnce.value = true
+  }
+  if (open) {
+    loadMemoryOnce()
   }
 })
 
@@ -249,6 +268,7 @@ function feedStrategy(strategy) {
 async function doSend(text, strategyId = null) {
   if (!text || isStreaming.value) return
   panelOpen.value = true
+  await loadMemoryOnce()
 
   // 关闭开场白，切换到 THINKING
   greetingDismissed.value = true
@@ -272,6 +292,7 @@ async function doSend(text, strategyId = null) {
         scene: ws.activeScene,
         activePage: ws.activePage,
         selectedFilesCount: ws.selectedFiles.length,
+        memoryScope: MEMORY_SCOPE,
       },
       signal: abortCtrl.value.signal,
     })
@@ -329,6 +350,7 @@ async function doSend(text, strategyId = null) {
         aiMsg.kanbanCards = parseKanbanCards(aiMsg.content, strategyId)
       }
     }
+    persistMemory()
   }
 }
 
@@ -391,6 +413,45 @@ function pushToKanban(msg) {
   if (!msg.kanbanCards?.length) return
   queueKanbanCards(msg.kanbanCards, { source: 'ai' })
   msg.pushed = true
+  persistMemory()
+}
+
+async function loadMemoryOnce(force = false) {
+  if (memoryLoaded.value && !force) return
+  try {
+    const savedMessages = await loadAiMemory(MEMORY_SCOPE)
+    if (savedMessages.length) {
+      messages.value = savedMessages
+    } else if (!messages.value.length) {
+      messages.value = buildDefaultMessages()
+    }
+  } catch {
+    if (!messages.value.length) messages.value = buildDefaultMessages()
+  } finally {
+    memoryLoaded.value = true
+    await nextTick()
+    scrollToBottom()
+  }
+}
+
+async function persistMemory() {
+  if (!memoryLoaded.value) memoryLoaded.value = true
+  memorySaving.value = true
+  try {
+    await saveAiMemory(MEMORY_SCOPE, messages.value)
+  } finally {
+    memorySaving.value = false
+  }
+}
+
+async function clearMemory() {
+  if (isStreaming.value) return
+  await clearAiMemory(MEMORY_SCOPE)
+  messages.value = buildDefaultMessages()
+  greetingData.value = null
+  greetingDismissed.value = true
+  copilotState.value = 'IDLE'
+  memoryLoaded.value = true
 }
 
 function normalizeAiTextChunk(value) {
@@ -448,11 +509,19 @@ onBeforeUnmount(() => {
               {{ greetingData?.emoji || '👋' }} 场景已就绪
             </span>
           </div>
-          <button class="copilot-panel__close" @click="closePanel">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-            </svg>
-          </button>
+          <div class="copilot-panel__tools">
+            <span class="copilot-panel__memory" :class="{ 'copilot-panel__memory--saving': memorySaving }">
+              {{ memorySaving ? '记忆保存中' : '记忆已开启' }}
+            </span>
+            <button class="copilot-panel__tool-btn" :disabled="isStreaming" title="清空当前用户的 AI 对话记忆" @click="clearMemory">
+              清空
+            </button>
+            <button class="copilot-panel__close" @click="closePanel">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+              </svg>
+            </button>
+          </div>
         </div>
 
         <!-- ── 开场白横幅 — Copilot Protocol §3 ── -->
@@ -726,6 +795,49 @@ body.scene-operation .copilot-overlay {
   font-size: var(--text-sm, 11px);
   color: var(--brand, #F0B90B);
   font-weight: var(--weight-medium, 500);
+}
+.copilot-panel__tools {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+}
+.copilot-panel__memory {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1, 4px);
+  padding: 4px 8px;
+  border-radius: var(--radius-full, 999px);
+  background: var(--brand-dim, rgba(240, 185, 11, 0.08));
+  color: var(--brand, #F0B90B);
+  border: 1px solid var(--brand-border, rgba(240, 185, 11, 0.16));
+  font-size: var(--text-sm, 11px);
+  font-weight: var(--weight-semibold, 600);
+}
+.copilot-panel__memory::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.86;
+}
+.copilot-panel__memory--saving::before {
+  animation: dot-pulse 1.2s ease-in-out infinite;
+}
+.copilot-panel__tool-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-full, 999px);
+  color: var(--text-secondary, #848E9C);
+  background: var(--bg-surface, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.06));
+  cursor: pointer;
+  font-size: var(--text-sm, 11px);
+  font-weight: var(--weight-semibold, 600);
+}
+.copilot-panel__tool-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 .copilot-panel__close {
   width: 32px;
@@ -1231,6 +1343,20 @@ body.scene-operation .copilot-panel__dot {
 body.scene-operation .copilot-panel__title { color: #1E2329; }
 body.scene-operation .copilot-panel__close { color: #5E6673; }
 body.scene-operation .copilot-panel__close:hover { color: #1E2329; }
+body.scene-operation .copilot-panel__memory {
+  background: rgba(14, 203, 129, 0.08);
+  color: #0f9f6e;
+  border-color: rgba(14, 203, 129, 0.18);
+}
+body.scene-operation .copilot-panel__tool-btn {
+  background: rgba(15, 23, 42, 0.04);
+  color: #5E6673;
+  border-color: rgba(15, 23, 42, 0.08);
+}
+body.scene-operation .copilot-panel__tool-btn:hover {
+  color: #1E2329;
+  background: rgba(15, 23, 42, 0.06);
+}
 body.scene-operation .copilot-mode-tabs { border-bottom-color: rgba(0, 0, 0, 0.07); }
 body.scene-operation .copilot-mode-tab { color: #848E9C; }
 body.scene-operation .copilot-mode-tab:hover { color: #1E2329; background: rgba(0, 0, 0, 0.03); }

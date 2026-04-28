@@ -37,7 +37,11 @@ const workspaceDir = path.join(projectRoot, "workspace");
 const uploadsDir = path.join(workspaceDir, "uploads");
 const generatedDir = path.join(workspaceDir, "generated");
 const feishuImportDir = path.join(uploadsDir, "feishu-share-imports");
-const uiPreferencesPath = path.join(workspaceDir, "ui-preferences.json");
+const aiMemoryDir = path.join(workspaceDir, "ai-memory");
+// ── UI 偏好：按 session token 隔离存储 ────────────────
+// 每个浏览器登录后拿到独立 token，偏好互不干扰
+const uiPrefsByToken = new Map(); // token → { sceneId: string }
+// 注意：具体读写函数定义在 readUiPreferencesLegacy 之后
 const sessionDir = path.join(projectRoot, "sessions", "chrome-profile");
 const geminiWebSessionDir = path.join(projectRoot, "sessions", "gemini-profile");
 const feishuShareSessionDir = path.join(projectRoot, "sessions", "feishu-share-profile");
@@ -59,17 +63,46 @@ const UI_PASSWORD = process.env.UI_PASSWORD || "change-me-in-env";
 const TOKEN_COOKIE = "mp_token";
 const TOKEN_EXPIRY_MS = 24 * 60 * 60 * 1000; // 24 小时
 
-const activeSessions = new Map(); // token → expiresAt
+const activeSessions = new Map(); // token → { expiresAt, ip }
 
 function generateToken() {
   return crypto.randomBytes(32).toString("hex");
 }
 
+/** 从请求中提取客户端真实 IP（兼容 Cloudflare / Nginx 反代） */
+function getClientIp(req) {
+  // Cloudflare 真实 IP 头（最可靠）
+  const cfIp = req.headers["cf-connecting-ip"];
+  if (cfIp) return cfIp.trim();
+  // Nginx 反代标准头
+  const xff = req.headers["x-forwarded-for"];
+  if (xff) return xff.split(",")[0].trim();
+  // Express trust proxy 启用后的 req.ip
+  if (req.ip) return req.ip;
+  // 直连
+  return req.socket?.remoteAddress || "unknown";
+}
+
+/** 踢掉所有与指定 IP 不同的旧 session（同 IP 设备保留） */
+function kickSessionsFromOtherIp(newIp) {
+  const tokensToKick = [];
+  for (const [token, session] of activeSessions) {
+    if (session.ip && session.ip !== newIp) {
+      tokensToKick.push(token);
+    }
+  }
+  for (const token of tokensToKick) {
+    activeSessions.delete(token);
+    uiPrefsByToken.delete(token);
+  }
+  return tokensToKick.length; // 返回踢掉的数量
+}
+
 function isValidToken(token) {
   if (!token) return false;
-  const expiresAt = activeSessions.get(token);
-  if (!expiresAt) return false;
-  if (Date.now() > expiresAt) {
+  const session = activeSessions.get(token);
+  if (!session) return false;
+  if (Date.now() > session.expiresAt) {
     activeSessions.delete(token);
     return false;
   }
@@ -197,6 +230,7 @@ async function ensureBaseDirs() {
   await fs.mkdir(uploadsDir, { recursive: true });
   await fs.mkdir(generatedDir, { recursive: true });
   await fs.mkdir(feishuImportDir, { recursive: true });
+  await fs.mkdir(aiMemoryDir, { recursive: true });
   await fs.mkdir(sessionDir, { recursive: true });
   await fs.mkdir(geminiWebSessionDir, { recursive: true });
   await fs.mkdir(feishuShareSessionDir, { recursive: true });
@@ -212,10 +246,11 @@ async function fileExists(targetPath) {
   }
 }
 
-async function readUiPreferences() {
-  await fs.mkdir(workspaceDir, { recursive: true });
+async function readUiPreferencesLegacy() {
+  // 兼容旧版：启动时读取全局 ui-preferences.json 作为默认值
+  const legacyPath = path.join(workspaceDir, "ui-preferences.json");
   try {
-    const raw = await fs.readFile(uiPreferencesPath, "utf8");
+    const raw = await fs.readFile(legacyPath, "utf8");
     const parsed = JSON.parse(raw);
     return {
       sceneId: typeof parsed?.sceneId === "string" && parsed.sceneId.trim()
@@ -227,15 +262,120 @@ async function readUiPreferences() {
   }
 }
 
-async function writeUiPreferences(nextPreferences = {}) {
-  const current = await readUiPreferences();
-  const merged = {
-    ...current,
-    ...nextPreferences,
-  };
-  await fs.mkdir(workspaceDir, { recursive: true });
-  await fs.writeFile(uiPreferencesPath, JSON.stringify(merged, null, 2), "utf8");
+// ── 启动时加载旧全局偏好作为所有 session 的默认值 ──
+let _legacyPrefsLoaded = false;
+async function getLegacyDefaultPrefs() {
+  if (!_legacyPrefsLoaded) {
+    _legacyPrefsLoaded = true;
+    const legacy = await readUiPreferencesLegacy();
+    // 保存到内存，给新登录用户做默认值
+    uiPrefsByToken.set("__default__", legacy);
+  }
+  return uiPrefsByToken.get("__default__") || { sceneId: "investment" };
+}
+
+function getUiPrefsForToken(token) {
+  if (token && uiPrefsByToken.has(token)) {
+    return { ...uiPrefsByToken.get(token) };
+  }
+  // 未找到则返回默认值（兼容已登录但还没写入偏好的 session）
+  const def = uiPrefsByToken.get("__default__");
+  return def ? { ...def } : { sceneId: "investment" };
+}
+
+function setUiPrefsForToken(token, prefs) {
+  if (!token) return { sceneId: "investment" };
+  const current = getUiPrefsForToken(token);
+  const merged = { ...current, ...prefs };
+  uiPrefsByToken.set(token, merged);
   return merged;
+}
+
+function getSessionForRequest(req) {
+  const token = extractToken(req);
+  const session = token ? activeSessions.get(token) : null;
+  return { token, session };
+}
+
+function getUsernameForRequest(req) {
+  const { session } = getSessionForRequest(req);
+  return ensureString(session?.username, UI_USERNAME) || "default";
+}
+
+function normalizeMemoryScope(value) {
+  return sanitizeName(ensureString(value, "copilot").toLowerCase()) || "copilot";
+}
+
+function getAiMemoryPath(username, scope = "copilot") {
+  const safeUser = sanitizeName(username) || "default";
+  const safeScope = normalizeMemoryScope(scope);
+  return path.join(aiMemoryDir, safeUser, `${safeScope}.json`);
+}
+
+function normalizeAiMemoryMessage(message) {
+  const source = message && typeof message === "object" ? message : {};
+  const role = source.role === "user" ? "user" : "assistant";
+  const content = normalizeImportedText(source.content || "");
+  if (!content) return null;
+
+  return {
+    role,
+    content: content.slice(0, 12000),
+    strategyId: ensureString(source.strategyId || ""),
+    kanbanCards: Array.isArray(source.kanbanCards) ? source.kanbanCards.slice(0, 20) : null,
+    pushed: Boolean(source.pushed),
+    createdAt: ensureString(source.createdAt) || new Date().toISOString(),
+  };
+}
+
+function normalizeAiMemoryMessages(messages, limit = 80) {
+  return (Array.isArray(messages) ? messages : [])
+    .map(normalizeAiMemoryMessage)
+    .filter(Boolean)
+    .slice(-limit);
+}
+
+async function readAiMemory(username, scope = "copilot") {
+  const memoryPath = getAiMemoryPath(username, scope);
+  try {
+    const parsed = JSON.parse(await fs.readFile(memoryPath, "utf8"));
+    return {
+      scope: normalizeMemoryScope(parsed?.scope || scope),
+      username,
+      updatedAt: ensureString(parsed?.updatedAt),
+      messages: normalizeAiMemoryMessages(parsed?.messages, 100),
+    };
+  } catch {
+    return {
+      scope: normalizeMemoryScope(scope),
+      username,
+      updatedAt: "",
+      messages: [],
+    };
+  }
+}
+
+async function writeAiMemory(username, scope = "copilot", messages = []) {
+  const normalized = normalizeAiMemoryMessages(messages, 100);
+  const memoryPath = getAiMemoryPath(username, scope);
+  const payload = {
+    scope: normalizeMemoryScope(scope),
+    username,
+    updatedAt: new Date().toISOString(),
+    messages: normalized,
+  };
+  await fs.mkdir(path.dirname(memoryPath), { recursive: true });
+  await fs.writeFile(memoryPath, JSON.stringify(payload, null, 2), "utf8");
+  return payload;
+}
+
+function buildAiMemoryMessagesForModel(memory) {
+  return normalizeAiMemoryMessages(memory?.messages, 12)
+    .filter((message) => !message.content.startsWith("你好，我是 AI "))
+    .map((message) => ({
+      role: message.role,
+      content: message.content.length > 3000 ? `${message.content.slice(0, 3000)}\n\n... [历史对话已截断]` : message.content,
+    }));
 }
 
 async function listScreenshots(runDir) {
@@ -526,10 +666,10 @@ async function generateCoverViaProvider(options, runDir) {
   });
 }
 
-async function createRuntimeInfo() {
+async function createRuntimeInfo(token) {
   const geminiWebProfileReady = await fileExists(path.join(geminiWebSessionDir, "Default", "Cookies"));
   const feishuShareProfileReady = await fileExists(feishuShareCookiePath);
-  const uiPreferences = await readUiPreferences();
+  const uiPreferences = getUiPrefsForToken(token);
   const activeTask = state.activeTask
     ? {
         id: state.activeTask.id,
@@ -576,20 +716,27 @@ app.use(authMiddleware);
 app.post("/api/auth/login", (req, res) => {
   const { username, password } = req.body ?? {};
   if (username === UI_USERNAME && password === UI_PASSWORD) {
+    const clientIp = getClientIp(req);
+    // 踢掉所有来自不同 IP 的旧 session（同 IP 设备保留，如手机+电脑+平板）
+    const kickedCount = kickSessionsFromOtherIp(clientIp);
+
     const token = generateToken();
-    activeSessions.set(token, Date.now() + TOKEN_EXPIRY_MS);
+    activeSessions.set(token, { expiresAt: Date.now() + TOKEN_EXPIRY_MS, ip: clientIp, username });
     res.setHeader(
       "Set-Cookie",
       `${TOKEN_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${TOKEN_EXPIRY_MS / 1000}`,
     );
-    return res.json({ ok: true });
+    return res.json({ ok: true, kickedSessions: kickedCount });
   }
   res.status(401).json({ ok: false, error: "用户名或密码错误" });
 });
 
 app.post("/api/auth/logout", (req, res) => {
   const token = extractToken(req);
-  if (token) activeSessions.delete(token);
+  if (token) {
+    activeSessions.delete(token);
+    uiPrefsByToken.delete(token); // 清理该 session 的 UI 偏好
+  }
   res.setHeader("Set-Cookie", `${TOKEN_COOKIE}=; Path=/; HttpOnly; Max-Age=0`);
   res.json({ ok: true });
 });
@@ -598,7 +745,8 @@ app.post("/api/auth/logout", (req, res) => {
 app.get("/api/state", async (req, res) => {
   const token = extractToken(req);
   const loggedIn = isValidToken(token);
-  const runtimeInfo = await createRuntimeInfo().catch(() => ({}));
+  await getLegacyDefaultPrefs(); // 确保旧偏好已加载
+  const runtimeInfo = await createRuntimeInfo(token).catch(() => ({}));
   const history = await listRunHistory(8).catch(() => []);
   res.json({
     code: 0,
@@ -615,7 +763,8 @@ app.get("/api/state", async (req, res) => {
 // 放在 static 中间件之前，确保优先匹配。
 app.get("/api/v1/ui-preferences", async (req, res) => {
   try {
-    const data = await readUiPreferences();
+    const token = extractToken(req);
+    const data = getUiPrefsForToken(token);
     res.json({ ok: true, data });
   } catch (error) {
     res.status(500).json({ ok: false, error: error.message });
@@ -624,9 +773,47 @@ app.get("/api/v1/ui-preferences", async (req, res) => {
 
 app.post("/api/v1/ui-preferences", async (req, res) => {
   try {
+    const token = extractToken(req);
     const sceneId = String(req.body?.sceneId ?? "").trim();
-    const data = await writeUiPreferences(sceneId ? { sceneId } : {});
+    const data = setUiPrefsForToken(token, sceneId ? { sceneId } : {});
     res.json({ ok: true, data });
+  } catch (error) {
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
+app.get("/api/v1/ai/memory", async (req, res) => {
+  try {
+    await ensureBaseDirs();
+    const username = getUsernameForRequest(req);
+    const scope = normalizeMemoryScope(req.query.scope);
+    const data = await readAiMemory(username, scope);
+    res.json({ ok: true, data });
+  } catch (error) {
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
+app.post("/api/v1/ai/memory", async (req, res) => {
+  try {
+    await ensureBaseDirs();
+    const username = getUsernameForRequest(req);
+    const scope = normalizeMemoryScope(req.body?.scope);
+    const data = await writeAiMemory(username, scope, req.body?.messages);
+    res.json({ ok: true, data });
+  } catch (error) {
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
+app.delete("/api/v1/ai/memory", async (req, res) => {
+  try {
+    await ensureBaseDirs();
+    const username = getUsernameForRequest(req);
+    const scope = normalizeMemoryScope(req.query.scope || req.body?.scope);
+    const memoryPath = getAiMemoryPath(username, scope);
+    await fs.rm(memoryPath, { force: true });
+    res.json({ ok: true, data: { scope, messages: [] } });
   } catch (error) {
     res.status(500).json({ ok: false, error: error.message });
   }
@@ -1483,9 +1670,13 @@ async function handleAiExtractStream(req, res) {
       return;
     }
 
+    const memoryScope = normalizeMemoryScope(body.context?.memoryScope || body.scope || "copilot");
+    const memory = await readAiMemory(getUsernameForRequest(req), memoryScope);
+    const memoryMessages = buildAiMemoryMessagesForModel(memory);
     const sourceContexts = await loadAiSourceContexts(collectAiFileRefs(body));
     const messages = [
       { role: "system", content: buildAiSystemPrompt(body.context || {}, sourceContexts) },
+      ...memoryMessages,
       ...sourceContexts.map((source) => ({
         role: "user",
         content: `[文件：${source.name} | parser=${source.parser}]\n${source.text}`,
