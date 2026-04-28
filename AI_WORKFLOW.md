@@ -1,5 +1,11 @@
 # AI Workflow
 
+> 先读完整协作手册：
+>
+> - `AI_COLLAB_PLAYBOOK.md`
+>
+> 这份文件保留为轻量入口说明；更完整的规则、路径、禁区和飞书设计原则都在上面的手册里。
+
 This repository is the Git source of truth for the frontend project,
 the tracked backend mirror, and related reports.
 
