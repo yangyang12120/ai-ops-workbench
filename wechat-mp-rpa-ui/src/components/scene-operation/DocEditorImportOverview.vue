@@ -91,7 +91,7 @@ function clampText(value = '', max = 220) {
   return normalized.length > max ? `${normalized.slice(0, max)}...` : normalized
 }
 
-function normalizeStoredFileUrl(value = '') {
+function normalizeStoredFileUrl(value = '', mode = 'download', title = '') {
   const raw = String(value || '').trim()
   if (!raw) return ''
 
@@ -111,6 +111,11 @@ function normalizeStoredFileUrl(value = '') {
 
   if (/^\/?(uploads|generated)\//i.test(pathname)) {
     const localPath = pathname.startsWith('/') ? pathname : `/${pathname}`
+    if (mode === 'view') {
+      const params = new URLSearchParams({ url: localPath })
+      if (title) params.set('title', title)
+      return `/api/v1/files/view?${params.toString()}`
+    }
     return `/api/v1/files/open?download=1&url=${encodeURIComponent(localPath)}`
   }
 
@@ -447,7 +452,8 @@ const overview = computed(() => {
       contentHtml: String(item.html || matchedSection?.html || ''),
       contentText: cleanText(item.text || matchedSection?.excerpt || ''),
       fileName: cleanText(item.fileName || ''),
-      fileUrl: normalizeStoredFileUrl(item.fileUrl || ''),
+      fileUrl: normalizeStoredFileUrl(item.fileUrl || '', 'download', title),
+      fileViewUrl: normalizeStoredFileUrl(item.fileUrl || '', 'view', title),
       rawFileUrl: item.fileUrl || '',
       parser: cleanText(item.parser || ''),
       method: cleanText(item.method || ''),
@@ -471,7 +477,8 @@ const overview = computed(() => {
     },
     sourceUrl: importSource.sourceUrl || props.doc?.feishuUrl || '',
     fileName: importSource.fileName || '',
-    fileUrl: normalizeStoredFileUrl(importSource.fileUrl || ''),
+    fileUrl: normalizeStoredFileUrl(importSource.fileUrl || '', 'download', importSource.fileName || parsed.title || props.doc?.title || ''),
+    fileViewUrl: normalizeStoredFileUrl(importSource.fileUrl || '', 'view', importSource.fileName || parsed.title || props.doc?.title || ''),
     rawFileUrl: importSource.fileUrl || '',
     method: importSource.method || 'browser-folder',
     parser: importSource.parser || 'feishu-folder',
@@ -916,13 +923,22 @@ onBeforeUnmount(() => {
                 打开原链
               </a>
               <a
+                v-if="selectedItem.fileViewUrl"
+                :href="selectedItem.fileViewUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="feishu-folder-overview__download-link"
+              >
+                美化阅读
+              </a>
+              <a
                 v-if="selectedItem.fileUrl"
                 :href="selectedItem.fileUrl"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="feishu-folder-overview__download-link"
               >
-                下载留存附件
+                下载原文件
               </a>
             </div>
 
@@ -932,11 +948,11 @@ onBeforeUnmount(() => {
                 <strong>{{ selectedAttachmentLabel }}</strong>
               </div>
               <a
-                :href="selectedItem.fileUrl"
+                :href="selectedItem.fileViewUrl || selectedItem.fileUrl"
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                下载到本地
+                打开阅读器
               </a>
             </div>
 
@@ -1020,12 +1036,12 @@ onBeforeUnmount(() => {
             </div>
             <p>同步结果中包含附件或导出文件，适合直接下载核对原始资料。</p>
             <a
-              :href="overview.fileUrl"
+              :href="overview.fileViewUrl || overview.fileUrl"
               target="_blank"
               rel="noopener noreferrer"
               class="feishu-folder-overview__download-link"
             >
-              下载 {{ overview.fileName || '导入附件' }}
+              美化阅读 {{ overview.fileName || '导入附件' }}
             </a>
           </article>
         </div>

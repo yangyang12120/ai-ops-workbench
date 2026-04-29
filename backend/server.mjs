@@ -1583,10 +1583,374 @@ async function handleOpenWorkspaceFile(req, res) {
   }
 }
 
+function buildWorkspaceServedUrl(targetPath) {
+  const resolvedPath = path.resolve(targetPath);
+  const roots = [
+    { root: uploadsDir, prefix: "/uploads/" },
+    { root: generatedDir, prefix: "/generated/" },
+  ];
+  for (const item of roots) {
+    const resolvedRoot = path.resolve(item.root);
+    if (resolvedPath === resolvedRoot || resolvedPath.startsWith(`${resolvedRoot}${path.sep}`)) {
+      const relativePath = path.relative(resolvedRoot, resolvedPath);
+      const urlPath = relativePath.split(path.sep).map((segment) => encodeURIComponent(segment)).join("/");
+      return `${item.prefix}${urlPath}`;
+    }
+  }
+  return "";
+}
+
+function sanitizeHtmlForWorkspaceViewer(html) {
+  return ensureString(html)
+    .replace(/<!doctype[\s\S]*?>/gi, "")
+    .replace(/<html[\s\S]*?>/gi, "")
+    .replace(/<\/html>/gi, "")
+    .replace(/<head[\s\S]*?<\/head>/gi, "")
+    .replace(/<body[^>]*>/gi, "")
+    .replace(/<\/body>/gi, "")
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<iframe[\s\S]*?<\/iframe>/gi, "")
+    .replace(/<object[\s\S]*?<\/object>/gi, "")
+    .replace(/<embed[\s\S]*?>/gi, "")
+    .replace(/\son[a-z]+\s*=\s*"[^"]*"/gi, "")
+    .replace(/\son[a-z]+\s*=\s*'[^']*'/gi, "")
+    .replace(/\shref\s*=\s*(['"])\s*javascript:[\s\S]*?\1/gi, " href=\"#\"")
+    .trim();
+}
+
+function buildWorkspaceFileViewerHtml({ title, fileName, parser, fileType, sourceUrl, downloadUrl, html, text }) {
+  const safeTitle = escapeHtml(title || fileName || "留存文件阅读器");
+  const safeFileName = escapeHtml(fileName || "本地留存文件");
+  const safeParser = escapeHtml(parser || "local-parser");
+  const safeFileType = escapeHtml(fileType || "file");
+  const safeDownloadUrl = escapeHtml(downloadUrl || "#");
+  const normalizedText = normalizeImportedText(text || stripHtmlToText(html || ""));
+  const bodyHtml = sanitizeHtmlForWorkspaceViewer(html || plainTextToHtml(normalizedText));
+  const brief = escapeHtml(normalizedText ? summarizeFeishuFolderChildText(normalizedText, safeTitle) : "当前文件已留存在本地，可下载原文件或返回工作台继续使用 AI 文档情报处理。");
+  const generatedAt = new Date().toLocaleString("zh-CN", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${safeTitle} - 留存阅读器</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #142033;
+      --muted: #66758f;
+      --line: rgba(124, 139, 164, 0.18);
+      --brand: #0f9f6e;
+      --blue: #2563eb;
+      --paper: rgba(255, 255, 255, 0.94);
+      --wash: #f6fbf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 10% 8%, rgba(15, 159, 110, 0.16), transparent 30%),
+        radial-gradient(circle at 92% 18%, rgba(37, 99, 235, 0.12), transparent 28%),
+        linear-gradient(180deg, #f8fcfa 0%, #eef8f4 100%);
+    }
+    .shell {
+      width: min(1180px, calc(100vw - 32px));
+      margin: 0 auto;
+      padding: 34px 0 48px;
+    }
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 24px;
+      align-items: end;
+      padding: 26px;
+      border: 1px solid rgba(15, 159, 110, 0.18);
+      border-radius: 30px;
+      background:
+        linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(235, 251, 245, 0.9));
+      box-shadow: 0 24px 70px rgba(15, 23, 42, 0.08);
+    }
+    .eyebrow {
+      margin: 0 0 10px;
+      color: var(--brand);
+      font-size: 12px;
+      font-weight: 900;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+    }
+    h1 {
+      margin: 0;
+      max-width: 18ch;
+      font-size: clamp(32px, 5vw, 56px);
+      line-height: 0.98;
+      letter-spacing: -0.06em;
+    }
+    .brief {
+      max-width: 760px;
+      margin: 16px 0 0;
+      color: #475467;
+      font-size: 14px;
+      line-height: 1.8;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 42px;
+      padding: 0 16px;
+      border-radius: 999px;
+      color: #fff;
+      background: linear-gradient(135deg, var(--brand), var(--blue));
+      font-size: 13px;
+      font-weight: 800;
+      text-decoration: none;
+      box-shadow: 0 14px 32px rgba(37, 99, 235, 0.18);
+    }
+    .btn--ghost {
+      color: #142033;
+      background: rgba(255, 255, 255, 0.86);
+      border: 1px solid rgba(124, 139, 164, 0.22);
+      box-shadow: none;
+    }
+    .meta {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin: 18px 0;
+    }
+    .meta-card {
+      min-width: 0;
+      padding: 14px 16px;
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.78);
+      border: 1px solid var(--line);
+    }
+    .meta-card span {
+      display: block;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .meta-card strong {
+      display: block;
+      margin-top: 7px;
+      overflow: hidden;
+      color: var(--ink);
+      font-size: 13px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .reader {
+      display: grid;
+      grid-template-columns: 240px minmax(0, 1fr);
+      gap: 18px;
+      align-items: start;
+    }
+    .rail, .paper {
+      border-radius: 26px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      box-shadow: 0 18px 50px rgba(15, 23, 42, 0.06);
+    }
+    .rail {
+      position: sticky;
+      top: 18px;
+      padding: 18px;
+    }
+    .rail h2 {
+      margin: 0;
+      font-size: 15px;
+    }
+    .rail p {
+      margin: 10px 0 0;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.7;
+    }
+    .paper {
+      min-width: 0;
+      padding: clamp(22px, 4vw, 42px);
+    }
+    .content {
+      max-width: 860px;
+      margin: 0 auto;
+      font-size: 15px;
+      line-height: 1.9;
+    }
+    .content h1, .content h2, .content h3 {
+      max-width: none;
+      margin: 1.2em 0 0.5em;
+      color: #0f172a;
+      letter-spacing: -0.04em;
+      line-height: 1.2;
+    }
+    .content h1:first-child, .content h2:first-child, .content h3:first-child { margin-top: 0; }
+    .content h1 { font-size: 30px; }
+    .content h2 { font-size: 24px; }
+    .content h3 { font-size: 19px; }
+    .content p { margin: 0.75em 0; }
+    .content a {
+      color: #0f9f6e;
+      font-weight: 800;
+      text-decoration: none;
+      border-bottom: 1px solid rgba(15, 159, 110, 0.3);
+    }
+    .content ul, .content ol {
+      padding-left: 1.4em;
+    }
+    .content li {
+      margin: 0.35em 0;
+    }
+    .content table {
+      width: 100%;
+      margin: 18px 0;
+      border-collapse: collapse;
+      overflow: hidden;
+      border-radius: 18px;
+      box-shadow: 0 0 0 1px rgba(203, 213, 225, 0.8);
+    }
+    .content th, .content td {
+      padding: 11px 12px;
+      border: 1px solid rgba(203, 213, 225, 0.8);
+      vertical-align: top;
+    }
+    .content th {
+      background: rgba(15, 159, 110, 0.08);
+      color: #0f766e;
+      font-weight: 900;
+    }
+    .content img {
+      display: block;
+      max-width: 100%;
+      max-height: 560px;
+      margin: 18px auto;
+      border-radius: 20px;
+      object-fit: contain;
+      box-shadow: 0 18px 48px rgba(15, 23, 42, 0.12);
+    }
+    .content input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--brand);
+    }
+    .content pre {
+      overflow: auto;
+      padding: 18px;
+      border-radius: 18px;
+      background: #0f172a;
+      color: #d1fae5;
+    }
+    @media (max-width: 900px) {
+      .hero, .reader { grid-template-columns: 1fr; }
+      .actions { justify-content: flex-start; }
+      .meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .rail { position: static; }
+    }
+    @media (max-width: 560px) {
+      .shell { width: min(100vw - 18px, 1180px); padding-top: 12px; }
+      .hero, .paper, .rail { border-radius: 20px; }
+      .meta { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <section class="hero">
+      <div>
+        <p class="eyebrow">Local Archive Reader</p>
+        <h1>${safeTitle}</h1>
+        <p class="brief">${brief}</p>
+      </div>
+      <div class="actions">
+        <a class="btn" href="${safeDownloadUrl}">下载原文件</a>
+        <a class="btn btn--ghost" href="/" target="_self">返回工作台</a>
+      </div>
+    </section>
+    <section class="meta">
+      <article class="meta-card"><span>文件名</span><strong>${safeFileName}</strong></article>
+      <article class="meta-card"><span>类型</span><strong>${safeFileType}</strong></article>
+      <article class="meta-card"><span>解析器</span><strong>${safeParser}</strong></article>
+      <article class="meta-card"><span>生成时间</span><strong>${escapeHtml(generatedAt)}</strong></article>
+    </section>
+    <section class="reader">
+      <aside class="rail">
+        <h2>阅读提示</h2>
+        <p>这是系统生成的留存文件阅读页，用于替代浏览器裸开 HTML/文档导致的乱码和无样式页面。</p>
+        <p>如果需要提炼任务、SOP 或流程图，请回到在线文档右侧的 AI 文档情报面板。</p>
+      </aside>
+      <article class="paper">
+        <div class="content">${bodyHtml || "<p>当前留存文件暂未提取到可展示正文，请下载原文件核对。</p>"}</div>
+      </article>
+    </section>
+  </main>
+</body>
+</html>`;
+}
+
+async function handleViewWorkspaceFile(req, res) {
+  const requestedUrl = req.query.url || req.query.path || "";
+  const targetPath = resolveWorkspaceServedFilePath(requestedUrl);
+  if (!targetPath) {
+    return res.status(400).send("Invalid workspace file url");
+  }
+
+  try {
+    const stat = await fs.stat(targetPath);
+    if (!stat.isFile()) {
+      return res.status(404).send("File not found");
+    }
+
+    const fileUrl = buildWorkspaceServedUrl(targetPath);
+    const parsed = await parseImportedFile(targetPath, {
+      title: ensureString(req.query.title) || path.parse(targetPath).name,
+      fileUrl,
+    });
+    const html = buildWorkspaceFileViewerHtml({
+      title: parsed.title || ensureString(req.query.title) || path.parse(targetPath).name,
+      fileName: decodePossiblyMojibakeFilename(parsed.fileName || path.basename(targetPath)),
+      parser: parsed.parser || "local",
+      fileType: fileTypeFromName(targetPath),
+      sourceUrl: fileUrl,
+      downloadUrl: `/api/v1/files/open?download=1&url=${encodeURIComponent(fileUrl || requestedUrl)}`,
+      html: parsed.html,
+      text: parsed.text,
+    });
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "private, max-age=120");
+    return res.send(html);
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      return res.status(404).send("File not found");
+    }
+    return res.status(500).send(escapeHtml(error.message || String(error)));
+  }
+}
+
 app.get("/api/files", handleListFiles);
 app.get("/api/v1/files", handleListFiles);
 app.get("/api/files/open", handleOpenWorkspaceFile);
 app.get("/api/v1/files/open", handleOpenWorkspaceFile);
+app.get("/api/files/view", handleViewWorkspaceFile);
+app.get("/api/v1/files/view", handleViewWorkspaceFile);
 app.post("/api/files/upload", upload.array("files", 20), handleUploadFiles);
 app.post("/api/v1/files/upload", upload.array("files", 20), handleUploadFiles);
 app.delete("/api/files/:id", handleDeleteFile);
