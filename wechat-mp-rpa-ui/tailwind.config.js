@@ -8,13 +8,14 @@ export default {
   theme: {
     extend: {
       fontSize: {
-        'xs':   ['13px', { lineHeight: '18px' }],
-        'sm':   ['15px', { lineHeight: '22px' }],
-        'base': ['17px', { lineHeight: '26px' }],
-        'lg':   ['19px', { lineHeight: '28px' }],
-        'xl':   ['22px', { lineHeight: '30px' }],
-        '2xl':  ['26px', { lineHeight: '34px' }],
-        '3xl':  ['32px', { lineHeight: '38px' }],
+        'xs':   ['12px', { lineHeight: '16px' }],
+        'sm':   ['13px', { lineHeight: '20px' }],
+        'base': ['14px', { lineHeight: '22px' }],
+        'lg':   ['16px', { lineHeight: '24px' }],
+        'xl':   ['18px', { lineHeight: '26px' }],
+        '2xl':  ['20px', { lineHeight: '28px' }],
+        '3xl':  ['24px', { lineHeight: '32px' }],
+        '4xl':  ['28px', { lineHeight: '34px' }],
       },
       colors: {
         accent: {

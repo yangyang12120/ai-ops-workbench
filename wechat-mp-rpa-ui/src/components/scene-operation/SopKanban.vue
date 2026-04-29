@@ -400,7 +400,7 @@ onBeforeUnmount(() => {
 
 .sk__header h2 {
   margin: 0;
-  font-size: 21px;
+  font-size: var(--text-xl, 18px);
   font-weight: 700;
   color: var(--text-primary, #1e2329);
   letter-spacing: -0.3px;
@@ -409,13 +409,13 @@ onBeforeUnmount(() => {
 .sk__analysis p,
 .sk__card p {
   margin: 4px 0 0;
-  font-size: 14px;
+  font-size: var(--text-sm, 12px);
   color: var(--text-secondary, #5e6673);
 }
-.sk__analysis h3 { margin: 0; font-size: 18px; font-weight: 700; color: var(--text-primary, #1e2329); }
-.sk__card h4 { margin: 6px 0 4px; font-size: 14px; font-weight: 600; color: var(--text-primary, #1e2329); line-height: 1.45; }
-.sk__panel h4 { margin: 0 0 4px; font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary, #5e6673); }
-.sk__modal h3 { margin: 0; font-size: 17px; font-weight: 700; color: var(--text-primary, #1e2329); }
+.sk__analysis h3 { margin: 0; font-size: var(--text-lg, 16px); font-weight: 700; color: var(--text-primary, #1e2329); }
+.sk__card h4 { margin: 4px 0 2px; font-size: var(--text-md, 14px); font-weight: 600; color: var(--text-primary, #1e2329); line-height: 1.45; }
+.sk__panel h4 { margin: 0 0 4px; font-size: var(--text-xs, 11px); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary, #5e6673); }
+.sk__modal h3 { margin: 0; font-size: var(--text-lg, 16px); font-weight: 700; color: var(--text-primary, #1e2329); }
 
 .sk__actions,
 .sk__meta,
@@ -431,12 +431,12 @@ onBeforeUnmount(() => {
   cursor: pointer;
   border-radius: 999px;
   transition: all 0.18s ease;
-  font-size: 14px;
+  font-size: var(--text-sm, 12px);
   font-weight: 600;
 }
 
 .sk__btn {
-  padding: 9px 18px;
+  padding: 7px 16px;
   background: linear-gradient(135deg, var(--color-success), #0ab874);
   color: #fff;
   font-weight: 700;
@@ -457,11 +457,11 @@ onBeforeUnmount(() => {
 
 /* ── AI 分析区 ───────────────────────────────────────── */
 .sk__analysis {
-  padding: 22px 24px;
+  padding: 18px 20px;
   border: 1px solid rgba(14, 203, 129, 0.14);
   background: linear-gradient(140deg, rgba(255,255,255,.99) 0%, rgba(236,253,245,.88) 100%);
   box-shadow: 0 4px 24px rgba(14, 203, 129, 0.07), 0 1px 4px rgba(15,23,42,.05);
-  border-radius: 18px;
+  border-radius: 16px;
   position: relative;
   overflow: hidden;
 }
@@ -484,12 +484,12 @@ onBeforeUnmount(() => {
 }
 
 .sk__eyebrow {
-  font-size: 11px;
+  font-size: var(--text-xs, 11px);
   font-weight: 800;
   letter-spacing: .2em;
   text-transform: uppercase;
   color: var(--color-success);
-  margin-bottom: 6px;
+  margin-bottom: 4px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -514,12 +514,12 @@ onBeforeUnmount(() => {
   gap: 10px;
 }
 .sk__meta span {
-  font-size: 12px;
+  font-size: var(--text-xs, 11px);
   color: var(--text-secondary, #5e6673);
   background: rgba(14, 203, 129, 0.08);
   border: 1px solid rgba(14, 203, 129, 0.14);
   border-radius: 999px;
-  padding: 3px 10px;
+  padding: 2px 8px;
   font-weight: 500;
 }
 
@@ -531,14 +531,14 @@ onBeforeUnmount(() => {
 }
 
 .sk__panel {
-  padding: 14px 16px;
-  border-radius: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
   background: rgba(255,255,255,.82);
   border: 1px solid rgba(15,23,42,.07);
   box-shadow: 0 1px 4px rgba(15,23,42,.04);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   backdrop-filter: blur(4px);
 }
 
@@ -555,21 +555,21 @@ onBeforeUnmount(() => {
   transition: all 0.18s ease;
 }
 .sk__rank:hover { border-color: rgba(14,203,129,.22); box-shadow: 0 2px 8px rgba(14,203,129,.10); }
-.sk__rank strong { font-size: 13px; font-weight: 700; color: var(--text-primary, #1e2329); }
-.sk__rank span { font-size: 12px; color: var(--text-secondary, #5e6673); line-height: 1.6; }
+.sk__rank strong { font-size: var(--text-sm, 12px); font-weight: 700; color: var(--text-primary, #1e2329); }
+.sk__rank span { font-size: var(--text-xs, 11px); color: var(--text-secondary, #5e6673); line-height: 1.6; }
 .sk__rank.active { border-color: rgba(14,203,129,.3); background: rgba(14,203,129,.07); box-shadow: 0 0 0 3px rgba(14,203,129,.08); }
 
 .sk__note {
-  padding: 8px 10px;
+  padding: 6px 8px;
   border-radius: 9px;
   border: 1px solid rgba(15,23,42,.06);
   background: rgba(248,250,252,.9);
-  font-size: 12px;
+  font-size: var(--text-xs, 11px);
   color: var(--text-secondary, #5e6673);
   line-height: 1.6;
 }
-.sk__note strong { color: var(--text-primary, #1e2329); display: block; margin-bottom: 2px; font-size: 13px; }
-.sk__note span { font-size: 12px; color: var(--text-tertiary, #848e9c); }
+.sk__note strong { color: var(--text-primary, #1e2329); display: block; margin-bottom: 2px; font-size: var(--text-sm, 12px); }
+.sk__note span { font-size: var(--text-xs, 11px); color: var(--text-tertiary, #848e9c); }
 
 /* ── 过滤栏 ──────────────────────────────────────────── */
 .sk__filters {
@@ -580,8 +580,8 @@ onBeforeUnmount(() => {
 }
 
 .sk__chip {
-  padding: 6px 14px;
-  font-size: 13px;
+  padding: 5px 12px;
+  font-size: var(--text-sm, 12px);
   font-weight: 600;
   background: #fff;
   color: var(--text-secondary, #5e6673);
@@ -606,13 +606,13 @@ onBeforeUnmount(() => {
 }
 
 .sk__col {
-  border-radius: 18px;
+  border-radius: 16px;
   border: 1px solid var(--border-default, rgba(15,23,42,.08));
   background: rgba(247, 249, 251, 0.85);
   backdrop-filter: blur(12px) saturate(130%);
   -webkit-backdrop-filter: blur(12px) saturate(130%);
   box-shadow: 0 2px 12px rgba(15,23,42,.04);
-  padding: 0 12px 14px;
+  padding: 0 10px 12px;
   min-height: 340px;
   transition: background 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
   position: relative;
@@ -653,7 +653,7 @@ onBeforeUnmount(() => {
 
 .sk__col-head strong {
   flex: 1;
-  font-size: 14px;
+  font-size: var(--text-md, 14px);
   font-weight: 700;
   letter-spacing: 0.01em;
 }
@@ -663,11 +663,11 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 22px;
-  height: 22px;
+  min-width: 20px;
+  height: 20px;
   border-radius: 999px;
   background: rgba(15,23,42,.07);
-  font-size: 12px;
+  font-size: var(--text-xs, 11px);
   font-weight: 700;
   color: var(--text-secondary, #5e6673);
   padding: 0 6px;
@@ -696,9 +696,9 @@ onBeforeUnmount(() => {
 
 /* ── 卡片 ────────────────────────────────────────────── */
 .sk__card {
-  margin-top: 10px;
-  padding: 12px 14px;
-  border-radius: 14px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
   border: 1px solid rgba(15,23,42,.08);
   background: #fff;
   box-shadow: 0 1px 4px rgba(15,23,42,.05), 0 4px 12px rgba(15,23,42,.04);
@@ -730,11 +730,11 @@ onBeforeUnmount(() => {
 .sk__badge {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  padding: 1px 7px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: var(--text-xs, 11px);
   font-weight: 700;
-  line-height: 1.6;
+  line-height: 1.5;
   letter-spacing: 0.03em;
   background: rgba(15,23,42,.06);
   color: var(--text-secondary, #5e6673);
@@ -771,7 +771,7 @@ onBeforeUnmount(() => {
 }
 
 .sk__card p {
-  font-size: 12px;
+  font-size: var(--text-xs, 11px);
   color: var(--text-tertiary, #848e9c);
   margin: 0;
   display: flex;
@@ -804,11 +804,11 @@ onBeforeUnmount(() => {
 
 .sk__input {
   width: 100%;
-  padding: 9px 12px;
+  padding: 7px 10px;
   border-radius: 10px;
   border: 1px solid var(--border-default, rgba(15,23,42,.10));
   background: var(--bg-input, rgba(0,0,0,.03));
-  font-size: 14px;
+  font-size: var(--text-md, 14px);
   color: var(--text-primary, #1e2329);
   box-sizing: border-box;
   transition: border-color 0.16s ease, box-shadow 0.16s ease;
