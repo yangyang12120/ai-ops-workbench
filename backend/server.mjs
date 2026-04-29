@@ -1369,6 +1369,56 @@ function resolveWorkspaceUploadPath(fileUrl) {
   return relativePath ? path.resolve(uploadsDir, relativePath) : path.resolve(uploadsDir);
 }
 
+function resolveWorkspaceServedFilePath(fileUrl) {
+  let normalizedUrl = ensureString(fileUrl).trim();
+  if (!normalizedUrl) {
+    return "";
+  }
+
+  if (/^https?:\/\//i.test(normalizedUrl)) {
+    try {
+      const parsed = new URL(normalizedUrl);
+      normalizedUrl = parsed.pathname || "";
+    } catch {
+      return "";
+    }
+  }
+
+  normalizedUrl = normalizedUrl.replace(/\\/g, "/");
+  if (!normalizedUrl.startsWith("/")) {
+    normalizedUrl = `/${normalizedUrl}`;
+  }
+
+  const matchedRoot = normalizedUrl.startsWith("/uploads/")
+    ? { prefix: "/uploads/", root: uploadsDir }
+    : normalizedUrl.startsWith("/generated/")
+      ? { prefix: "/generated/", root: generatedDir }
+      : null;
+
+  if (!matchedRoot) {
+    return "";
+  }
+
+  const relativePath = normalizedUrl
+    .slice(matchedRoot.prefix.length)
+    .split("/")
+    .filter(Boolean)
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        return segment;
+      }
+    })
+    .join(path.sep);
+  if (!relativePath) {
+    return "";
+  }
+
+  const resolvedPath = path.resolve(matchedRoot.root, relativePath);
+  return isPathWithin(matchedRoot.root, resolvedPath) ? resolvedPath : "";
+}
+
 function isPathWithin(rootPath, candidatePath) {
   const resolvedRoot = path.resolve(rootPath);
   const resolvedCandidate = path.resolve(candidatePath);
@@ -1508,8 +1558,33 @@ async function handleDeleteFile(req, res) {
   }
 }
 
+async function handleOpenWorkspaceFile(req, res) {
+  const targetPath = resolveWorkspaceServedFilePath(req.query.url || req.query.path || "");
+  if (!targetPath) {
+    return res.status(400).json({ ok: false, error: "Invalid workspace file url" });
+  }
+
+  try {
+    const stat = await fs.stat(targetPath);
+    if (!stat.isFile()) {
+      return res.status(404).json({ ok: false, error: "File not found" });
+    }
+    const fileName = path.basename(targetPath);
+    res.setHeader("Cache-Control", "private, max-age=300");
+    res.setHeader("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(fileName)}`);
+    return res.sendFile(targetPath);
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      return res.status(404).json({ ok: false, error: "File not found" });
+    }
+    return res.status(500).json({ ok: false, error: error.message });
+  }
+}
+
 app.get("/api/files", handleListFiles);
 app.get("/api/v1/files", handleListFiles);
+app.get("/api/files/open", handleOpenWorkspaceFile);
+app.get("/api/v1/files/open", handleOpenWorkspaceFile);
 app.post("/api/files/upload", upload.array("files", 20), handleUploadFiles);
 app.post("/api/v1/files/upload", upload.array("files", 20), handleUploadFiles);
 app.delete("/api/files/:id", handleDeleteFile);

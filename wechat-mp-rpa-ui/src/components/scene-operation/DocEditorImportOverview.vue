@@ -86,6 +86,108 @@ function clampText(value = '', max = 220) {
   return normalized.length > max ? `${normalized.slice(0, max)}...` : normalized
 }
 
+function normalizeStoredFileUrl(value = '') {
+  const raw = String(value || '').trim()
+  if (!raw) return ''
+
+  let pathname = raw.replace(/\\/g, '/')
+  if (/^https?:\/\//i.test(raw)) {
+    try {
+      const parsed = new URL(raw)
+      pathname = parsed.pathname || raw
+    } catch {
+      return raw
+    }
+  }
+
+  if (/^[a-z]:\//i.test(pathname) || pathname.startsWith('//')) {
+    return ''
+  }
+
+  if (/^\/?(uploads|generated)\//i.test(pathname)) {
+    const localPath = pathname.startsWith('/') ? pathname : `/${pathname}`
+    return `/api/v1/files/open?url=${encodeURIComponent(localPath)}`
+  }
+
+  return raw
+}
+
+function isHttpUrl(value = '') {
+  return /^https?:\/\//i.test(String(value || '').trim())
+}
+
+function htmlToPlainTextLines(html = '') {
+  if (!html) return []
+  const parser = new DOMParser()
+  const documentNode = parser.parseFromString(html, 'text/html')
+  documentNode.querySelectorAll('script, style, svg').forEach((node) => node.remove())
+
+  const blockNodes = Array.from(documentNode.body.querySelectorAll('h1,h2,h3,h4,p,li,td,th,figcaption'))
+  const lines = blockNodes
+    .map((node) => cleanText(node.textContent))
+    .filter(Boolean)
+
+  if (lines.length) return lines
+
+  return cleanText(documentNode.body.textContent)
+    .replace(/([。！？!?；;])\s*/g, '$1\n')
+    .split(/\n+/)
+    .map((line) => cleanText(line))
+    .filter(Boolean)
+}
+
+function uniqueLines(lines = []) {
+  const seen = new Set()
+  const nextLines = []
+  lines.forEach((line) => {
+    const key = line.toLowerCase()
+    if (!key || seen.has(key)) return
+    seen.add(key)
+    nextLines.push(line)
+  })
+  return nextLines
+}
+
+function extractHighlights(item, limit = 5) {
+  if (!item) return []
+  const textLines = cleanText(item.contentText)
+    .replace(/([。！？!?；;])\s*/g, '$1\n')
+    .split(/\n+/)
+    .map((line) => cleanText(line))
+    .filter(Boolean)
+  const htmlLines = htmlToPlainTextLines(item.contentHtml)
+  const lines = uniqueLines([
+    item.summary,
+    ...textLines,
+    ...htmlLines,
+  ])
+    .filter((line) => line && line !== item.title)
+    .map((line) => (line.length > 96 ? `${line.slice(0, 96)}...` : line))
+
+  return lines.slice(0, limit)
+}
+
+function sanitizePreviewHtml(html = '') {
+  if (!html) return ''
+  const parser = new DOMParser()
+  const documentNode = parser.parseFromString(html, 'text/html')
+  documentNode.querySelectorAll('script, style, iframe, object, embed, svg').forEach((node) => node.remove())
+  documentNode.querySelectorAll('a[href]').forEach((link) => {
+    const href = link.getAttribute('href') || ''
+    const localHref = normalizeStoredFileUrl(href)
+    if (localHref) link.setAttribute('href', localHref)
+    link.setAttribute('target', '_blank')
+    link.setAttribute('rel', 'noopener noreferrer')
+  })
+  documentNode.querySelectorAll('img[src]').forEach((image) => {
+    const src = image.getAttribute('src') || ''
+    const localSrc = normalizeStoredFileUrl(src)
+    if (localSrc) image.setAttribute('src', localSrc)
+    image.setAttribute('loading', 'lazy')
+  })
+  return documentNode.body.innerHTML.trim()
+}
+
 function collectLinks(node) {
   return Array.from(node.querySelectorAll('a'))
     .map((link, index) => {
@@ -266,7 +368,8 @@ const overview = computed(() => {
       contentHtml: String(item.html || matchedSection?.html || ''),
       contentText: cleanText(item.text || matchedSection?.excerpt || ''),
       fileName: cleanText(item.fileName || ''),
-      fileUrl: item.fileUrl || '',
+      fileUrl: normalizeStoredFileUrl(item.fileUrl || ''),
+      rawFileUrl: item.fileUrl || '',
       parser: cleanText(item.parser || ''),
       method: cleanText(item.method || ''),
       linkType: cleanText(item.linkType || kind),
@@ -289,7 +392,8 @@ const overview = computed(() => {
     },
     sourceUrl: importSource.sourceUrl || props.doc?.feishuUrl || '',
     fileName: importSource.fileName || '',
-    fileUrl: importSource.fileUrl || '',
+    fileUrl: normalizeStoredFileUrl(importSource.fileUrl || ''),
+    rawFileUrl: importSource.fileUrl || '',
     method: importSource.method || 'browser-folder',
     parser: importSource.parser || 'feishu-folder',
     lastSyncAt: props.doc?.lastSync || props.content?.lastSyncAt || props.content?.savedAt || '',
@@ -322,6 +426,14 @@ const selectedItem = computed(() => (
   || visibleItems.value[0]
   || null
 ))
+const selectedHighlights = computed(() => extractHighlights(selectedItem.value))
+const selectedPreviewHtml = computed(() => sanitizePreviewHtml(selectedItem.value?.contentHtml || ''))
+const selectedAttachmentLabel = computed(() => (
+  selectedItem.value?.fileName
+  || selectedItem.value?.title
+  || '留存附件'
+))
+const selectedCanOpenOriginal = computed(() => isHttpUrl(selectedItem.value?.href))
 
 const sourceLabel = computed(() => {
   if (overview.value.method === 'browser-folder-download') return '下载导入'
@@ -461,7 +573,7 @@ const sourceMeta = computed(() => [
                   {{ item.hasLocalContent ? '已生成本地留存，可直接在右侧查看。' : (item.error || '暂未留存本地内容。') }}
                 </span>
                 <a
-                  v-if="item.href"
+                  v-if="isHttpUrl(item.href)"
                   :href="item.href"
                   target="_blank"
                   rel="noopener noreferrer"
@@ -514,7 +626,7 @@ const sourceMeta = computed(() => [
 
             <div class="feishu-folder-overview__detail-actions">
               <a
-                v-if="selectedItem.href"
+                v-if="selectedCanOpenOriginal"
                 :href="selectedItem.href"
                 target="_blank"
                 rel="noopener noreferrer"
@@ -533,15 +645,30 @@ const sourceMeta = computed(() => [
               </a>
             </div>
 
+            <div v-if="selectedItem.fileUrl" class="feishu-folder-overview__attachment-card">
+              <div>
+                <span>本地留存附件</span>
+                <strong>{{ selectedAttachmentLabel }}</strong>
+              </div>
+              <a
+                :href="selectedItem.fileUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                新标签打开
+              </a>
+            </div>
+
             <div v-if="selectedItem.error" class="feishu-folder-overview__detail-error">
               {{ selectedItem.error }}
             </div>
 
-            <div
-              v-else-if="selectedItem.contentHtml"
-              class="feishu-folder-overview__detail-body"
-              v-html="selectedItem.contentHtml"
-            />
+            <div v-else-if="selectedHighlights.length" class="feishu-folder-overview__detail-highlights">
+              <span class="feishu-folder-overview__intel-label">内容快照</span>
+              <ul>
+                <li v-for="line in selectedHighlights" :key="line">{{ line }}</li>
+              </ul>
+            </div>
 
             <div v-else-if="selectedItem.contentText" class="feishu-folder-overview__detail-plain">
               {{ selectedItem.contentText }}
@@ -550,6 +677,11 @@ const sourceMeta = computed(() => [
             <div v-else class="feishu-folder-overview__detail-empty">
               这个目录项目前还没有完整本地留存内容，可以先保留当前目录概览，再按需重新同步。
             </div>
+
+            <details v-if="selectedPreviewHtml" class="feishu-folder-overview__preview-toggle">
+              <summary>展开原始留存片段</summary>
+              <div class="feishu-folder-overview__detail-body" v-html="selectedPreviewHtml" />
+            </details>
           </article>
 
           <article v-if="primaryItem" class="feishu-folder-overview__intel-card feishu-folder-overview__intel-card--lead">
@@ -587,7 +719,7 @@ const sourceMeta = computed(() => [
                 <p>{{ section.excerpt }}</p>
                 <div v-if="section.links.length" class="feishu-folder-overview__summary-links">
                   <a
-                    v-for="link in section.links.slice(0, 2)"
+                    v-for="link in section.links.filter((entry) => isHttpUrl(entry.href)).slice(0, 2)"
                     :key="`${section.key}-${link.href}`"
                     :href="link.href"
                     target="_blank"
@@ -826,7 +958,8 @@ const sourceMeta = computed(() => [
 
 .feishu-folder-overview__dashboard {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(320px, 0.8fr);
+  grid-template-columns: minmax(460px, 1.12fr) minmax(360px, 0.88fr);
+  align-items: start;
   gap: 18px;
   min-height: 0;
 }
@@ -1028,8 +1161,18 @@ const sourceMeta = computed(() => [
   padding: 16px;
 }
 
+.feishu-folder-overview__panel--intel {
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 120px);
+  overflow: auto;
+}
+
 .feishu-folder-overview__detail-card {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(247, 250, 252, 0.98));
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 100% 0%, rgba(20, 184, 166, 0.12), transparent 28%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(247, 250, 252, 0.98));
 }
 
 .feishu-folder-overview__detail-title {
@@ -1051,6 +1194,86 @@ const sourceMeta = computed(() => [
   flex-wrap: wrap;
   gap: 12px;
   margin-top: 12px;
+}
+
+.feishu-folder-overview__attachment-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 18px;
+  background:
+    linear-gradient(135deg, rgba(236, 253, 245, 0.96), rgba(239, 246, 255, 0.92));
+  border: 1px solid rgba(20, 184, 166, 0.18);
+}
+
+.feishu-folder-overview__attachment-card span {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #0f766e;
+}
+
+.feishu-folder-overview__attachment-card strong {
+  display: block;
+  max-width: 260px;
+  overflow: hidden;
+  color: #0f172a;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feishu-folder-overview__attachment-card a {
+  flex: none;
+  padding: 9px 12px;
+  border-radius: 999px;
+  color: #fff;
+  background: #0f9f6e;
+  font-size: 12px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.feishu-folder-overview__detail-highlights {
+  margin-top: 14px;
+  padding: 16px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(226, 232, 240, 0.86);
+}
+
+.feishu-folder-overview__detail-highlights ul {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.feishu-folder-overview__detail-highlights li {
+  position: relative;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #334155;
+}
+
+.feishu-folder-overview__detail-highlights li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.72em;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #10b981, #2563eb);
 }
 
 .feishu-folder-overview__detail-error,
@@ -1085,11 +1308,30 @@ const sourceMeta = computed(() => [
 .feishu-folder-overview__detail-body {
   margin-top: 14px;
   padding: 16px 18px;
-  max-height: 520px;
+  max-height: 320px;
   overflow: auto;
   border-radius: 18px;
   border: 1px solid rgba(226, 232, 240, 0.86);
   background: rgba(255, 255, 255, 0.98);
+}
+
+.feishu-folder-overview__preview-toggle {
+  margin-top: 14px;
+  border-radius: 18px;
+  background: rgba(248, 250, 252, 0.74);
+  border: 1px solid rgba(226, 232, 240, 0.82);
+}
+
+.feishu-folder-overview__preview-toggle summary {
+  padding: 13px 15px;
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.feishu-folder-overview__preview-toggle .feishu-folder-overview__detail-body {
+  margin: 0 12px 12px;
 }
 
 .feishu-folder-overview__detail-body :deep(h1),
@@ -1128,6 +1370,8 @@ const sourceMeta = computed(() => [
 
 .feishu-folder-overview__detail-body :deep(img) {
   max-width: 100%;
+  max-height: 220px;
+  object-fit: contain;
   border-radius: 14px;
   margin: 10px 0;
 }
@@ -1286,6 +1530,11 @@ const sourceMeta = computed(() => [
   .feishu-folder-overview__dashboard {
     grid-template-columns: 1fr;
   }
+
+  .feishu-folder-overview__panel--intel {
+    position: static;
+    max-height: none;
+  }
 }
 
 @media (max-width: 860px) {
@@ -1310,6 +1559,11 @@ const sourceMeta = computed(() => [
 
   .feishu-folder-overview__catalog-item {
     grid-template-columns: 1fr;
+  }
+
+  .feishu-folder-overview__attachment-card {
+    align-items: flex-start;
+    flex-direction: column;
   }
 
   .feishu-folder-overview__catalog-index {
