@@ -1403,6 +1403,9 @@ const FILE_TYPE_MAP = {
   ".png": "image", ".jpg": "image", ".jpeg": "image", ".gif": "image",
   ".webp": "image", ".svg": "image", ".bmp": "image",
   ".pdf": "pdf",
+  ".doc": "document", ".docx": "document", ".wps": "document",
+  ".xls": "spreadsheet", ".xlsx": "spreadsheet", ".xlsm": "spreadsheet", ".csv": "spreadsheet",
+  ".ppt": "presentation", ".pptx": "presentation",
   ".md": "markdown", ".txt": "text", ".json": "json",
   ".html": "html", ".htm": "html", ".css": "css",
   ".js": "code", ".mjs": "code", ".ts": "code",
@@ -1465,12 +1468,12 @@ function buildWorkspaceUploadUrl(filePath) {
 }
 
 function resolveWorkspaceUploadPath(fileUrl) {
-  const normalizedUrl = ensureString(fileUrl).trim();
-  if (!normalizedUrl.startsWith("/uploads/")) {
+  const normalizedUrl = ensureString(fileUrl).trim().replace(/\\/g, "/");
+  if (!/^\/uploads\//i.test(normalizedUrl)) {
     return "";
   }
   const relativePath = normalizedUrl
-    .slice("/uploads/".length)
+    .replace(/^\/uploads\//i, "")
     .split("/")
     .filter(Boolean)
     .map((segment) => {
@@ -1504,9 +1507,9 @@ function resolveWorkspaceServedFilePath(fileUrl) {
     normalizedUrl = `/${normalizedUrl}`;
   }
 
-  const matchedRoot = normalizedUrl.startsWith("/uploads/")
+  const matchedRoot = /^\/uploads\//i.test(normalizedUrl)
     ? { prefix: "/uploads/", root: uploadsDir }
-    : normalizedUrl.startsWith("/generated/")
+    : /^\/generated\//i.test(normalizedUrl)
       ? { prefix: "/generated/", root: generatedDir }
       : null;
 
@@ -1515,7 +1518,7 @@ function resolveWorkspaceServedFilePath(fileUrl) {
   }
 
   const relativePath = normalizedUrl
-    .slice(matchedRoot.prefix.length)
+    .replace(new RegExp(`^${matchedRoot.prefix}`, "i"), "")
     .split("/")
     .filter(Boolean)
     .map((segment) => {
@@ -1734,6 +1737,84 @@ function sanitizeHtmlForWorkspaceViewer(html) {
     .trim();
 }
 
+function isNoisyArchiveLine(line) {
+  const normalized = ensureString(line).trim();
+  if (!normalized) return true;
+  if (/^[\d.、\-\s]*$/.test(normalized)) return true;
+  if (/^[□☐✓✔]+$/.test(normalized)) return true;
+  return /^(上传|上传本地文件|添加|添加云文档的快捷方式|模板库|选择模板快速新建|名称|所有者|修改时间|描述|暂无描述|分享|协作者|返回主页|阅读提示|Local Archive Reader)$/i.test(normalized);
+}
+
+function extractCleanArchiveLines(text = "") {
+  const lines = normalizeImportedText(text)
+    .split(/\r?\n+/)
+    .map((line) => line.replace(/[□☐✓✔]/g, "").replace(/\s+/g, " ").trim())
+    .filter((line) => !isNoisyArchiveLine(line));
+  const seen = new Set();
+  return lines.filter((line) => {
+    const key = line.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function buildCleanArchiveCardsHtml(text = "", title = "") {
+  const lines = extractCleanArchiveLines(text);
+  const filePattern = /\.(docx?|xlsx?|xlsm|wps|pdf|jpe?g|png|zip|pptx?|csv|txt|md)(?:\b|$)/i;
+  const datePattern = /\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日|\d{4}[-/]\d{1,2}[-/]\d{1,2}/;
+  const cards = [];
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (!filePattern.test(line)) continue;
+    const owner = lines.slice(i + 1, i + 4).find((candidate) => (
+      candidate
+      && !filePattern.test(candidate)
+      && !datePattern.test(candidate)
+      && candidate.length <= 24
+    )) || "";
+    const date = lines.slice(i + 1, i + 5).find((candidate) => datePattern.test(candidate)) || "";
+    cards.push({
+      title: line.replace(/^\d+[\s._-]*/, "").trim(),
+      owner,
+      date,
+    });
+  }
+
+  if (cards.length) {
+    return `<section class="archive-section">
+      <div class="section-head">
+        <p class="eyebrow">Clean Catalog</p>
+        <h2>留存文件清单</h2>
+        <span>${cards.length} 项</span>
+      </div>
+      <div class="doc-grid">
+        ${cards.slice(0, 80).map((card, index) => `<article class="doc-card">
+          <span>${index + 1}</span>
+          <strong>${escapeHtml(card.title)}</strong>
+          <p>${escapeHtml([card.owner && `负责人：${card.owner}`, card.date && `时间：${card.date}`].filter(Boolean).join(" · ") || "已从飞书快照中整理")}</p>
+        </article>`).join("")}
+      </div>
+    </section>`;
+  }
+
+  const paragraphs = lines
+    .filter((line) => line.length >= 4)
+    .slice(0, 60)
+    .map((line) => `<p>${escapeHtml(line)}</p>`)
+    .join("");
+
+  return `<section class="archive-section">
+    <div class="section-head">
+      <p class="eyebrow">Clean Text</p>
+      <h2>${escapeHtml(title || "留存内容")}</h2>
+      <span>${lines.length} 行</span>
+    </div>
+    <div class="clean-text">${paragraphs || "<p>当前快照没有可整理的正文。</p>"}</div>
+  </section>`;
+}
+
 function buildWorkspaceFileViewerHtml({ title, fileName, parser, fileType, sourceUrl, downloadUrl, html, text }) {
   const safeTitle = escapeHtml(title || fileName || "留存文件阅读器");
   const safeFileName = escapeHtml(fileName || "本地留存文件");
@@ -1741,8 +1822,12 @@ function buildWorkspaceFileViewerHtml({ title, fileName, parser, fileType, sourc
   const safeFileType = escapeHtml(fileType || "file");
   const safeDownloadUrl = escapeHtml(downloadUrl || "#");
   const normalizedText = normalizeImportedText(text || stripHtmlToText(html || ""));
-  const bodyHtml = sanitizeHtmlForWorkspaceViewer(html || plainTextToHtml(normalizedText));
-  const brief = escapeHtml(normalizedText ? summarizeFeishuFolderChildText(normalizedText, safeTitle) : "当前文件已留存在本地，可下载原文件或返回工作台继续使用 AI 文档情报处理。");
+  const isHtmlSnapshot = fileType === "html" || parser === "html" || /选择模板快速新建|添加云文档的快捷方式|飞书云文档/.test(normalizedText);
+  const bodyHtml = isHtmlSnapshot
+    ? buildCleanArchiveCardsHtml(normalizedText, title || fileName)
+    : sanitizeHtmlForWorkspaceViewer(html || plainTextToHtml(normalizedText));
+  const downloadLabel = isHtmlSnapshot ? "下载留存快照" : "下载原文件";
+  const brief = escapeHtml(normalizedText ? summarizeFeishuFolderChildText(normalizedText, safeTitle) : "当前文件已留存在本地，可下载留存文件或返回工作台继续使用 AI 文档情报处理。");
   const generatedAt = new Date().toLocaleString("zh-CN", {
     year: "numeric",
     month: "2-digit",
@@ -1876,7 +1961,7 @@ function buildWorkspaceFileViewerHtml({ title, fileName, parser, fileType, sourc
     }
     .reader {
       display: grid;
-      grid-template-columns: 240px minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1fr);
       gap: 18px;
       align-items: start;
     }
@@ -1886,11 +1971,7 @@ function buildWorkspaceFileViewerHtml({ title, fileName, parser, fileType, sourc
       border: 1px solid var(--line);
       box-shadow: 0 18px 50px rgba(15, 23, 42, 0.06);
     }
-    .rail {
-      position: sticky;
-      top: 18px;
-      padding: 18px;
-    }
+    .rail { display: none; }
     .rail h2 {
       margin: 0;
       font-size: 15px;
@@ -1974,6 +2055,84 @@ function buildWorkspaceFileViewerHtml({ title, fileName, parser, fileType, sourc
       background: #0f172a;
       color: #d1fae5;
     }
+    .archive-section {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .section-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid rgba(203, 213, 225, 0.72);
+    }
+    .section-head h2 {
+      margin: 0;
+      font-size: clamp(24px, 3vw, 34px);
+      letter-spacing: -0.05em;
+    }
+    .section-head span {
+      flex: none;
+      padding: 7px 10px;
+      border-radius: 999px;
+      background: rgba(15, 159, 110, 0.1);
+      color: #0f766e;
+      font-size: 12px;
+      font-weight: 800;
+    }
+    .doc-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 12px;
+    }
+    .doc-card {
+      position: relative;
+      min-height: 132px;
+      padding: 18px;
+      border-radius: 20px;
+      background:
+        radial-gradient(circle at 100% 0%, rgba(15, 159, 110, 0.12), transparent 36%),
+        rgba(255, 255, 255, 0.92);
+      border: 1px solid rgba(203, 213, 225, 0.78);
+      box-shadow: 0 14px 34px rgba(15, 23, 42, 0.05);
+    }
+    .doc-card span {
+      display: inline-grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      margin-bottom: 12px;
+      border-radius: 12px;
+      background: #e0f2fe;
+      color: #075985;
+      font-weight: 900;
+    }
+    .doc-card strong {
+      display: block;
+      color: #0f172a;
+      font-size: 15px;
+      line-height: 1.45;
+      word-break: break-word;
+    }
+    .doc-card p,
+    .clean-text p {
+      color: #475467;
+      font-size: 13px;
+      line-height: 1.75;
+    }
+    .clean-text {
+      display: grid;
+      gap: 10px;
+    }
+    .clean-text p {
+      margin: 0;
+      padding: 13px 15px;
+      border-radius: 16px;
+      background: rgba(248, 250, 252, 0.92);
+      border: 1px solid rgba(226, 232, 240, 0.9);
+    }
     @media (max-width: 900px) {
       .hero, .reader { grid-template-columns: 1fr; }
       .actions { justify-content: flex-start; }
@@ -1996,7 +2155,7 @@ function buildWorkspaceFileViewerHtml({ title, fileName, parser, fileType, sourc
         <p class="brief">${brief}</p>
       </div>
       <div class="actions">
-        <a class="btn" href="${safeDownloadUrl}">下载原文件</a>
+        <a class="btn" href="${safeDownloadUrl}">${downloadLabel}</a>
         <a class="btn btn--ghost" href="/" target="_self">返回工作台</a>
       </div>
     </section>
@@ -2066,6 +2225,7 @@ app.get("/api/files/open", handleOpenWorkspaceFile);
 app.get("/api/v1/files/open", handleOpenWorkspaceFile);
 app.get("/api/files/view", handleViewWorkspaceFile);
 app.get("/api/v1/files/view", handleViewWorkspaceFile);
+app.get("/archive-reader", handleViewWorkspaceFile);
 app.post("/api/files/upload", upload.array("files", 20), handleUploadFiles);
 app.post("/api/v1/files/upload", upload.array("files", 20), handleUploadFiles);
 app.delete("/api/files/:id", handleDeleteFile);
@@ -3029,19 +3189,55 @@ function sanitizeImportedFilename(fileName, fallbackExt = ".bin") {
   return `${baseName}${ext}`;
 }
 
+function excelCellToText(value) {
+  if (value == null) return "";
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map(excelCellToText).filter(Boolean).join(" ");
+  }
+  if (typeof value === "object") {
+    if (Array.isArray(value.richText)) {
+      return value.richText.map((part) => ensureString(part?.text)).join("");
+    }
+    if (value.text != null) return excelCellToText(value.text);
+    if (value.result != null) return excelCellToText(value.result);
+    if (value.hyperlink && value.text) return `${excelCellToText(value.text)} ${excelCellToText(value.hyperlink)}`;
+    if (value.formula && value.result != null) return excelCellToText(value.result);
+    if (value.error) return ensureString(value.error);
+    return "";
+  }
+  return String(value);
+}
+
+function trimTrailingEmptyCells(cells = []) {
+  const next = Array.isArray(cells) ? [...cells] : [];
+  while (next.length && !ensureString(next[next.length - 1]).trim()) {
+    next.pop();
+  }
+  return next;
+}
+
+function normalizeTableHeader(value = "") {
+  return ensureString(value).replace(/\s+/g, "").replace(/[：:]+$/, "").trim();
+}
+
 async function buildWorkbookImport(filePath, metadata = {}) {
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.readFile(filePath);
 
   const htmlParts = [];
   const textParts = [];
+  const tables = [];
   let sheetCount = 0;
 
   workbook.eachSheet((sheet) => {
     sheetCount += 1;
     const rows = [];
     sheet.eachRow({ includeEmpty: true }, (row) => {
-      const values = row.values.slice(1).map((value) => (value == null ? "" : String(value)));
+      const values = trimTrailingEmptyCells(row.values.slice(1).map(excelCellToText));
       if (values.some((value) => value.trim())) {
         rows.push(values);
       }
@@ -3066,6 +3262,20 @@ async function buildWorkbookImport(filePath, metadata = {}) {
     }
     htmlParts.push("</section>");
 
+    const headerIndex = limitedRows.findIndex((cells) => cells.filter((cell) => ensureString(cell).trim()).length >= 2);
+    if (headerIndex >= 0) {
+      const headers = limitedRows[headerIndex].map(normalizeTableHeader);
+      const dataRows = limitedRows
+        .slice(headerIndex + 1)
+        .map((cells) => headers.map((_, index) => ensureString(cells[index] || "").trim()))
+        .filter((cells) => cells.some(Boolean));
+      tables.push({
+        sheet: sheet.name,
+        headers,
+        rows: dataRows.slice(0, 120),
+      });
+    }
+
     textParts.push(`${sheet.name}\n${limitedRows.map((cells) => cells.join(" | ")).join("\n")}`);
   });
 
@@ -3076,6 +3286,7 @@ async function buildWorkbookImport(filePath, metadata = {}) {
     fileName: path.basename(filePath),
     fileUrl: metadata.fileUrl || buildWorkspaceUploadUrl(filePath),
     parser: "exceljs",
+    tables,
   };
 }
 
@@ -3303,6 +3514,8 @@ function buildSopSentencesFromText(text) {
 
   for (const line of lines) {
     if (line.length < 6 || line.length > 80) continue;
+    if (/\[object Object\]/i.test(line)) continue;
+    if (isLikelyTableHeaderLine(line)) continue;
     const normalized = line.toLowerCase();
     if (seen.has(normalized)) continue;
     const explicitStep = /^\d/.test(line) || /^(?:先|再|随后|然后|最后|及时|立即)/.test(line);
@@ -3330,6 +3543,77 @@ function buildSopSentencesFromText(text) {
   }
 
   return candidates.slice(0, 8);
+}
+
+function isLikelyTableHeaderLine(line = "") {
+  const normalized = ensureString(line).replace(/\s+/g, "").toLowerCase();
+  if (!normalized) return false;
+  const headerTokens = ["序号", "标题内容", "原文链接", "来源网站", "日期", "原文作者", "媒体信息", "原发/转发", "名称", "所有者", "修改时间"];
+  const hits = headerTokens.filter((token) => normalized.includes(token.toLowerCase())).length;
+  return hits >= 2 || /^(序号|标题|标题内容|原文链接|来源网站|日期|原文作者|媒体信息|原发\/转发)(\||｜|,|，|、)/.test(normalized);
+}
+
+function tableHasAnyHeader(table, patterns = []) {
+  const headers = Array.isArray(table?.headers) ? table.headers : [];
+  return headers.some((header) => patterns.some((pattern) => pattern.test(header)));
+}
+
+function buildSopStepsFromTables(tables = [], area = "operations") {
+  const firstUseful = tables.find((table) => Array.isArray(table?.headers) && table.headers.length >= 2);
+  if (!firstUseful) return [];
+
+  const headers = firstUseful.headers.join(" | ");
+  const rows = Array.isArray(firstUseful.rows) ? firstUseful.rows : [];
+  const sampleTitleIndex = firstUseful.headers.findIndex((header) => /标题|内容|事项|问题|任务|名称|客户|产品/i.test(header));
+  const sampleTitles = rows
+    .map((row) => ensureString(row?.[sampleTitleIndex] || ""))
+    .filter((item) => item && !isLikelyTableHeaderLine(item))
+    .slice(0, 3);
+
+  if (tableHasAnyHeader(firstUseful, [/原文链接/, /媒体信息/, /来源网站/, /原发/, /转发/, /舆情/, /标题内容/])) {
+    return [
+      { text: "核验表格字段完整性，确认标题、来源、日期、链接等关键列可用", owner: "舆情值班", check: "关键列不为空，链接可打开", risk: "字段缺失时先回查原表或原文链接" },
+      { text: `筛选重点舆情线索${sampleTitles.length ? `：${sampleTitles.join("；")}` : ""}`, owner: "舆情值班", check: "去重后形成重点清单", risk: "同源重复信息合并处理" },
+      { text: "按影响范围、媒体级别和传播风险标注优先级", owner: "舆情负责人", check: "每条线索都有高/中/低优先级", risk: "高风险线索即时升级" },
+      { text: "打开原文链接核对事实，补充截图、发布时间和作者信息", owner: "舆情值班", check: "证据链完整", risk: "链接失效时保留快照并记录缺口" },
+      { text: "输出处理建议和对外口径，分配到任务看板跟进", owner: "公关负责人", check: "任务有负责人、截止时间和产出物", risk: "无法判断时提交负责人复核" },
+      { text: "回写处置状态并归档复盘，沉淀后续监测关键词", owner: "运营负责人", check: "已归档并形成复盘记录", risk: "持续发酵时重新进入监测流程" },
+    ];
+  }
+
+  if (tableHasAnyHeader(firstUseful, [/客户/, /试用/, /续费/, /下单/, /跟进/, /意向/])) {
+    return [
+      { text: "整理客户名称、下单时间、试用状态和当前跟进人", owner: "客户负责人", check: "客户档案字段完整", risk: "信息缺失时先补录再推进" },
+      { text: "按续费意向和到期时间划分优先级", owner: "客户负责人", check: "高优客户有下一步动作", risk: "临期客户当天提醒" },
+      { text: "补齐跟进记录和异议点，生成续费沟通方案", owner: "销售运营", check: "沟通方案可执行", risk: "价格/功能异议同步产品负责人" },
+      { text: "安排回访并回写结果到客户管理页面", owner: "客户负责人", check: "回访记录已留存", risk: "无响应客户设置二次提醒" },
+    ];
+  }
+
+  if (tableHasAnyHeader(firstUseful, [/排班/, /考勤/, /绩效/, /晋升/, /人员/, /同事/])) {
+    return [
+      { text: "核对人员名单、排班周期和岗位职责", owner: "运营组长", check: "人员与班次一一对应", risk: "缺班时先安排替补" },
+      { text: "同步考勤、绩效和异常事项，标记需要跟进的人", owner: "运营负责人", check: "异常事项有处理动作", risk: "连续异常升级主管" },
+      { text: "生成本周排班和任务分配清单", owner: "运营组长", check: "任务有负责人和截止时间", risk: "冲突班次及时调整" },
+      { text: "归档结果并同步到任务看板", owner: "运营负责人", check: "看板状态与表格一致", risk: "变更后通知相关人员" },
+    ];
+  }
+
+  if (tableHasAnyHeader(firstUseful, [/产品/, /价格/, /功能/, /套餐/, /版本/])) {
+    return [
+      { text: "整理产品名称、核心功能、价格和适用客户", owner: "产品负责人", check: "产品信息字段完整", risk: "价格缺失时标记待确认" },
+      { text: "对比产品差异，补齐客户使用场景", owner: "产品经理", check: "差异点清晰", risk: "功能边界不清时拉产品复核" },
+      { text: "输出产品跟进动作和销售话术", owner: "运营负责人", check: "可直接用于沟通", risk: "涉及承诺的内容先审批" },
+      { text: "更新产品管理页面并安排后续提醒", owner: "运营负责人", check: "页面已同步，提醒已创建", risk: "重要客户单独标记" },
+    ];
+  }
+
+  return [
+    { text: `识别表格结构：${headers}`, owner: inferSopOwner(headers, area), check: "明确关键字段和数据来源", risk: "表头不清时先人工确认" },
+    { text: "筛选有效数据行，剔除空行、表头行和重复行", owner: "运营负责人", check: "只保留可处理记录", risk: "疑似重复项合并" },
+    { text: "按业务优先级拆解处理动作", owner: "运营负责人", check: "每项动作可执行", risk: "缺字段的记录进入待确认" },
+    { text: "生成任务并回写处理状态", owner: "运营负责人", check: "任务闭环", risk: "未完成项进入提醒" },
+  ];
 }
 
 function inferSopArea(text = "") {
@@ -3421,20 +3705,34 @@ function buildSopDraftFromParsedSources(parsedSources, options = {}) {
     crisis: "危机处理",
   }[area] || "自动生成";
 
-  const stepTexts = buildSopSentencesFromText(combinedText);
-  const steps = stepTexts.map((text, index) => ({
-    n: index + 1,
-    text,
-    owner: inferSopOwner(text, area),
-  }));
+  const tables = sources.flatMap((item) => Array.isArray(item.tables) ? item.tables : []);
+  const tableSteps = buildSopStepsFromTables(tables, area);
+  const stepTexts = tableSteps.length ? [] : buildSopSentencesFromText(combinedText);
+  const steps = tableSteps.length
+    ? tableSteps.map((step, index) => ({
+      n: index + 1,
+      text: step.text,
+      owner: step.owner || inferSopOwner(step.text, area),
+      check: step.check || "",
+      risk: step.risk || "",
+    }))
+    : stepTexts.map((text, index) => ({
+      n: index + 1,
+      text,
+      owner: inferSopOwner(text, area),
+      check: "",
+      risk: "",
+    }));
 
   return {
     title: ensureString(options.title).trim() || sourceNames[0]?.replace(/\.[^.]+$/, "") || `${areaLabel} SOP 草案`,
     area,
     areaLabel,
     tag,
-    summary: buildSopSummary(combinedText, sourceNames),
-    analysisMode: "heuristic",
+    summary: tableSteps.length
+      ? `已识别 ${tables.length} 张结构化表格，按业务字段自动生成处理 SOP，已避开表头行。`
+      : buildSopSummary(combinedText, sourceNames),
+    analysisMode: tableSteps.length ? "structured-table" : "heuristic",
     sourceFiles: sourceNames,
     steps,
   };
