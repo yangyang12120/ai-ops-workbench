@@ -138,15 +138,25 @@ async function handleLogin() {
       credentials: 'include',
       body: JSON.stringify({ username: normalizedUsername, password: normalizedPassword }),
     })
-    const data = await res.json()
+    const raw = await res.text()
+    let data = {}
+    try {
+      data = raw ? JSON.parse(raw) : {}
+    } catch {
+      data = { error: raw?.slice(0, 120) }
+    }
+    if (!res.ok) {
+      errorMsg.value = data.error || `登录接口异常（HTTP ${res.status}）`
+      return
+    }
     if (data.ok) {
       if (data.token) tokenStorage.set(data.token)
       emit('success')
     } else {
       errorMsg.value = data.error || '登录失败'
     }
-  } catch {
-    errorMsg.value = '网络错误，请稍后重试'
+  } catch (error) {
+    errorMsg.value = `登录接口无法连接：${error?.message || '请稍后重试'}`
   } finally {
     loading.value = false
   }
