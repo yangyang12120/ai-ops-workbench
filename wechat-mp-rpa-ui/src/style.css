@@ -53,8 +53,10 @@ body.scene-investment {
   --color-warning-dim:  rgba(240, 185, 11, 0.12);
   --color-success:      #0ECB81;
   --color-success-dim:  rgba(14, 203, 129, 0.12);
+  --border-success:     rgba(14, 203, 129, 0.15);
   --color-info:         #60A5FA;
   --color-info-dim:     rgba(96, 165, 250, 0.12);
+  --color-error:        var(--color-danger);       /* 别名：error = danger */
 
   /* 危机等级色 */
   --crisis-green:  #0ECB81;
@@ -85,8 +87,8 @@ body.scene-investment {
   /* 字体 */
   --font-sans:  -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-mono:  'SF Mono', 'Cascadia Code', 'Fira Code', 'JetBrains Mono', monospace;
-  --text-xs: 10px; --text-sm: 11px; --text-base: 13px; --text-md: 14px;
-  --text-lg: 16px; --text-xl: 18px; --text-2xl: 22px; --text-3xl: 28px;
+  --text-xs: 11px; --text-sm: 12px; --text-base: 14px; --text-md: 15px;
+  --text-lg: 17px; --text-xl: 19px; --text-2xl: 24px; --text-3xl: 30px;
   --weight-normal: 400; --weight-medium: 500; --weight-semibold: 600;
   --weight-bold: 700; --weight-black: 800;
   --leading-tight: 1.3; --leading-normal: 1.5; --leading-relaxed: 1.75;
@@ -147,6 +149,17 @@ body.scene-operation {
 body.scene-operation {
   color: var(--text-primary);
 }
+/* 亮色模式 — 氛围渐变背景 */
+body.scene-operation::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 60% 50% at 10% 20%, rgba(14, 203, 129, 0.04) 0%, transparent 70%),
+    radial-gradient(ellipse 50% 60% at 85% 80%, rgba(96, 165, 250, 0.03) 0%, transparent 70%);
+}
 body.scene-operation ::selection {
   background: rgba(14, 203, 129, 0.2);
   color: #1e2329;
@@ -167,8 +180,15 @@ body.scene-operation .glass-card {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05), 0 0 0 1px rgba(0, 0, 0, 0.02);
 }
 body.scene-operation .glass-card:hover {
-  border-color: rgba(0, 0, 0, 0.18);
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+  border-color: rgba(14, 203, 129, 0.2);
+  box-shadow:
+    0 2px 12px rgba(0, 0, 0, 0.08),
+    0 6px 20px rgba(0, 0, 0, 0.05);
+  transform: translateY(-2px);
+}
+body.scene-operation .glass-card:active {
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+  transform: translateY(0);
 }
 body.scene-operation .glass-card-strong {
   background: #fff;
@@ -179,6 +199,9 @@ body.scene-operation .glass-inset {
   background: rgba(0, 0, 0, 0.03);
   border: 1px solid rgba(0, 0, 0, 0.08);
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+body.scene-operation .hover-glow:hover {
+  box-shadow: 0 0 24px rgba(14, 203, 129, 0.15);
 }
 body.scene-operation .glass-input {
   background: #fff;
@@ -452,13 +475,22 @@ body.scene-operation .btn-ghost-sm:hover:not(:disabled) {
     box-shadow:
       0 4px 30px rgba(0, 0, 0, 0.15),
       inset 0 1px 0 rgba(255, 255, 255, 0.04);
-    transition: border-color 0.3s ease, box-shadow 0.3s ease;
+    transition:
+      border-color 0.3s ease,
+      box-shadow 0.3s ease,
+      transform 0.3s var(--ease-out-expo);
   }
   .glass-card:hover {
-    border-color: rgba(255, 255, 255, 0.12);
+    border-color: var(--border-hover);
     box-shadow:
       0 4px 30px rgba(0, 0, 0, 0.15),
+      0 8px 24px rgba(0, 0, 0, 0.12),
       inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    transform: translateY(-2px);
+  }
+  .glass-card:active {
+    transform: translateY(0);
+    transition-duration: 0.1s;
   }
 
   /* 高亮玻璃（登录卡片等） */
@@ -483,6 +515,113 @@ body.scene-operation .btn-ghost-sm:hover:not(:disabled) {
     box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.2);
   }
 
+  /* ── Card Accent Borders — 卡片视觉锚点 ──────────── */
+  .card-accent-top {
+    position: relative;
+  }
+  .card-accent-top::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 16px;
+    right: 16px;
+    height: 2px;
+    border-radius: 0 0 2px 2px;
+    background: linear-gradient(90deg, var(--brand), transparent);
+    opacity: 0.6;
+    transition: opacity 0.3s ease;
+  }
+  .card-accent-top:hover::before {
+    opacity: 1;
+  }
+
+  .card-accent-left {
+    position: relative;
+  }
+  .card-accent-left::before {
+    content: '';
+    position: absolute;
+    top: 12px;
+    bottom: 12px;
+    left: 0;
+    width: 3px;
+    border-radius: 0 2px 2px 0;
+    background: var(--brand);
+    opacity: 0.5;
+    transition: opacity 0.3s ease;
+  }
+  .card-accent-left:hover::before {
+    opacity: 1;
+  }
+
+  /* Purpose-specific accent colors */
+  .card-accent-success::before { background: var(--color-success); }
+  .card-accent-danger::before  { background: var(--color-danger); }
+  .card-accent-info::before    { background: var(--color-info); }
+  .card-accent-warning::before { background: var(--color-warning); }
+
+  /* ── Glass Inset Color Variants — 功能性颜色区分 ── */
+  .glass-inset--brand {
+    background: var(--brand-dim);
+    border-color: var(--brand-border);
+  }
+  .glass-inset--success {
+    background: var(--color-success-dim);
+    border-color: var(--border-success);
+  }
+  .glass-inset--info {
+    background: var(--color-info-dim);
+    border-color: rgba(96, 165, 250, 0.15);
+  }
+  .glass-inset--danger {
+    background: var(--color-danger-dim);
+    border-color: rgba(246, 70, 93, 0.15);
+  }
+
+  /* ── Hover Glow — 品牌色光晕 ────────────────────── */
+  .hover-glow {
+    transition: box-shadow var(--duration-normal) var(--ease-out-expo);
+  }
+  .hover-glow:hover {
+    box-shadow: var(--glow-brand);
+  }
+
+  /* ── Glass Inset Hover — 内嵌面板悬停交互 ────────── */
+  .glass-inset-hover {
+    transition:
+      background var(--duration-normal) var(--ease-in-out),
+      border-color var(--duration-normal) var(--ease-in-out),
+      transform var(--duration-fast) var(--ease-in-out);
+    cursor: pointer;
+  }
+  .glass-inset-hover:hover {
+    background: var(--bg-elevated);
+    border-color: var(--border-hover);
+    transform: translateX(2px);
+  }
+
+  /* ── Gradient Overlay — 渐变叠层 ─────────────────── */
+  .card-gradient-overlay {
+    position: relative;
+    overflow: hidden;
+  }
+  .card-gradient-overlay::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 40%;
+    height: 100%;
+    background: linear-gradient(135deg, transparent 30%, var(--brand-dim) 100%);
+    opacity: 0.4;
+    pointer-events: none;
+    border-radius: inherit;
+    transition: opacity 0.3s ease;
+  }
+  .card-gradient-overlay:hover::after {
+    opacity: 0.6;
+  }
+
   /* 玻璃输入框 — 同属内凹层级 */
   .glass-input {
     width: 100%;
@@ -493,7 +632,7 @@ body.scene-operation .btn-ghost-sm:hover:not(:disabled) {
     border-radius: 14px;
     padding: 0.5rem 0.75rem;
     color: #e2e8f0;
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
     font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
     transition: all 0.2s ease;
     box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.15);
@@ -568,7 +707,7 @@ body.scene-operation .btn-ghost-sm:hover:not(:disabled) {
 
   /* ── 排版（币安黄标签） ─────────────────────────── */
   .kicker {
-    @apply text-[10px] font-semibold uppercase tracking-[0.08em] mb-0.5;
+    @apply text-[11px] font-semibold uppercase tracking-[0.08em] mb-0.5;
     color: rgba(240, 185, 11, 0.6);
   }
   .section-title {
@@ -584,7 +723,7 @@ body.scene-operation .btn-ghost-sm:hover:not(:disabled) {
     color: rgba(148, 163, 184, 0.7);
   }
   .meta-pill {
-    @apply text-[10px] font-semibold px-2.5 py-0.5 rounded-full whitespace-nowrap;
+    @apply text-[11px] font-semibold px-2.5 py-0.5 rounded-full whitespace-nowrap;
     background: var(--brand-dim);
     color: var(--brand-soft);
     border: 1px solid var(--brand-border);
@@ -673,4 +812,404 @@ body.scene-operation .btn-ghost-sm:hover:not(:disabled) {
 .bg-glass-subtle {
   background: var(--surface);
   border: 0.5px solid var(--border-subtle);
+}
+
+/* ══════════════════════════════════════════════════════════
+   ANIMATION SYSTEM — 精致微动效（Chameleon v1.1）
+   ══════════════════════════════════════════════════════════ */
+
+/* ── @keyframes 定义 ──────────────────────────────── */
+@keyframes fade-in-up {
+  from { opacity: 0; transform: translateY(16px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes scale-in {
+  from { opacity: 0; transform: scale(0.92); }
+  to   { opacity: 1; transform: scale(1); }
+}
+@keyframes slide-in-right {
+  from { opacity: 0; transform: translateX(24px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+@keyframes count-up-pulse {
+  0%   { transform: scale(1); }
+  50%  { transform: scale(1.06); }
+  100% { transform: scale(1); }
+}
+@keyframes progress-expand {
+  from { transform: scaleX(0); }
+  to   { transform: scaleX(1); }
+}
+@keyframes shimmer {
+  0%   { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+/* ── 动画工具类 ──────────────────────────────────── */
+.anim-fade-up {
+  animation: fade-in-up var(--duration-slow, 0.3s) var(--ease-out-expo) both;
+}
+.anim-fade-in {
+  animation: fade-in var(--duration-normal, 0.2s) var(--ease-out-expo) both;
+}
+.anim-scale-in {
+  animation: scale-in var(--duration-slow, 0.3s) var(--ease-out-expo) both;
+}
+.anim-slide-right {
+  animation: slide-in-right var(--duration-slow, 0.3s) var(--ease-out-expo) both;
+}
+
+/* stagger 延迟：配合 .anim-fade-up 使用 */
+.anim-stagger > *:nth-child(1)  { animation-delay: 0ms; }
+.anim-stagger > *:nth-child(2)  { animation-delay: 40ms; }
+.anim-stagger > *:nth-child(3)  { animation-delay: 80ms; }
+.anim-stagger > *:nth-child(4)  { animation-delay: 120ms; }
+.anim-stagger > *:nth-child(5)  { animation-delay: 160ms; }
+.anim-stagger > *:nth-child(6)  { animation-delay: 200ms; }
+.anim-stagger > *:nth-child(7)  { animation-delay: 240ms; }
+.anim-stagger > *:nth-child(8)  { animation-delay: 280ms; }
+.anim-stagger > *:nth-child(9)  { animation-delay: 320ms; }
+.anim-stagger > *:nth-child(10) { animation-delay: 360ms; }
+.anim-stagger > * {
+  opacity: 0;
+  animation: fade-in-up var(--duration-slow, 0.3s) var(--ease-out-expo) both;
+}
+
+/* 进度条展开动画 */
+.anim-progress {
+  transform-origin: left center;
+  animation: progress-expand 0.8s var(--ease-out-expo) both;
+}
+
+/* 数字跳动 */
+.anim-count-pulse {
+  animation: count-up-pulse 0.35s var(--ease-spring);
+}
+
+/* ── 交互增强类 ──────────────────────────────────── */
+.hover-lift {
+  transition: transform var(--duration-normal) var(--ease-out-expo),
+              box-shadow var(--duration-normal) var(--ease-out-expo),
+              border-color var(--duration-normal) var(--ease-out-expo);
+}
+.hover-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
+  border-color: var(--border-hover);
+}
+.hover-lift:active {
+  transform: translateY(0);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+}
+
+.btn-press {
+  transition: transform var(--duration-fast) var(--ease-in-out),
+              box-shadow var(--duration-fast) var(--ease-in-out);
+}
+.btn-press:active {
+  transform: scale(0.96);
+}
+
+.expand-transition {
+  transition: max-height 0.35s var(--ease-out-expo),
+              opacity 0.25s var(--ease-out-expo);
+  overflow: hidden;
+}
+.expand-transition--collapsed {
+  max-height: 0 !important;
+  opacity: 0;
+}
+
+/* ── 禁用 hover-lift 变换 ── */
+.\!transform-none:hover,
+.\!transform-none:active {
+  transform: none !important;
+}
+
+.list-item-hover {
+  transition: background var(--duration-normal) var(--ease-in-out),
+              border-color var(--duration-normal) var(--ease-in-out),
+              transform var(--duration-fast) var(--ease-in-out);
+}
+.list-item-hover:hover {
+  background: var(--bg-surface);
+  border-color: var(--border-hover);
+}
+.list-item-hover:active {
+  transform: scale(0.995);
+}
+
+/* ── 空状态 ──────────────────────────────────────── */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-10, 40px) var(--space-6, 24px);
+  text-align: center;
+  border: 1px dashed var(--border-default);
+  border-radius: var(--radius-xl, 12px);
+  background: var(--bg-surface);
+}
+.empty-state__icon {
+  width: 48px;
+  height: 48px;
+  margin-bottom: var(--space-4, 16px);
+  color: var(--text-tertiary);
+  opacity: 0.6;
+}
+.empty-state__title {
+  font-size: var(--text-md, 15px);
+  font-weight: var(--weight-semibold, 600);
+  color: var(--text-secondary);
+  margin-bottom: var(--space-2, 8px);
+}
+.empty-state__desc {
+  font-size: var(--text-sm, 12px);
+  color: var(--text-tertiary);
+  max-width: 280px;
+  line-height: var(--leading-relaxed, 1.75);
+}
+.empty-state__action {
+  margin-top: var(--space-5, 20px);
+}
+
+/* ── 骨架屏 ──────────────────────────────────────── */
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--bg-surface) 25%,
+    rgba(255, 255, 255, 0.06) 37%,
+    var(--bg-surface) 63%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.5s ease-in-out infinite;
+  border-radius: var(--radius-md, 8px);
+}
+
+/* ── Vue Transition: fade ────────────────────────── */
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity var(--duration-slow, 0.3s) var(--ease-out-expo);
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
+/* ── Vue Transition: fade-scale ─────────────────── */
+.fade-scale-enter-active,
+.fade-scale-leave-active {
+  transition: opacity 0.3s var(--ease-out-expo), transform 0.3s var(--ease-out-expo);
+}
+.fade-scale-enter-from {
+  opacity: 0;
+  transform: scale(0.95);
+}
+.fade-scale-leave-to {
+  opacity: 0;
+  transform: scale(1.02);
+}
+
+/* ── Vue Transition: expand ──────────────────────── */
+.expand-enter-active,
+.expand-leave-active {
+  transition: max-height 0.35s var(--ease-out-expo),
+              opacity 0.25s var(--ease-out-expo);
+  overflow: hidden;
+}
+.expand-enter-from,
+.expand-leave-to {
+  max-height: 0;
+  opacity: 0;
+}
+
+/* ── Vue Transition: list (TransitionGroup) ──────── */
+.list-enter-active,
+.list-leave-active {
+  transition: all var(--duration-slow, 0.3s) var(--ease-out-expo);
+}
+.list-enter-from {
+  opacity: 0;
+  transform: translateX(-12px);
+}
+.list-leave-to {
+  opacity: 0;
+  transform: translateX(12px);
+}
+.list-move {
+  transition: transform var(--duration-slow, 0.3s) var(--ease-out-expo);
+}
+
+/* ── prefers-reduced-motion 全局覆写 ──────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .anim-fade-up,
+  .anim-fade-in,
+  .anim-scale-in,
+  .anim-slide-right,
+  .anim-stagger > *,
+  .anim-progress,
+  .anim-count-pulse,
+  .skeleton {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .hover-lift:hover { transform: none !important; }
+  .list-item-hover:active { transform: none !important; }
+}
+
+/* ── 亮色模式：动画交互覆写 ──────────────────────── */
+body.scene-operation .hover-lift:hover {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+}
+body.scene-operation .hover-lift:active {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+body.scene-operation .list-item-hover:hover {
+  background: rgba(0, 0, 0, 0.03);
+}
+body.scene-operation .skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0.04) 25%,
+    rgba(0, 0, 0, 0.08) 37%,
+    rgba(0, 0, 0, 0.04) 63%
+  );
+  background-size: 200% 100%;
+}
+body.scene-operation .empty-state {
+  background: rgba(0, 0, 0, 0.02);
+  border-color: rgba(0, 0, 0, 0.08);
+}
+
+
+/* ══════════════════════════════════════════════════════════
+   RESPONSIVE — Mobile (<768px)
+   ══════════════════════════════════════════════════════════ */
+@media (max-width: 767px) {
+  /* 移动端关闭 mesh-gradient 动画 — 节省 GPU */
+  .mesh-gradient { display: none !important; }
+  .ambient { display: none !important; }
+
+  /* Bento Grid: 4列 → 1列 */
+  .bento-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .bento-small,
+  .bento-medium,
+  .bento-large {
+    grid-column: span 1;
+    grid-row: span 1;
+  }
+
+  /* Glass Card 移动端圆角缩小 */
+  .glass-card {
+    border-radius: 14px;
+  }
+
+  /* 按钮触控友好 — 最小 44px 点击区域 */
+  .btn-primary,
+  .btn-secondary,
+  .btn-ghost,
+  .btn-ghost-sm {
+    min-height: 44px;
+  }
+
+  /* 排版缩放 */
+  .section-title {
+    font-size: 17px;
+  }
+  .section-copy {
+    font-size: 14px;
+  }
+
+  /* Meta pill 间距 */
+  .meta-pill {
+    font-size: 10px;
+    padding: 2px 6px;
+  }
+
+  /* 输入框触控友好 */
+  .glass-input {
+    min-height: 44px;
+    font-size: 16px; /* iOS 防止缩放 */
+  }
+
+  /* 空状态紧凑 */
+  .empty-state {
+    padding: 24px 16px;
+  }
+
+  /* 滚动条移动端隐藏 */
+  ::-webkit-scrollbar { width: 0; height: 0; }
+}
+
+/* ══════════════════════════════════════════════════════════
+   RESPONSIVE — Tablet (768px - 1023px)
+   ══════════════════════════════════════════════════════════ */
+@media (min-width: 768px) and (max-width: 1023px) {
+  /* Bento Grid: 4列 → 2列 */
+  .bento-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+  }
+  .bento-large {
+    grid-column: span 2;
+    grid-row: span 2;
+  }
+  .bento-medium {
+    grid-column: span 2;
+    grid-row: span 1;
+  }
+  .bento-small {
+    grid-column: span 1;
+    grid-row: span 1;
+  }
+
+  /* 排版微调 */
+  .section-title {
+    font-size: 18px;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════
+   iOS Safe Area — 适配刘海屏 / 底部安全区
+   ══════════════════════════════════════════════════════════ */
+@supports (padding: env(safe-area-inset-bottom)) {
+  .app-workspace {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+/* ══════════════════════════════════════════════════════════
+   RESPONSIVE — 全局移动端额外优化
+   ══════════════════════════════════════════════════════════ */
+@media (max-width: 767px) {
+  /* 全局表单 grid 在移动端单列 */
+  .grid.grid-cols-2,
+  .grid.grid-cols-3 {
+    grid-template-columns: 1fr;
+  }
+
+  /* 间距缩减 */
+  .space-y-3 > * + * { margin-top: 8px; }
+  .gap-3 { gap: 8px; }
+  .gap-4 { gap: 10px; }
+
+  /* 文字截断增强 */
+  .truncate { max-width: 100%; }
 }

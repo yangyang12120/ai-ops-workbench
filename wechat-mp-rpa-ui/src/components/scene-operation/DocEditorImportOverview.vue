@@ -518,6 +518,10 @@ const overview = computed(() => {
         .replace(title, '')
         .replace(/\s*\([^)]+\)\s*$/, ''),
     )
+    const parser = cleanText(item.parser || '')
+    const method = cleanText(item.method || '')
+    const fileName = cleanText(item.fileName || '')
+    const rawFileUrl = item.fileUrl || ''
 
     return {
       key: `${title}-${item.href || item.url || index}`,
@@ -533,12 +537,13 @@ const overview = computed(() => {
       summary: clampText(item.summary || matchedSection?.excerpt || note || item.text || title, 240),
       contentHtml: String(item.html || matchedSection?.html || ''),
       contentText: cleanText(item.text || matchedSection?.excerpt || ''),
-      fileName: cleanText(item.fileName || ''),
+      fileName,
       fileUrl: normalizeStoredFileUrl(item.fileUrl || '', 'download', title),
       fileViewUrl: normalizeStoredFileUrl(item.fileUrl || '', 'view', title),
-      rawFileUrl: item.fileUrl || '',
-      parser: cleanText(item.parser || ''),
-      method: cleanText(item.method || ''),
+      rawFileUrl,
+      isSnapshotFile: isSnapshotFile(fileName, rawFileUrl, parser, method),
+      parser,
+      method,
       linkType: cleanText(item.linkType || kind),
       hasLocalContent: Boolean(item.hasLocalContent || item.html || matchedSection?.html || item.text || matchedSection?.excerpt || item.fileUrl),
       error: cleanText(item.error || ''),
@@ -562,6 +567,7 @@ const overview = computed(() => {
     fileUrl: normalizeStoredFileUrl(importSource.fileUrl || '', 'download', importSource.fileName || parsed.title || props.doc?.title || ''),
     fileViewUrl: normalizeStoredFileUrl(importSource.fileUrl || '', 'view', importSource.fileName || parsed.title || props.doc?.title || ''),
     rawFileUrl: importSource.fileUrl || '',
+    isSnapshotFile: isSnapshotFile(importSource.fileName || '', importSource.fileUrl || '', importSource.parser || '', importSource.method || ''),
     method: importSource.method || 'browser-folder',
     parser: importSource.parser || 'feishu-folder',
     lastSyncAt: props.doc?.lastSync || props.content?.lastSyncAt || props.content?.savedAt || '',
@@ -1250,7 +1256,7 @@ onBeforeUnmount(() => {
                 rel="noopener noreferrer"
                 class="feishu-folder-overview__download-link"
               >
-                美化阅读
+                打开阅读子页
               </a>
               <a
                 v-if="selectedItem.fileUrl"
@@ -1259,7 +1265,7 @@ onBeforeUnmount(() => {
                 rel="noopener noreferrer"
                 class="feishu-folder-overview__download-link"
               >
-                下载原文件
+                {{ selectedDownloadLabel }}
               </a>
             </div>
 
@@ -1362,7 +1368,7 @@ onBeforeUnmount(() => {
               rel="noopener noreferrer"
               class="feishu-folder-overview__download-link"
             >
-              美化阅读 {{ overview.fileName || '导入附件' }}
+              打开阅读子页 {{ overview.fileName || '导入附件' }}
             </a>
           </article>
         </div>
