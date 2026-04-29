@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 import { computed } from 'vue'
 
 const props = defineProps({
@@ -56,7 +56,7 @@ function toggleWikiToken(token) {
 <template>
   <Teleport to="body">
     <div v-if="open" class="doc-editor__overlay" @click.self="emit('close')">
-      <div class="doc-editor__modal doc-editor__modal--wide">
+      <div class="doc-editor__modal doc-editor__modal--wide glass-card-strong">
         <div class="doc-editor__modal-shell">
           <aside class="doc-editor__bind-guide">
             <div class="doc-editor__bind-guide-header">
@@ -266,7 +266,7 @@ function toggleWikiToken(token) {
 
 .doc-editor__sidebar-kicker {
   margin: 0 0 8px;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.18em;
   text-transform: uppercase;
   font-weight: 800;
@@ -274,14 +274,14 @@ function toggleWikiToken(token) {
 }
 
 .doc-editor__modal-title {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 700;
   color: #1e2329;
   margin: 0 0 16px;
 }
 
 .doc-editor__modal-hint {
-  font-size: 12px;
+  font-size: 13px;
   color: #848e9c;
   margin: -8px 0 12px;
   line-height: 1.7;
@@ -322,7 +322,7 @@ function toggleWikiToken(token) {
   border-radius: 12px;
   background: rgba(15, 23, 42, 0.06);
   color: #344054;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.08em;
 }
@@ -336,14 +336,14 @@ function toggleWikiToken(token) {
 .doc-editor__bind-step strong {
   display: block;
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 800;
   color: #101828;
 }
 
 .doc-editor__bind-step p {
   margin: 6px 0 0;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.65;
   color: #667085;
 }
@@ -358,7 +358,7 @@ function toggleWikiToken(token) {
 
 .doc-editor__bind-note strong {
   display: block;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 800;
   color: #0f172a;
   margin-bottom: 10px;
@@ -393,14 +393,14 @@ function toggleWikiToken(token) {
 }
 
 .doc-editor__bind-card-title {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 800;
   color: #101828;
 }
 
 .doc-editor__bind-card-text {
   margin: 6px 0 0;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.65;
   color: #667085;
 }
@@ -412,7 +412,7 @@ function toggleWikiToken(token) {
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.06);
   color: #475467;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -445,7 +445,7 @@ function toggleWikiToken(token) {
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.06);
   color: #475467;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -466,7 +466,7 @@ function toggleWikiToken(token) {
 .doc-editor__modal-input {
   width: 100%;
   padding: 10px 12px;
-  font-size: 13px;
+  font-size: 14px;
   border: 1px solid rgba(0, 0, 0, 0.12);
   border-radius: 8px;
   outline: none;
@@ -497,7 +497,7 @@ function toggleWikiToken(token) {
 
 .doc-editor__modal-btn {
   padding: 7px 16px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   border-radius: 8px;
   border: none;
@@ -531,7 +531,7 @@ function toggleWikiToken(token) {
 .doc-editor__bind-error {
   margin: 12px 0 0;
   color: #dc2626;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.6;
 }
 
@@ -540,7 +540,7 @@ function toggleWikiToken(token) {
   align-items: center;
   gap: 10px;
   margin-top: 16px;
-  font-size: 12px;
+  font-size: 13px;
   color: #344054;
 }
 
@@ -561,7 +561,7 @@ function toggleWikiToken(token) {
   border-radius: 14px;
   border: 1px solid rgba(15, 23, 42, 0.08);
   background: rgba(248, 250, 252, 0.82);
-  font-size: 13px;
+  font-size: 14px;
   color: #101828;
 }
 

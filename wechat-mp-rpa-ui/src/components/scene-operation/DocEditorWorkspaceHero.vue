@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 const props = defineProps({
   activeDoc: { type: Object, default: null },
   activeDocSourceText: { type: String, default: '' },
@@ -13,7 +13,7 @@ const emit = defineEmits(['open-bind', 'open-new-doc', 'sync'])
 
 <template>
   <div v-if="!activeDoc" class="doc-editor__no-doc">
-    <div class="doc-editor__no-doc-card">
+    <div class="doc-editor__no-doc-card glass-card hover-lift card-accent-top card-accent-info">
       <p class="doc-editor__workspace-kicker">Document Workspace</p>
       <h3>先选择一份文档，再开始编辑</h3>
       <p>飞书导入更适合共享资料和在线协作，本地文档更适合补充总结、会议纪要和草稿整理。</p>
@@ -28,7 +28,7 @@ const emit = defineEmits(['open-bind', 'open-new-doc', 'sync'])
     </div>
   </div>
 
-  <div v-else class="doc-editor__doc-hero">
+  <div v-else class="doc-editor__doc-hero glass-card hover-lift card-accent-left card-gradient-overlay">
     <div class="doc-editor__doc-hero-main">
       <p class="doc-editor__doc-kicker">{{ activeDocSourceText }}</p>
       <h1 class="doc-editor__doc-name">{{ activeDoc.title || '未命名文档' }}</h1>
@@ -66,7 +66,7 @@ const emit = defineEmits(['open-bind', 'open-new-doc', 'sync'])
 <style scoped>
 .doc-editor__workspace-kicker {
   margin: 0 0 8px;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.18em;
   text-transform: uppercase;
   font-weight: 800;
@@ -89,7 +89,7 @@ const emit = defineEmits(['open-bind', 'open-new-doc', 'sync'])
   border: 1px solid rgba(15, 23, 42, 0.08);
   background: rgba(255, 255, 255, 0.9);
   color: #1e2329;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   cursor: pointer;
   transition: all 0.18s ease;
@@ -116,7 +116,7 @@ const emit = defineEmits(['open-bind', 'open-new-doc', 'sync'])
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--brand, #0ecb81);
   font-weight: 500;
 }
@@ -138,12 +138,12 @@ const emit = defineEmits(['open-bind', 'open-new-doc', 'sync'])
 }
 
 .doc-editor__meta-card span {
-  font-size: 11px;
+  font-size: 12px;
   color: #667085;
 }
 
 .doc-editor__meta-card strong {
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 800;
   color: #101828;
 }
@@ -164,7 +164,7 @@ const emit = defineEmits(['open-bind', 'open-new-doc', 'sync'])
 
 .doc-editor__no-doc-card h3 {
   margin: 8px 0 10px;
-  font-size: 28px;
+  font-size: 30px;
   font-weight: 800;
   letter-spacing: -0.04em;
   color: #101828;
@@ -172,7 +172,7 @@ const emit = defineEmits(['open-bind', 'open-new-doc', 'sync'])
 
 .doc-editor__no-doc-card p:last-of-type {
   margin: 0 0 18px;
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.75;
   color: #667085;
 }
@@ -191,7 +191,7 @@ const emit = defineEmits(['open-bind', 'open-new-doc', 'sync'])
 
 .doc-editor__doc-kicker {
   margin: 0;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.16em;
   text-transform: uppercase;
@@ -200,7 +200,7 @@ const emit = defineEmits(['open-bind', 'open-new-doc', 'sync'])
 
 .doc-editor__doc-name {
   margin: 8px 0 10px;
-  font-size: 30px;
+  font-size: 32px;
   line-height: 1.08;
   letter-spacing: -0.04em;
   color: #101828;
@@ -209,7 +209,7 @@ const emit = defineEmits(['open-bind', 'open-new-doc', 'sync'])
 .doc-editor__doc-summary {
   margin: 0 0 14px;
   max-width: 760px;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.75;
   color: #667085;
 }

@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <!-- Mesh Gradient 背景光源 -->
   <div class="mesh-gradient" :class="`scene-${ws.activeScene}`">
     <div class="mesh-orb mesh-orb--yellow" />
@@ -6,27 +6,30 @@
     <div class="mesh-orb mesh-orb--teal" />
   </div>
 
-  <!-- 登录弹窗 -->
-  <LoginModal
-    :show="showLoginModal"
-    @success="onLoginSuccess"
-  />
-
   <!-- 顶部导航 -->
   <AppHeader
     v-if="isAuthenticated"
     @logout="doLogout"
+    @toggle-sidebar="toggleSidebar"
   />
 
+  <!-- 移动端遮罩 -->
+  <MobileOverlay v-model:visible="mobileSidebarOpen" />
+
   <!-- 左侧边栏 -->
-  <AppSidebar v-if="isAuthenticated" @open-ai-panel="aiPanelOpen = true" />
+  <AppSidebar
+    v-if="isAuthenticated"
+    v-model:mobile-open="mobileSidebarOpen"
+    @open-ai-panel="aiPanelOpen = true"
+  />
 
   <!-- 主内容区 -->
-  <div
-    v-if="isAuthenticated"
-    :key="`${ws.activeScene}-${ws.activePage}`"
-    class="app-workspace"
-  >
+  <Transition name="fade-slide" mode="out-in">
+    <div
+      v-if="isAuthenticated"
+      :key="`${ws.activeScene}-${ws.activePage}`"
+      class="app-workspace"
+    >
       <!-- 新媒体：Dashboard -->
       <DashboardView v-if="ws.activeScene === 'investment' && ws.isDashboard" />
       <!-- 新媒体：Pipeline (旧 WorkspaceViewA) -->
@@ -53,22 +56,28 @@
       <!-- 舆情公关：培训文档库（复用 FilesView） -->
       <FilesView v-else-if="ws.activePage === 'training-vault'" />
     </div>
+  </Transition>
 
   <!-- 悬浮 AI 任务条（全局） -->
   <AiTaskBar />
 
   <!-- AI 助理侧滑对话面板（全局） -->
   <AiAssistantFloat v-if="isAuthenticated" v-model="aiPanelOpen" />
+
+  <!-- 全局 Toast 提示 -->
+  <ToastContainer />
 </template>
 
 <script setup>
-import { computed, defineAsyncComponent, ref, onMounted, onUnmounted, watch, getCurrentInstance } from 'vue'
+import { defineAsyncComponent, ref, onMounted, onUnmounted, watch } from 'vue'
 import { onUnauthorized, tokenStorage } from './services/http.js'
 import { useAppStore } from './stores/app.js'
 import { useWorkspaceStore } from './stores/workspace.js'
+import { useBreakpoint } from './composables/useBreakpoint.js'
 import AppHeader from './components/AppHeader.vue'
 import AppSidebar from './components/AppSidebar.vue'
-import LoginModal from './components/LoginModal.vue'
+import MobileOverlay from './components/MobileOverlay.vue'
+import ToastContainer from './components/ToastContainer.vue'
 import AiTaskBar from './components/AiTaskBar.vue'
 
 const DashboardView = defineAsyncComponent(() => import('./components/DashboardView.vue'))
@@ -84,34 +93,57 @@ const DashboardOperation = defineAsyncComponent(() => import('./components/scene
 
 const store = useAppStore()
 const ws = useWorkspaceStore()
-const isAuthenticated = ref(false)
+const { isMobile } = useBreakpoint()
+// main.js 保证：只在已认证时才挂载此组件
+// isAuthenticated 默认为 true，session 失效时通过 401 / force-login 事件跳转
+const isAuthenticated = ref(true)
 const aiPanelOpen = ref(false)
 
-const needsLogin = getCurrentInstance()?.appContext?.config?.globalProperties?.$needsLogin
-isAuthenticated.value = !needsLogin
+/** 移动端侧边栏打开状态 */
+const mobileSidebarOpen = ref(false)
 
-const showLoginModal = computed(() => !isAuthenticated.value)
+/** 切换移动端侧边栏 */
+function toggleSidebar() {
+  mobileSidebarOpen.value = !mobileSidebarOpen.value
+}
+
+// 移动端切换页面后自动关闭侧边栏
+watch(() => ws.activePage, () => {
+  if (isMobile.value && mobileSidebarOpen.value) {
+    mobileSidebarOpen.value = false
+  }
+})
+
+// main.js 保证未认证时不会挂载此组件，此处为安全兜底
+// 如果极端情况下组件被挂载但 session 已失效，立即跳转
+;(async () => {
+  try {
+    const res = await fetch('/api/state', { credentials: 'include' })
+    const json = await res.json().catch(() => ({}))
+    if (!json?.data?.loggedIn) {
+      window.location.replace('/login.html')
+    }
+  } catch {
+    // 网络异常时保持当前状态
+  }
+})()
 
 const unsub401 = onUnauthorized(() => {
-  isAuthenticated.value = false
-  aiPanelOpen.value = false
+  // 401 响应 → 跳转独立登录页
+  window.location.href = '/login.html'
 })
 
 function onForceLogin() {
-  isAuthenticated.value = false
-  aiPanelOpen.value = false
+  // 被踢出或 session 失效时，跳转到独立登录页
+  window.location.href = '/login.html'
 }
 window.addEventListener('app:force-login', onForceLogin)
-
-function onLoginSuccess() {
-  isAuthenticated.value = true
-  store.loadSettings()
-}
 
 async function doLogout() {
   await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {})
   tokenStorage.clear()
-  window.dispatchEvent(new CustomEvent('app:force-login'))
+  // 登出后跳转到独立登录页
+  window.location.href = '/login.html'
 }
 
 onMounted(async () => {
@@ -125,6 +157,8 @@ onMounted(async () => {
 watch(isAuthenticated, async (authenticated) => {
   if (!authenticated) {
     store.stopPolling()
+    // session 失效时跳转到独立登录页
+    window.location.replace('/login.html')
     return
   }
 
@@ -146,46 +180,58 @@ onUnmounted(() => {
   z-index: 10;
   max-width: 1600px;
   margin: 0 auto;
-  padding: 72px 20px 0 220px;
+  /* 移动端：无左侧内边距 */
+  padding: 72px 12px 0 0;
   min-height: calc(100vh - 56px); /* 扣掉顶部导航 56px */
   display: flex;
   flex-direction: column;
-  transition: padding-left 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: padding 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+/* 平板端：图标侧栏 56px + 间隙 */
+@media (min-width: 768px) {
+  .app-workspace {
+    padding: 72px 16px 0 64px;
+  }
+}
 
+/* 桌面端：固定侧栏 200px + 间隙 */
+@media (min-width: 1024px) {
+  .app-workspace {
+    padding: 72px 20px 0 220px;
+  }
+}
 </style>
 
 <!-- ═══ 全局样式（非 scoped）— body 级场景覆盖 ═══ -->
 <style>
-/* 公关模式侧边栏：保持 200px，不再收窄 */
-body.scene-operation .app-sidebar {
-  width: 200px !important;
-  padding: 16px 12px !important;
-  background: rgba(255, 255, 255, 0.85) !important;
-  backdrop-filter: blur(20px) saturate(140%) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(140%) !important;
-  border-right: 1px solid rgba(0, 0, 0, 0.08) !important;
-  transition: width 0.3s cubic-bezier(0.16, 1, 0.3, 1), padding 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-}
+/* 公关模式侧边栏：保持 200px，不再收窄 — 仅桌面端 */
+@media (min-width: 1024px) {
+  body.scene-operation .app-sidebar {
+    width: 200px !important;
+    padding: 16px 12px !important;
+    background: rgba(255, 255, 255, 0.85) !important;
+    backdrop-filter: blur(20px) saturate(140%) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(140%) !important;
+    border-right: 1px solid rgba(0, 0, 0, 0.08) !important;
+    transition: width 0.3s cubic-bezier(0.16, 1, 0.3, 1), padding 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  }
 
-/* 公关模式导航项适配 */
-body.scene-operation .app-sidebar__item {
-  padding: 9px 14px !important;
-  gap: 10px !important;
-  font-size: 13px !important;
-}
+  body.scene-operation .app-sidebar__item {
+    padding: 9px 14px !important;
+    gap: 10px !important;
+    font-size: 14px !important;
+  }
 
-/* 公关模式 AI 助理入口同步适配 */
-body.scene-operation .app-sidebar__ai-entry {
-  padding: 9px 14px !important;
-  gap: 10px !important;
-  font-size: 13px !important;
-}
+  body.scene-operation .app-sidebar__ai-entry {
+    padding: 9px 14px !important;
+    gap: 10px !important;
+    font-size: 14px !important;
+  }
 
-/* 公关模式工作区同步释放空间 */
-body.scene-operation .app-workspace {
-  padding-left: 220px !important;
+  body.scene-operation .app-workspace {
+    padding-left: 220px !important;
+  }
 }
 
 /* 公关模式子组件撑满工作区高度 */

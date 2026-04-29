@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useWorkspaceStore } from '../../stores/workspace.js'
 import { saveOperationTaskSync } from '../../services/operationTaskSync.js'
@@ -1283,8 +1283,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="pr-workbench">
-    <section v-if="!isSingleTab" class="pr-workbench__hero">
+  <div class="pr-workbench anim-fade-up">
+    <section v-if="!isSingleTab" class="pr-workbench__hero glass-card hover-lift card-accent-left card-gradient-overlay">
       <div class="pr-workbench__hero-copy">
         <p class="pr-workbench__eyebrow">{{ isSingleTab ? tabOptions.find(t => t.key === activeTab)?.label : 'Business Control Center' }}</p>
         <h1 v-if="isSingleTab">{{ tabOptions.find(t => t.key === activeTab)?.label }}</h1>
@@ -1348,7 +1348,7 @@ onMounted(() => {
       </div>
     </section>
 
-    <section class="pr-task-hub">
+    <section class="pr-task-hub glass-card hover-lift card-accent-top card-accent-info">
       <div class="pr-task-hub__copy">
         <p class="pr-section-kicker">Task Hub</p>
         <h2>{{ taskHubTitle }}</h2>
@@ -1966,10 +1966,17 @@ onMounted(() => {
     linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(240, 251, 247, 0.92));
   box-shadow: 0 18px 48px rgba(15, 159, 110, 0.08);
 }
+.pr-workbench__hero.glass-card {
+  background:
+    radial-gradient(circle at top right, rgba(15, 159, 110, 0.16), transparent 35%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(240, 251, 247, 0.92)) !important;
+  backdrop-filter: blur(16px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(140%) !important;
+}
 
 .pr-workbench__eyebrow,
 .pr-section-kicker {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.18em;
   text-transform: uppercase;
@@ -1980,7 +1987,7 @@ onMounted(() => {
 .pr-section-head h2,
 .pr-detail-head h2 {
   margin: 6px 0 0;
-  font-size: 28px;
+  font-size: 30px;
   font-weight: 800;
   letter-spacing: -0.04em;
   line-height: 1.1;
@@ -1989,7 +1996,7 @@ onMounted(() => {
 .pr-workbench__hero-text {
   max-width: 720px;
   margin-top: 14px;
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.7;
   color: var(--text-secondary, #5e6673);
 }
@@ -2026,12 +2033,12 @@ onMounted(() => {
 }
 
 .pr-mini-metric span {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-secondary, #5e6673);
 }
 
 .pr-mini-metric strong {
-  font-size: 34px;
+  font-size: 36px;
   font-weight: 800;
   letter-spacing: -0.04em;
 }
@@ -2051,7 +2058,7 @@ onMounted(() => {
   border-radius: 999px;
   background: rgba(15, 159, 110, 0.08);
   color: #0f9f6e;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
 }
 
@@ -2066,7 +2073,7 @@ onMounted(() => {
 .pr-workbench__feedback {
   padding: 9px 14px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
 }
 
@@ -2098,17 +2105,24 @@ onMounted(() => {
     linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(240, 251, 247, 0.92));
   box-shadow: 0 16px 36px rgba(15, 159, 110, 0.08);
 }
+.pr-task-hub.glass-card {
+  background:
+    radial-gradient(circle at top right, rgba(15, 159, 110, 0.14), transparent 38%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(240, 251, 247, 0.92)) !important;
+  backdrop-filter: blur(16px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(140%) !important;
+}
 
 .pr-task-hub__copy h2 {
   margin: 6px 0 0;
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 800;
   letter-spacing: -0.03em;
 }
 
 .pr-task-hub__text {
   margin-top: 10px;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.7;
   color: var(--text-secondary, #5e6673);
 }
@@ -2126,7 +2140,7 @@ onMounted(() => {
   border-radius: 999px;
   border: 1px solid rgba(15, 23, 42, 0.08);
   background: rgba(255, 255, 255, 0.82);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--text-secondary, #5e6673);
 }
@@ -2154,7 +2168,7 @@ onMounted(() => {
 
 .pr-section-head h2,
 .pr-detail-head h2 {
-  font-size: 22px;
+  font-size: 24px;
 }
 
 .pr-section-tag,
@@ -2163,7 +2177,7 @@ onMounted(() => {
   align-items: center;
   padding: 6px 10px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--text-secondary, #5e6673);
   background: rgba(15, 23, 42, 0.05);
@@ -2200,13 +2214,13 @@ onMounted(() => {
 }
 
 .pr-reminder__title {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--text-primary, #1e2329);
 }
 
 .pr-reminder__desc {
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.6;
   color: var(--text-secondary, #5e6673);
 }
@@ -2229,7 +2243,7 @@ onMounted(() => {
   padding: 14px 16px;
   background: rgba(255, 255, 255, 0.72);
   color: var(--text-secondary, #5e6673);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
   cursor: pointer;
   transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
@@ -2256,12 +2270,12 @@ onMounted(() => {
 }
 
 .pr-stat-card span {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-secondary, #5e6673);
 }
 
 .pr-stat-card strong {
-  font-size: 30px;
+  font-size: 32px;
   font-weight: 800;
   letter-spacing: -0.04em;
 }
@@ -2320,7 +2334,7 @@ onMounted(() => {
 }
 
 .pr-list-item strong {
-  font-size: 14px;
+  font-size: 15px;
 }
 
 .pr-list-item p,
@@ -2331,11 +2345,11 @@ onMounted(() => {
 }
 
 .pr-list-item p {
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .pr-list-item small {
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
 }
 
@@ -2343,7 +2357,7 @@ onMounted(() => {
 .pr-reminders__empty {
   padding: 24px 12px;
   text-align: center;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .pr-empty--compact {
@@ -2382,7 +2396,7 @@ onMounted(() => {
   border-radius: 14px;
   background: rgba(15, 23, 42, 0.06);
   color: var(--text-primary, #1e2329);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
 }
 
@@ -2401,7 +2415,7 @@ onMounted(() => {
   border-radius: 12px;
   background: rgba(15, 159, 110, 0.08);
   color: #0f9f6e;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
 }
 
@@ -2410,7 +2424,7 @@ onMounted(() => {
   border-radius: 12px;
   background: rgba(15, 23, 42, 0.06);
   color: var(--text-secondary, #5e6673);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
 }
 
@@ -2421,7 +2435,7 @@ onMounted(() => {
 }
 
 .pr-field span {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--text-secondary, #5e6673);
 }
@@ -2433,7 +2447,7 @@ onMounted(() => {
   border-radius: 16px;
   background: rgba(248, 250, 252, 0.9);
   color: var(--text-primary, #1e2329);
-  font-size: 13px;
+  font-size: 14px;
   transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
 }
 
@@ -2462,7 +2476,7 @@ onMounted(() => {
 
 .pr-block__head h3,
 .pr-inline-head h4 {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 800;
   color: var(--text-primary, #1e2329);
 }
@@ -2497,7 +2511,7 @@ onMounted(() => {
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.06);
   color: var(--text-secondary, #5e6673);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
 }
 
@@ -2512,7 +2526,7 @@ onMounted(() => {
   padding: 10px 14px;
   border-radius: 16px;
   background: rgba(15, 159, 110, 0.06);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   color: #0f9f6e;
 }
@@ -2575,7 +2589,7 @@ onMounted(() => {
   gap: 18px;
 }
 
-@media (max-width: 1320px) {
+@media (max-width: 1023px) {
   .pr-task-hub,
   .pr-workbench__hero,
   .pr-layout,
@@ -2588,14 +2602,14 @@ onMounted(() => {
   }
 }
 
-@media (max-width: 960px) {
+@media (max-width: 767px) {
   .pr-reminders__grid,
   .pr-stats,
   .pr-tabs,
   .pr-workbench__hero-metrics,
   .pr-form-grid,
   .pr-filter-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: 1fr 1fr;
   }
 
   .pr-task-hub,
@@ -2610,8 +2624,20 @@ onMounted(() => {
   .pr-panel,
   .pr-reminders,
   .pr-workbench__hero {
-    padding: 18px;
-    border-radius: 20px;
+    padding: 14px;
+    border-radius: 16px;
+  }
+
+  .pr-mini-metric strong {
+    font-size: 24px;
+  }
+
+  .pr-stat-card strong {
+    font-size: 21px;
+  }
+
+  .pr-workbench__hero h1 {
+    font-size: 21px;
   }
 }
 </style>

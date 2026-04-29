@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import PR_MOCK_DATA from '../../data/chameleon-pr-mock-data.json'
 import { drainKanbanCardQueue, loadKanbanCards, loadOperationTaskSync, OPERATION_TASK_SYNC_EVENT, saveKanbanCards } from '../../services/operationTaskSync.js'
@@ -232,7 +232,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="sk">
+  <div class="sk anim-fade-up">
     <div class="sk__header">
       <div>
         <h2>统一任务看板</h2>
@@ -244,7 +244,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <section class="sk__analysis">
+    <section class="sk__analysis glass-card hover-lift card-accent-top card-accent-success">
       <div>
         <p class="sk__eyebrow">AI Priority Analysis</p>
         <h3>{{ boardAnalysis.headline }}</h3>
@@ -256,26 +256,26 @@ onBeforeUnmount(() => {
         <span>危机 {{ areaSummary.find((item) => item.key === 'crisis')?.count || 0 }}</span>
       </div>
       <div class="sk__analysis-grid">
-        <article class="sk__panel">
+        <article class="sk__panel glass-inset glass-inset-hover">
           <h4>版块优先级</h4>
           <button v-for="item in boardAnalysis.ranking" :key="item.key" class="sk__rank" @click="filterArea = item.key">
             <strong>P{{ boardAnalysis.ranking.indexOf(item) + 1 }} {{ item.label }}</strong>
             <span>{{ item.reason }}</span>
           </button>
         </article>
-        <article class="sk__panel">
+        <article class="sk__panel glass-inset glass-inset-hover">
           <h4>下一步建议</h4>
           <div v-for="card in boardAnalysis.nextActions" :key="card.id" class="sk__note">
             <strong>{{ card.title }}</strong>
             <span>{{ card.areaLabel }} · {{ card.owner }}</span>
           </div>
         </article>
-        <article class="sk__panel">
+        <article class="sk__panel glass-inset glass-inset-hover">
           <h4>数据缺口</h4>
           <div v-for="item in boardAnalysis.dataGaps" :key="item" class="sk__note">{{ item }}</div>
           <div v-if="!boardAnalysis.dataGaps.length" class="sk__note">当前业务数据较完整。</div>
         </article>
-        <article class="sk__panel">
+        <article class="sk__panel glass-inset glass-inset-hover">
           <h4>强化能力</h4>
           <div v-for="item in [...boardAnalysis.automationIdeas, ...boardAnalysis.highlights]" :key="item" class="sk__note">{{ item }}</div>
           <div v-if="![...boardAnalysis.automationIdeas, ...boardAnalysis.highlights].length" class="sk__note">后续可继续接入更多自动提醒。</div>
@@ -298,7 +298,7 @@ onBeforeUnmount(() => {
       <section
         v-for="column in COLUMNS"
         :key="column.key"
-        class="sk__col"
+        class="sk__col glass-card"
         :class="{ 'drag-over': dragOverCol === column.key }"
         :style="{ '--col-color': column.color }"
         @dragover="onDragOver(column.key, $event)"
@@ -313,7 +313,7 @@ onBeforeUnmount(() => {
         <div
           v-for="card in colFilteredCards(column.key)"
           :key="card.id"
-          class="sk__card"
+          class="sk__card hover-lift"
           :class="{ dragging: dragCardId === card.id }"
           draggable="true"
           @dragstart="onDragStart(card, $event)"
@@ -340,7 +340,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div v-if="addingCol === column.key" class="sk__card sk__form">
+        <div v-if="addingCol === column.key" class="sk__card sk__form glass-inset glass-inset--brand">
           <input v-model="newCard.title" class="sk__input" placeholder="任务标题" />
           <input v-model="newCard.owner" class="sk__input" placeholder="负责人" />
           <div class="sk__inline">
@@ -361,7 +361,7 @@ onBeforeUnmount(() => {
 
     <Teleport to="body">
       <div v-if="showImportPanel" class="sk__mask" @click.self="closeImport">
-        <div class="sk__modal">
+        <div class="sk__modal glass-card-strong">
           <h3>导入 SOP 模板</h3>
           <button v-for="sop in BOARD_SOPS" :key="sop.id" class="sk__rank" :class="{ active: importSopId === sop.id }" @click="importSopId = sop.id">
             <strong>{{ sop.name }}</strong>
@@ -400,7 +400,7 @@ onBeforeUnmount(() => {
 
 .sk__header h2 {
   margin: 0;
-  font-size: 20px;
+  font-size: 21px;
   font-weight: 700;
   color: var(--text-primary, #1e2329);
   letter-spacing: -0.3px;
@@ -409,13 +409,13 @@ onBeforeUnmount(() => {
 .sk__analysis p,
 .sk__card p {
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-secondary, #5e6673);
 }
-.sk__analysis h3 { margin: 0; font-size: 17px; font-weight: 700; color: var(--text-primary, #1e2329); }
-.sk__card h4 { margin: 6px 0 4px; font-size: 13px; font-weight: 600; color: var(--text-primary, #1e2329); line-height: 1.45; }
-.sk__panel h4 { margin: 0 0 4px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary, #5e6673); }
-.sk__modal h3 { margin: 0; font-size: 16px; font-weight: 700; color: var(--text-primary, #1e2329); }
+.sk__analysis h3 { margin: 0; font-size: 18px; font-weight: 700; color: var(--text-primary, #1e2329); }
+.sk__card h4 { margin: 6px 0 4px; font-size: 14px; font-weight: 600; color: var(--text-primary, #1e2329); line-height: 1.45; }
+.sk__panel h4 { margin: 0 0 4px; font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary, #5e6673); }
+.sk__modal h3 { margin: 0; font-size: 17px; font-weight: 700; color: var(--text-primary, #1e2329); }
 
 .sk__actions,
 .sk__meta,
@@ -431,13 +431,13 @@ onBeforeUnmount(() => {
   cursor: pointer;
   border-radius: 999px;
   transition: all 0.18s ease;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
 }
 
 .sk__btn {
   padding: 9px 18px;
-  background: linear-gradient(135deg, #0ecb81, #0ab874);
+  background: linear-gradient(135deg, var(--color-success), #0ab874);
   color: #fff;
   font-weight: 700;
   box-shadow: 0 2px 8px rgba(14, 203, 129, 0.28);
@@ -465,6 +465,12 @@ onBeforeUnmount(() => {
   position: relative;
   overflow: hidden;
 }
+/* glass-card 兼容：覆盖默认 backdrop-filter，保留自定义渐变 */
+.sk__analysis.glass-card {
+  background: linear-gradient(140deg, rgba(255,255,255,.99) 0%, rgba(236,253,245,.88) 100%) !important;
+  backdrop-filter: blur(16px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(140%) !important;
+}
 .sk__analysis::before {
   content: '';
   position: absolute;
@@ -478,11 +484,11 @@ onBeforeUnmount(() => {
 }
 
 .sk__eyebrow {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: .2em;
   text-transform: uppercase;
-  color: #0ecb81;
+  color: var(--color-success);
   margin-bottom: 6px;
   display: flex;
   align-items: center;
@@ -494,7 +500,7 @@ onBeforeUnmount(() => {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #0ecb81;
+  background: var(--color-success);
   box-shadow: 0 0 6px rgba(14,203,129,.6);
   animation: pulse-dot 2.4s infinite;
 }
@@ -508,7 +514,7 @@ onBeforeUnmount(() => {
   gap: 10px;
 }
 .sk__meta span {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-secondary, #5e6673);
   background: rgba(14, 203, 129, 0.08);
   border: 1px solid rgba(14, 203, 129, 0.14);
@@ -549,8 +555,8 @@ onBeforeUnmount(() => {
   transition: all 0.18s ease;
 }
 .sk__rank:hover { border-color: rgba(14,203,129,.22); box-shadow: 0 2px 8px rgba(14,203,129,.10); }
-.sk__rank strong { font-size: 12px; font-weight: 700; color: var(--text-primary, #1e2329); }
-.sk__rank span { font-size: 11px; color: var(--text-secondary, #5e6673); line-height: 1.6; }
+.sk__rank strong { font-size: 13px; font-weight: 700; color: var(--text-primary, #1e2329); }
+.sk__rank span { font-size: 12px; color: var(--text-secondary, #5e6673); line-height: 1.6; }
 .sk__rank.active { border-color: rgba(14,203,129,.3); background: rgba(14,203,129,.07); box-shadow: 0 0 0 3px rgba(14,203,129,.08); }
 
 .sk__note {
@@ -558,12 +564,12 @@ onBeforeUnmount(() => {
   border-radius: 9px;
   border: 1px solid rgba(15,23,42,.06);
   background: rgba(248,250,252,.9);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-secondary, #5e6673);
   line-height: 1.6;
 }
-.sk__note strong { color: var(--text-primary, #1e2329); display: block; margin-bottom: 2px; font-size: 12px; }
-.sk__note span { font-size: 11px; color: var(--text-tertiary, #848e9c); }
+.sk__note strong { color: var(--text-primary, #1e2329); display: block; margin-bottom: 2px; font-size: 13px; }
+.sk__note span { font-size: 12px; color: var(--text-tertiary, #848e9c); }
 
 /* ── 过滤栏 ──────────────────────────────────────────── */
 .sk__filters {
@@ -575,7 +581,7 @@ onBeforeUnmount(() => {
 
 .sk__chip {
   padding: 6px 14px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   background: #fff;
   color: var(--text-secondary, #5e6673);
@@ -583,7 +589,7 @@ onBeforeUnmount(() => {
   box-shadow: 0 1px 3px rgba(15,23,42,.04);
   transition: all 0.16s ease;
 }
-.sk__chip:hover { border-color: rgba(14,203,129,.25); color: #0ecb81; }
+.sk__chip:hover { border-color: rgba(14,203,129,.25); color: var(--color-success); }
 .sk__chip.active {
   background: rgba(14,203,129,.10);
   border-color: rgba(14,203,129,.28);
@@ -602,13 +608,21 @@ onBeforeUnmount(() => {
 .sk__col {
   border-radius: 18px;
   border: 1px solid var(--border-default, rgba(15,23,42,.08));
-  background: #f7f9fb;
+  background: rgba(247, 249, 251, 0.85);
+  backdrop-filter: blur(12px) saturate(130%);
+  -webkit-backdrop-filter: blur(12px) saturate(130%);
   box-shadow: 0 2px 12px rgba(15,23,42,.04);
   padding: 0 12px 14px;
   min-height: 340px;
-  transition: background 0.2s ease, box-shadow 0.2s ease;
+  transition: background 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
   position: relative;
   overflow: hidden;
+}
+/* glass-card 兼容看板列 */
+.sk__col.glass-card {
+  background: rgba(247, 249, 251, 0.75) !important;
+  backdrop-filter: blur(12px) saturate(130%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(130%) !important;
 }
 /* 拖拽悬停高亮 */
 .sk__col.drag-over {
@@ -639,7 +653,7 @@ onBeforeUnmount(() => {
 
 .sk__col-head strong {
   flex: 1;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.01em;
 }
@@ -653,7 +667,7 @@ onBeforeUnmount(() => {
   height: 22px;
   border-radius: 999px;
   background: rgba(15,23,42,.07);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--text-secondary, #5e6673);
   padding: 0 6px;
@@ -667,7 +681,7 @@ onBeforeUnmount(() => {
   border: 1px dashed rgba(15,23,42,.18) !important;
   background: transparent !important;
   color: var(--text-tertiary, #848e9c) !important;
-  font-size: 18px;
+  font-size: 19px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -675,8 +689,8 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 .sk__col-add:hover {
-  border-color: #0ecb81 !important;
-  color: #0ecb81 !important;
+  border-color: var(--color-success) !important;
+  color: var(--color-success) !important;
   background: rgba(14,203,129,.07) !important;
 }
 
@@ -718,7 +732,7 @@ onBeforeUnmount(() => {
   align-items: center;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   line-height: 1.6;
   letter-spacing: 0.03em;
@@ -742,7 +756,7 @@ onBeforeUnmount(() => {
   border: none !important;
   background: transparent !important;
   color: #b7bdc6 !important;
-  font-size: 16px;
+  font-size: 17px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -753,11 +767,11 @@ onBeforeUnmount(() => {
 }
 .sk__delete:hover {
   background: rgba(246,70,93,.10) !important;
-  color: #f6465d !important;
+  color: var(--color-error) !important;
 }
 
 .sk__card p {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-tertiary, #848e9c);
   margin: 0;
   display: flex;
@@ -794,7 +808,7 @@ onBeforeUnmount(() => {
   border-radius: 10px;
   border: 1px solid var(--border-default, rgba(15,23,42,.10));
   background: var(--bg-input, rgba(0,0,0,.03));
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-primary, #1e2329);
   box-sizing: border-box;
   transition: border-color 0.16s ease, box-shadow 0.16s ease;
@@ -844,14 +858,16 @@ onBeforeUnmount(() => {
 }
 
 /* ── 响应式 ──────────────────────────────────────────── */
-@media (max-width: 1200px) {
+@media (max-width: 1023px) {
   .sk__analysis-grid,
   .sk__board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sk__header { flex-wrap: wrap; gap: 8px; }
 }
-@media (max-width: 820px) {
+@media (max-width: 767px) {
   .sk__analysis-grid,
   .sk__board { grid-template-columns: 1fr; }
   .sk__header,
   .sk__filters { flex-direction: column; align-items: flex-start; }
+  .sk__col { min-height: 200px; }
 }
 </style>

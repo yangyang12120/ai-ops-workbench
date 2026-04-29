@@ -973,8 +973,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="feishu-folder-overview">
-    <header class="feishu-folder-overview__hero">
+  <section class="feishu-folder-overview anim-fade-up">
+    <header class="feishu-folder-overview__hero glass-card hover-lift card-accent-left card-gradient-overlay">
       <div class="feishu-folder-overview__hero-copy">
         <p class="feishu-folder-overview__eyebrow">Feishu Folder Digest</p>
         <h2 class="feishu-folder-overview__title">{{ overview.title }}</h2>

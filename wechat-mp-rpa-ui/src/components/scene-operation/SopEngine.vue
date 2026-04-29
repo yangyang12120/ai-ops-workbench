@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useWorkspaceStore } from '../../stores/workspace.js'
 import { queueKanbanCards } from '../../services/operationTaskSync.js'
@@ -204,8 +204,8 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="sop-engine">
-    <header class="sop-engine__hero">
+  <div class="sop-engine anim-fade-up">
+    <header class="sop-engine__hero glass-card hover-lift card-accent-left card-gradient-overlay">
       <div class="sop-engine__hero-copy">
         <p class="sop-engine__eyebrow">SOP Workflow</p>
         <h2>SOP 引擎</h2>
@@ -246,7 +246,7 @@ onMounted(async () => {
     <SopKanban v-if="viewMode === 'kanban'" />
 
     <template v-else>
-      <section class="sop-engine__generator">
+      <section class="sop-engine__generator glass-card hover-lift card-accent-top card-accent-info">
         <div class="sop-engine__dropzone">
           <div class="sop-engine__drop-icon">SOP</div>
           <p class="sop-engine__eyebrow">Upload & Analyze</p>
@@ -299,7 +299,7 @@ onMounted(async () => {
           <button
             v-for="sop in sops"
             :key="sop.id"
-            class="sop-engine__item"
+            class="sop-engine__item hover-lift"
             :class="{ active: activeSop?.id === sop.id }"
             @click="selectSop(sop.id)"
           >
@@ -312,7 +312,7 @@ onMounted(async () => {
           </button>
         </aside>
 
-        <main class="sop-engine__detail">
+        <main class="sop-engine__detail glass-card hover-lift card-accent-top card-accent-success">
           <template v-if="activeSop">
             <div class="sop-engine__detail-head">
               <div>
@@ -360,6 +360,21 @@ onMounted(async () => {
   box-shadow: 0 22px 50px rgba(15, 23, 42, 0.07);
   border-radius: 28px;
 }
+/* glass-card 兼容 */
+.sop-engine__hero.glass-card {
+  background:
+    radial-gradient(circle at 18% 0%, rgba(14, 203, 129, 0.2), transparent 34%),
+    radial-gradient(circle at 94% 24%, rgba(96, 165, 250, 0.16), transparent 28%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(238, 253, 247, 0.92)) !important;
+  backdrop-filter: blur(16px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(140%) !important;
+}
+.sop-engine__generator.glass-card,
+.sop-engine__detail.glass-card {
+  background: rgba(255, 255, 255, 0.92) !important;
+  backdrop-filter: blur(12px) saturate(130%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(130%) !important;
+}
 .sop-engine__hero {
   position: relative;
   overflow: hidden;
@@ -396,7 +411,7 @@ onMounted(async () => {
 .sop-engine__hero-copy > p:not(.sop-engine__eyebrow) {
   max-width: 620px;
   margin: 12px 0 0;
-  font-size: 14px;
+  font-size: 15px;
 }
 .sop-engine__chips,
 .sop-engine__switch,
@@ -421,7 +436,7 @@ onMounted(async () => {
   border-radius: 999px;
   background: rgba(14, 203, 129, 0.1);
   color: #087a52;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   padding: 7px 11px;
 }
@@ -453,7 +468,7 @@ onMounted(async () => {
 .sop-engine__file-item span,
 .sop-engine__item small,
 .sop-engine__step p {
-  font-size: 12px;
+  font-size: 13px;
 }
 .sop-engine__stats span,
 .sop-engine__source-head span,
@@ -464,7 +479,7 @@ onMounted(async () => {
 .sop-engine__stats strong {
   display: block;
   margin-top: 10px;
-  font-size: 30px;
+  font-size: 32px;
   line-height: 1;
 }
 .sop-engine__switch {
@@ -526,7 +541,7 @@ onMounted(async () => {
   margin-bottom: 18px;
   border-radius: 22px;
   color: #0f9f6e;
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 900;
   letter-spacing: -0.04em;
   background: linear-gradient(135deg, rgba(14, 203, 129, 0.18), rgba(96, 165, 250, 0.12));
@@ -534,7 +549,7 @@ onMounted(async () => {
 }
 .sop-engine__eyebrow {
   margin: 0;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 900;
   letter-spacing: 0.18em;
   text-transform: uppercase;
@@ -569,7 +584,7 @@ onMounted(async () => {
 }
 .sop-engine__feedback {
   margin: 12px 0 0;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   color: #087a52;
 }
@@ -648,7 +663,7 @@ onMounted(async () => {
   border-radius: 999px;
   background: rgba(14, 203, 129, 0.1);
   color: #0f9f6e;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
 }
 .sop-engine__detail {
@@ -692,7 +707,7 @@ onMounted(async () => {
   place-items: center;
   background: rgba(15, 159, 110, 0.12);
   color: #0f9f6e;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 900;
 }
 .sop-engine__empty {
@@ -701,25 +716,31 @@ onMounted(async () => {
   min-height: 180px;
   color: #5e6673;
 }
-@media (max-width: 1180px) {
+@media (max-width: 1023px) {
   .sop-engine__hero,
   .sop-engine__generator,
   .sop-engine__layout {
     grid-template-columns: 1fr;
   }
 }
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .sop-engine__hero,
   .sop-engine__generator,
   .sop-engine__detail {
-    padding: 18px;
-    border-radius: 22px;
+    padding: 14px;
+    border-radius: 16px;
   }
   .sop-engine__stats {
     grid-template-columns: 1fr 1fr;
   }
   .sop-engine__detail-head {
     flex-direction: column;
+  }
+  .sop-engine__stats strong {
+    font-size: 24px;
+  }
+  .sop-engine__file-item strong {
+    max-width: 100%;
   }
 }
 </style>

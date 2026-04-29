@@ -980,7 +980,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="doc-editor">
+  <div class="doc-editor anim-fade-up">
     <!-- ═══ 左侧：文档列表 ═══ -->
     <DocEditorSidebar
       :docs-loading="docsLoading"
@@ -1255,7 +1255,7 @@ onBeforeUnmount(() => {
   border-radius: 10px;
   background: rgba(14, 203, 129, 0.08);
   color: #0d7a53;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
 }
 
@@ -1278,7 +1278,7 @@ onBeforeUnmount(() => {
   border: none;
   background: transparent;
   color: #474d56;
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
   transition: all 0.1s;
   font-family: inherit;
@@ -1294,7 +1294,7 @@ onBeforeUnmount(() => {
 
 .doc-editor__tool-select {
   padding: 3px 6px;
-  font-size: 11px;
+  font-size: 12px;
   border: 1px solid rgba(0, 0, 0, 0.1);
   border-radius: 5px;
   background: #fff;
@@ -1316,7 +1316,7 @@ onBeforeUnmount(() => {
   border: 1px solid rgba(14, 203, 129, 0.16);
   background: rgba(14, 203, 129, 0.08);
   color: #0d7a53;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   cursor: pointer;
   transition: transform 0.16s ease, box-shadow 0.16s ease;
@@ -1337,7 +1337,7 @@ onBeforeUnmount(() => {
 .doc-editor__link-input {
   width: 160px;
   padding: 3px 8px;
-  font-size: 11px;
+  font-size: 12px;
   border: 1px solid var(--brand, #0ecb81);
   border-radius: 5px;
   outline: none;
@@ -1356,7 +1356,7 @@ onBeforeUnmount(() => {
   max-width: 860px;
   margin: 0 auto;
   min-height: 400px;
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.75;
   color: #1e2329;
 }
@@ -1375,21 +1375,21 @@ onBeforeUnmount(() => {
 }
 
 .doc-editor__content :deep(.tiptap h1) {
-  font-size: 24px;
+  font-size: 26px;
   font-weight: 700;
   margin: 0 0 12px;
   color: #1e2329;
   line-height: 1.4;
 }
 .doc-editor__content :deep(.tiptap h2) {
-  font-size: 20px;
+  font-size: 21px;
   font-weight: 700;
   margin: 0 0 10px;
   color: #1e2329;
   line-height: 1.4;
 }
 .doc-editor__content :deep(.tiptap h3) {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 600;
   margin: 0 0 8px;
   color: #1e2329;
@@ -1415,7 +1415,7 @@ onBeforeUnmount(() => {
   border-radius: 6px;
   padding: 12px 16px;
   font-family: 'SF Mono', 'Menlo', 'Consolas', monospace;
-  font-size: 13px;
+  font-size: 14px;
   margin: 0 0 8px;
   overflow-x: auto;
 }
@@ -1423,7 +1423,7 @@ onBeforeUnmount(() => {
   background: rgba(0, 0, 0, 0.06);
   padding: 1px 4px;
   border-radius: 3px;
-  font-size: 13px;
+  font-size: 14px;
   font-family: 'SF Mono', 'Menlo', 'Consolas', monospace;
 }
 .doc-editor__content :deep(.tiptap pre code) {
@@ -1454,7 +1454,7 @@ onBeforeUnmount(() => {
 .doc-editor__content :deep(.tiptap td) {
   border: 1px solid rgba(0, 0, 0, 0.1);
   padding: 6px 10px;
-  font-size: 13px;
+  font-size: 14px;
   text-align: left;
 }
 .doc-editor__content :deep(.tiptap th) {
@@ -1508,14 +1508,14 @@ onBeforeUnmount(() => {
 }
 
 .doc-editor__modal-title {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 700;
   color: #1e2329;
   margin: 0 0 16px;
 }
 
 .doc-editor__modal-hint {
-  font-size: 12px;
+  font-size: 13px;
   color: #848e9c;
   margin: -8px 0 12px;
 }
@@ -1533,14 +1533,14 @@ onBeforeUnmount(() => {
 }
 
 .doc-editor__feishu-session-title {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
   color: #1e2329;
 }
 
 .doc-editor__feishu-session-hint {
   margin: 4px 0 0;
-  font-size: 12px;
+  font-size: 13px;
   color: #5b6573;
   line-height: 1.5;
 }
@@ -1559,7 +1559,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 10px;
-  font-size: 12px;
+  font-size: 13px;
   color: #475569;
 }
 
@@ -1584,7 +1584,7 @@ onBeforeUnmount(() => {
 .doc-editor__modal-input {
   width: 100%;
   padding: 10px 12px;
-  font-size: 13px;
+  font-size: 14px;
   border: 1px solid rgba(0, 0, 0, 0.12);
   border-radius: 8px;
   outline: none;
@@ -1605,7 +1605,7 @@ onBeforeUnmount(() => {
 
 .doc-editor__modal-btn {
   padding: 7px 16px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   border-radius: 8px;
   border: none;
@@ -1639,14 +1639,14 @@ onBeforeUnmount(() => {
 }
 
 .doc-editor__bind-card-title {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 800;
   color: #101828;
 }
 
 .doc-editor__bind-card-text {
   margin: 6px 0 0;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.65;
   color: #667085;
 }
@@ -1739,7 +1739,7 @@ onBeforeUnmount(() => {
   border-radius: 14px;
   background: rgba(15, 23, 42, 0.06);
   color: #475467;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 800;
 }
 
@@ -1751,14 +1751,14 @@ onBeforeUnmount(() => {
 
 .doc-editor__bind-step strong {
   display: block;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 800;
   color: #101828;
 }
 
 .doc-editor__bind-step p {
   margin: 6px 0 0;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.7;
   color: #667085;
 }
@@ -1811,7 +1811,7 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.06);
   color: #475467;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -1829,7 +1829,7 @@ onBeforeUnmount(() => {
 .doc-editor__bind-error {
   margin: 12px 0 0;
   color: #dc2626;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .doc-editor__bind-select-all {
@@ -1839,7 +1839,7 @@ onBeforeUnmount(() => {
   margin-top: 16px;
   padding: 10px 0 14px;
   border-bottom: 1px solid rgba(15, 23, 42, 0.06);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: #475467;
 }
@@ -1861,7 +1861,7 @@ onBeforeUnmount(() => {
   border-radius: 14px;
   background: rgba(248, 250, 252, 0.92);
   border: 1px solid rgba(15, 23, 42, 0.05);
-  font-size: 13px;
+  font-size: 14px;
   color: #1e2329;
   cursor: pointer;
 }
@@ -1870,7 +1870,7 @@ onBeforeUnmount(() => {
   max-height: 420px;
 }
 
-@media (max-width: 1180px) {
+@media (max-width: 1023px) {
   .doc-editor {
     flex-direction: column;
   }
@@ -1878,17 +1878,34 @@ onBeforeUnmount(() => {
   .doc-editor__modal-shell {
     grid-template-columns: 1fr;
   }
+
+  .doc-editor__content {
+    padding: 18px 16px;
+  }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .doc-editor__bind-body,
   .doc-editor__bind-guide {
-    padding: 18px;
+    padding: 14px;
   }
 
   .doc-editor__modal-actions--between {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .doc-editor__toolbar {
+    padding: 6px 8px;
+  }
+
+  .doc-editor__link-input {
+    width: 100%;
+  }
+
+  .doc-editor__modal {
+    width: calc(100vw - 32px);
+    max-width: 400px;
   }
 }
 

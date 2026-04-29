@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 const props = defineProps({
   docsLoading: { type: Boolean, default: false },
   filteredDocs: { type: Array, default: () => [] },
@@ -53,7 +53,7 @@ function formatTime(ts) {
 </script>
 
 <template>
-  <aside class="doc-editor__sidebar">
+  <aside class="doc-editor__sidebar glass-card hover-lift card-accent-top card-accent-info">
     <div class="doc-editor__sidebar-header">
       <p class="doc-editor__sidebar-kicker">Feishu Workspace</p>
       <h2 class="doc-editor__sidebar-title">
@@ -229,7 +229,7 @@ function formatTime(ts) {
 
 .doc-editor__sidebar-kicker {
   margin: 0 0 8px;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.18em;
   text-transform: uppercase;
   font-weight: 800;
@@ -240,14 +240,14 @@ function formatTime(ts) {
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
   color: #1e2329;
 }
 
 .doc-editor__sidebar-subtitle {
   margin: 10px 0 0;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.7;
   color: #667085;
 }
@@ -269,14 +269,14 @@ function formatTime(ts) {
 }
 
 .doc-editor__sidebar-panel-top strong {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 800;
   color: #101828;
 }
 
 .doc-editor__sidebar-panel-top p {
   margin: 6px 0 0;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.65;
   color: #667085;
 }
@@ -288,7 +288,7 @@ function formatTime(ts) {
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.06);
   color: #475467;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -315,7 +315,7 @@ function formatTime(ts) {
   border: 1px solid rgba(15, 23, 42, 0.08);
   background: rgba(255, 255, 255, 0.9);
   color: #1e2329;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   cursor: pointer;
   transition: all 0.18s ease;
@@ -351,12 +351,12 @@ function formatTime(ts) {
 }
 
 .doc-editor__stat-chip span {
-  font-size: 11px;
+  font-size: 12px;
   color: #667085;
 }
 
 .doc-editor__stat-chip strong {
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 800;
   color: #101828;
 }
@@ -379,7 +379,7 @@ function formatTime(ts) {
 .doc-editor__search-input {
   width: 100%;
   padding: 6px 8px 6px 30px;
-  font-size: 12px;
+  font-size: 13px;
   border: 1px solid rgba(0, 0, 0, 0.08);
   border-radius: 6px;
   background: #fff;
@@ -401,7 +401,7 @@ function formatTime(ts) {
   align-items: center;
   justify-content: space-between;
   padding: 2px 14px 0;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   color: #475467;
 }
@@ -419,7 +419,7 @@ function formatTime(ts) {
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.78);
   color: #667085;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   cursor: pointer;
   transition: all 0.18s ease;
@@ -488,7 +488,7 @@ function formatTime(ts) {
 }
 
 .doc-editor__doc-item-title {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   color: #1e2329;
   white-space: nowrap;
@@ -501,13 +501,13 @@ function formatTime(ts) {
   align-items: center;
   gap: 6px;
   margin-top: 2px;
-  font-size: 10px;
+  font-size: 11px;
   color: #848e9c;
 }
 
 .doc-editor__doc-source {
   font-weight: 600;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .doc-editor__doc-issue-tag {
@@ -517,7 +517,7 @@ function formatTime(ts) {
   border-radius: 999px;
   background: rgba(239, 68, 68, 0.12);
   color: #dc2626;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
 }
 
@@ -555,7 +555,7 @@ function formatTime(ts) {
   justify-content: center;
   padding: 40px 20px;
   color: #848e9c;
-  font-size: 12px;
+  font-size: 13px;
   text-align: center;
   gap: 4px;
 }
@@ -568,7 +568,7 @@ function formatTime(ts) {
 }
 
 .doc-editor__empty-hint {
-  font-size: 11px;
+  font-size: 12px;
   opacity: 0.6;
   margin-top: 4px;
 }
@@ -580,12 +580,12 @@ function formatTime(ts) {
   gap: 10px;
   padding: 12px 14px;
   border-top: 1px solid rgba(0, 0, 0, 0.06);
-  font-size: 11px;
+  font-size: 12px;
   color: #848e9c;
   text-align: left;
 }
 
-@media (max-width: 980px) {
+@media (max-width: 1023px) {
   .doc-editor__sidebar {
     width: auto;
     min-width: 0;
@@ -594,7 +594,12 @@ function formatTime(ts) {
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
+  .doc-editor__sidebar-panel {
+    margin: 0 8px 8px;
+    padding: 12px;
+  }
+
   .doc-editor__sidebar-stats {
     grid-template-columns: 1fr 1fr;
   }
