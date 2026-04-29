@@ -1,5 +1,8 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { marked } from 'marked'
+import { openAiExtractStream } from '../../services/aiStream.js'
+import { loadAiMemory, saveAiMemory } from '../../services/aiMemory.js'
 
 const props = defineProps({
   doc: { type: Object, default: null },
@@ -8,6 +11,8 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['sync', 'open-raw'])
+const DOCUMENT_INTEL_SCOPE = 'document-intel'
+const DOCUMENT_INTEL_MODEL = 'gpt-5.4'
 
 function cleanText(value = '') {
   return String(value || '').replace(/\s+/g, ' ').trim()
@@ -106,7 +111,7 @@ function normalizeStoredFileUrl(value = '') {
 
   if (/^\/?(uploads|generated)\//i.test(pathname)) {
     const localPath = pathname.startsWith('/') ? pathname : `/${pathname}`
-    return `/api/v1/files/open?url=${encodeURIComponent(localPath)}`
+    return `/api/v1/files/open?download=1&url=${encodeURIComponent(localPath)}`
   }
 
   return raw
@@ -186,6 +191,80 @@ function sanitizePreviewHtml(html = '') {
     image.setAttribute('loading', 'lazy')
   })
   return documentNode.body.innerHTML.trim()
+}
+
+function normalizeAiTextChunk(value) {
+  return String(value ?? '')
+    .normalize('NFC')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
+}
+
+function stripMarkdownCodeFence(value = '') {
+  return String(value || '').replace(/```[\s\S]*?```/g, ' ')
+}
+
+function renderMarkdown(content = '') {
+  const normalized = normalizeAiTextChunk(content)
+  if (!normalized.trim()) return ''
+  return marked.parse(normalized, { breaks: true, gfm: true })
+}
+
+function buildDocumentIntelText(item) {
+  if (!item) return ''
+  const htmlLines = htmlToPlainTextLines(item.contentHtml)
+  const textLines = cleanText(item.contentText)
+    .replace(/([。！？!?；;])\s*/g, '$1\n')
+    .split(/\n+/)
+    .map((line) => cleanText(line))
+    .filter(Boolean)
+
+  return uniqueLines([
+    item.title,
+    item.summary,
+    item.note,
+    item.text,
+    ...textLines,
+    ...htmlLines,
+  ])
+    .join('\n')
+    .slice(0, 12000)
+}
+
+function buildDocumentIntelPrompt(item, contentText) {
+  const title = item?.title || overview.value.title || '飞书导入文档'
+  const fileName = item?.fileName || title
+  return [
+    '你是一个嵌入在在线文档页面里的「AI 文档情报官」。',
+    `请使用模型 ${DOCUMENT_INTEL_MODEL} 的能力，只基于下面这份飞书留存内容做工作化提取，不要复述原文，不要把目录壳、按钮文案、飞书导航文字当作有价值内容。`,
+    '',
+    `文档标题：${title}`,
+    `本地文件名：${fileName}`,
+    `类型：${item?.kindLabel || item?.kind || '未知'}`,
+    '',
+    '请输出 Markdown，必须包含这些小节：',
+    '## 一句话判断',
+    '用 1-2 句话说明这个文件最可能用于什么工作、是否值得优先处理。',
+    '',
+    '## 有用信息提取',
+    '提取真正可用的信息点，优先找地点、对象、时间、数据、问题、风险、责任关系、待确认事项。不要只摘抄开头。',
+    '',
+    '## 待处理任务',
+    '用表格输出：任务 | 优先级 | 处理动作 | 需要谁确认 | 产出物。',
+    '',
+    '## 处理工作流',
+    '把这份文件的处理动作流程化，输出 5-8 步，每步包含输入、动作、输出。',
+    '',
+    '## SOP 快速版',
+    '输出一份可以直接照着做的 SOP 表格：步骤 | 操作 | 检查标准 | 风险处理。',
+    '',
+    '## 流程图',
+    '输出 Mermaid flowchart TD 代码块，节点要短，体现「接收文件 -> 识别信息 -> 分派处理 -> 复核 -> 归档/回传」的业务流。',
+    '',
+    '文档内容如下：',
+    '```text',
+    contentText || '没有提取到可用正文，请根据标题和元信息给出最小可行处理流程，并标明缺少正文。',
+    '```',
+  ].join('\n')
 }
 
 function collectLinks(node) {
@@ -434,6 +513,19 @@ const selectedAttachmentLabel = computed(() => (
   || '留存附件'
 ))
 const selectedCanOpenOriginal = computed(() => isHttpUrl(selectedItem.value?.href))
+const selectedDocumentText = computed(() => buildDocumentIntelText(selectedItem.value))
+const selectedIntelKey = computed(() => (
+  selectedItem.value
+    ? `${props.doc?.id || overview.value.sourceUrl || 'doc'}::${selectedItem.value.key}`
+    : ''
+))
+const documentIntel = ref('')
+const documentIntelLoading = ref(false)
+const documentIntelError = ref('')
+const documentIntelGeneratedKey = ref('')
+const documentIntelCache = ref({})
+let documentIntelAbortCtrl = null
+let documentIntelTimer = null
 
 const sourceLabel = computed(() => {
   if (overview.value.method === 'browser-folder-download') return '下载导入'
@@ -482,6 +574,157 @@ const sourceMeta = computed(() => [
   { label: '文件名', value: overview.value.fileName || '共享目录导入' },
   { label: '最近同步', value: formatTime(overview.value.lastSyncAt) },
 ])
+
+const documentIntelHtml = computed(() => renderMarkdown(documentIntel.value))
+
+function stopDocumentIntel() {
+  if (documentIntelAbortCtrl) {
+    documentIntelAbortCtrl.abort()
+    documentIntelAbortCtrl = null
+  }
+}
+
+async function persistDocumentIntelMemory(item, answer) {
+  if (!item || !answer?.trim()) return
+  const title = item.title || '飞书导入文档'
+  const promptSummary = [
+    `请分析飞书留存文档：${title}`,
+    item.fileName ? `文件名：${item.fileName}` : '',
+    item.kindLabel ? `类型：${item.kindLabel}` : '',
+    '记忆域：document-intel',
+  ].filter(Boolean).join('\n')
+
+  const existing = await loadAiMemory(DOCUMENT_INTEL_SCOPE).catch(() => [])
+  const nextMessages = [
+    ...existing,
+    { role: 'user', content: promptSummary, createdAt: new Date().toISOString() },
+    { role: 'assistant', content: answer, createdAt: new Date().toISOString() },
+  ].slice(-40)
+  await saveAiMemory(DOCUMENT_INTEL_SCOPE, nextMessages)
+}
+
+async function readDocumentIntelStream(res, targetKey) {
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() || ''
+
+    for (const line of lines) {
+      const trimmed = line.trim()
+      if (!trimmed) continue
+      if (trimmed === 'data: [DONE]') return
+      if (!trimmed.startsWith('data: ')) continue
+
+      let json = null
+      try {
+        json = JSON.parse(trimmed.slice(6))
+      } catch {
+        continue
+      }
+
+      if (json.error) {
+        throw new Error(json.error)
+      }
+      const chunk = normalizeAiTextChunk(json.text ?? json.content ?? '')
+      if (!chunk || selectedIntelKey.value !== targetKey) continue
+      documentIntel.value += chunk
+    }
+  }
+}
+
+async function generateDocumentIntel({ force = false } = {}) {
+  const item = selectedItem.value
+  const targetKey = selectedIntelKey.value
+  if (!item || !targetKey || documentIntelLoading.value) return
+
+  const cached = documentIntelCache.value[targetKey]
+  if (!force && cached) {
+    documentIntel.value = cached
+    documentIntelGeneratedKey.value = targetKey
+    documentIntelError.value = ''
+    return
+  }
+
+  const contentText = selectedDocumentText.value
+  if (!contentText && !item.title) {
+    documentIntel.value = ''
+    documentIntelError.value = '当前条目缺少可分析的正文和标题，建议先重新同步。'
+    documentIntelGeneratedKey.value = targetKey
+    return
+  }
+
+  stopDocumentIntel()
+  documentIntelAbortCtrl = new AbortController()
+  documentIntelLoading.value = true
+  documentIntelError.value = ''
+  documentIntel.value = ''
+  documentIntelGeneratedKey.value = targetKey
+
+  try {
+    const prompt = buildDocumentIntelPrompt(item, contentText)
+    const res = await openAiExtractStream({
+      prompt,
+      model: DOCUMENT_INTEL_MODEL,
+      files: item.rawFileUrl ? [{ name: item.fileName || item.title, url: item.rawFileUrl }] : [],
+      context: {
+        scene: 'operation',
+        activePage: 'doc-editor',
+        memoryScope: DOCUMENT_INTEL_SCOPE,
+        mode: 'feishu-document-intel',
+        docId: props.doc?.id || '',
+        itemTitle: item.title,
+      },
+      signal: documentIntelAbortCtrl.signal,
+    })
+
+    await readDocumentIntelStream(res, targetKey)
+    if (selectedIntelKey.value === targetKey && documentIntel.value.trim()) {
+      documentIntelCache.value = {
+        ...documentIntelCache.value,
+        [targetKey]: documentIntel.value,
+      }
+      await persistDocumentIntelMemory(item, documentIntel.value)
+    }
+  } catch (error) {
+    if (error?.name !== 'AbortError') {
+      documentIntelError.value = error?.message || 'AI 文档情报生成失败'
+    }
+  } finally {
+    if (selectedIntelKey.value === targetKey) {
+      documentIntelLoading.value = false
+    }
+    documentIntelAbortCtrl = null
+  }
+}
+
+watch(
+  selectedIntelKey,
+  (key) => {
+    stopDocumentIntel()
+    documentIntelLoading.value = false
+    documentIntelError.value = ''
+    documentIntel.value = key ? (documentIntelCache.value[key] || '') : ''
+    documentIntelGeneratedKey.value = key
+    if (documentIntelTimer) clearTimeout(documentIntelTimer)
+    if (!key || documentIntel.value) return
+    documentIntelTimer = setTimeout(() => {
+      generateDocumentIntel()
+    }, 450)
+  },
+  { immediate: true },
+)
+
+onBeforeUnmount(() => {
+  if (documentIntelTimer) clearTimeout(documentIntelTimer)
+  stopDocumentIntel()
+})
 </script>
 
 <template>
@@ -607,18 +850,56 @@ const sourceMeta = computed(() => [
             <p>Import Intel</p>
             <h3>导入情报</h3>
           </div>
-          <span>实时摘要</span>
+          <span>{{ documentIntelLoading ? 'AI 分析中' : 'AI 自动提取' }}</span>
         </div>
 
         <div class="feishu-folder-overview__intel-stack">
+          <article v-if="selectedItem" class="feishu-folder-overview__intel-card feishu-folder-overview__ai-card">
+            <div class="feishu-folder-overview__intel-title">
+              <div>
+                <span class="feishu-folder-overview__intel-label">AI Document Intel</span>
+                <h4>AI 文档情报</h4>
+              </div>
+              <span>{{ DOCUMENT_INTEL_MODEL }} · {{ DOCUMENT_INTEL_SCOPE }}</span>
+            </div>
+
+            <p class="feishu-folder-overview__ai-intro">
+              自动从当前留存内容中提取有用信息、待办、处理工作流、SOP 和 Mermaid 流程图，不再只截取原文片段。
+            </p>
+
+            <div class="feishu-folder-overview__ai-actions">
+              <button
+                type="button"
+                class="feishu-folder-overview__primary-btn feishu-folder-overview__primary-btn--compact"
+                :disabled="documentIntelLoading"
+                @click="generateDocumentIntel({ force: true })"
+              >
+                {{ documentIntelLoading ? 'AI 生成中...' : (documentIntel ? '重新生成 AI 情报' : '生成 AI 情报') }}
+              </button>
+              <span v-if="documentIntelLoading" class="feishu-folder-overview__ai-pulse">正在读取文档并流程化...</span>
+            </div>
+
+            <div v-if="documentIntelError" class="feishu-folder-overview__detail-error">
+              {{ documentIntelError }}
+            </div>
+
+            <div v-else-if="documentIntelHtml" class="feishu-folder-overview__ai-output" v-html="documentIntelHtml" />
+
+            <div v-else class="feishu-folder-overview__detail-empty">
+              AI 会在选中目录项后自动分析；如果正文不足，会给出最小可行处理 SOP 并标明缺口。
+            </div>
+          </article>
+
           <article v-if="selectedItem" class="feishu-folder-overview__intel-card feishu-folder-overview__detail-card">
             <div class="feishu-folder-overview__intel-title">
               <div>
                 <span class="feishu-folder-overview__intel-label">Local Snapshot</span>
-                <h4 class="feishu-folder-overview__detail-title">{{ selectedItem.title }}</h4>
+                <h4 class="feishu-folder-overview__detail-title">本地留存快照</h4>
               </div>
               <span>{{ selectedItem.kindLabel }}</span>
             </div>
+
+            <strong class="feishu-folder-overview__snapshot-title">{{ selectedItem.title }}</strong>
 
             <p class="feishu-folder-overview__detail-summary">
               {{ selectedItem.summary || '当前目录项没有额外摘要，建议查看原始长文或重新同步。' }}
@@ -641,7 +922,7 @@ const sourceMeta = computed(() => [
                 rel="noopener noreferrer"
                 class="feishu-folder-overview__download-link"
               >
-                打开留存附件
+                下载留存附件
               </a>
             </div>
 
@@ -655,7 +936,7 @@ const sourceMeta = computed(() => [
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                新标签打开
+                下载到本地
               </a>
             </div>
 
@@ -744,7 +1025,7 @@ const sourceMeta = computed(() => [
               rel="noopener noreferrer"
               class="feishu-folder-overview__download-link"
             >
-              打开 {{ overview.fileName || '导入附件' }}
+              下载 {{ overview.fileName || '导入附件' }}
             </a>
           </article>
         </div>
@@ -1175,11 +1456,157 @@ const sourceMeta = computed(() => [
     linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(247, 250, 252, 0.98));
 }
 
+.feishu-folder-overview__ai-card {
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 0% 0%, rgba(37, 99, 235, 0.13), transparent 30%),
+    radial-gradient(circle at 100% 12%, rgba(16, 185, 129, 0.16), transparent 26%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(240, 253, 250, 0.88));
+  border-color: rgba(20, 184, 166, 0.2);
+}
+
+.feishu-folder-overview__ai-intro {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #475467;
+}
+
+.feishu-folder-overview__ai-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.feishu-folder-overview__primary-btn--compact {
+  flex: none;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 12px;
+  font-size: 12px;
+}
+
+.feishu-folder-overview__ai-pulse {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.feishu-folder-overview__ai-pulse::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #10b981;
+  box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45);
+  animation: feishu-intel-pulse 1.2s ease-out infinite;
+}
+
+.feishu-folder-overview__ai-output {
+  margin-top: 14px;
+  padding: 16px;
+  max-height: 560px;
+  overflow: auto;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(226, 232, 240, 0.86);
+  color: #243042;
+  font-size: 13px;
+  line-height: 1.75;
+}
+
+.feishu-folder-overview__ai-output :deep(h1),
+.feishu-folder-overview__ai-output :deep(h2),
+.feishu-folder-overview__ai-output :deep(h3) {
+  margin: 16px 0 8px;
+  color: #0f172a;
+  line-height: 1.25;
+}
+
+.feishu-folder-overview__ai-output :deep(h1:first-child),
+.feishu-folder-overview__ai-output :deep(h2:first-child),
+.feishu-folder-overview__ai-output :deep(h3:first-child) {
+  margin-top: 0;
+}
+
+.feishu-folder-overview__ai-output :deep(h2) {
+  font-size: 17px;
+}
+
+.feishu-folder-overview__ai-output :deep(h3) {
+  font-size: 15px;
+}
+
+.feishu-folder-overview__ai-output :deep(p) {
+  margin: 8px 0;
+}
+
+.feishu-folder-overview__ai-output :deep(ul),
+.feishu-folder-overview__ai-output :deep(ol) {
+  margin: 8px 0;
+  padding-left: 20px;
+}
+
+.feishu-folder-overview__ai-output :deep(li) {
+  margin: 5px 0;
+}
+
+.feishu-folder-overview__ai-output :deep(table) {
+  width: 100%;
+  margin: 12px 0;
+  border-collapse: collapse;
+  overflow: hidden;
+  border-radius: 14px;
+  font-size: 12px;
+}
+
+.feishu-folder-overview__ai-output :deep(th),
+.feishu-folder-overview__ai-output :deep(td) {
+  padding: 9px 10px;
+  border: 1px solid rgba(203, 213, 225, 0.8);
+  vertical-align: top;
+}
+
+.feishu-folder-overview__ai-output :deep(th) {
+  background: rgba(15, 159, 110, 0.08);
+  color: #0f766e;
+  font-weight: 800;
+}
+
+.feishu-folder-overview__ai-output :deep(pre) {
+  max-width: 100%;
+  overflow: auto;
+  margin: 12px 0;
+  padding: 14px;
+  border-radius: 16px;
+  background: #0f172a;
+  color: #d1fae5;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.feishu-folder-overview__ai-output :deep(code) {
+  font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+}
+
 .feishu-folder-overview__detail-title {
   margin: 6px 0 0;
   font-size: 20px;
   line-height: 1.2;
   color: #0f172a;
+}
+
+.feishu-folder-overview__snapshot-title {
+  display: block;
+  margin-top: 8px;
+  color: #0f172a;
+  font-size: 15px;
+  line-height: 1.45;
 }
 
 .feishu-folder-overview__detail-summary {
@@ -1378,6 +1805,15 @@ const sourceMeta = computed(() => [
 
 .feishu-folder-overview__detail-body :deep(a) {
   color: #0f9f6e;
+}
+
+@keyframes feishu-intel-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45);
+  }
+  100% {
+    box-shadow: 0 0 0 12px rgba(16, 185, 129, 0);
+  }
 }
 
 .feishu-folder-overview__intel-card--lead {

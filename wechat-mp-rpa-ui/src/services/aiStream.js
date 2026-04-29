@@ -42,7 +42,7 @@ function normalizeFile(file) {
   }
 }
 
-export async function openAiExtractStream({ prompt, files = [], context = {}, signal } = {}) {
+export async function openAiExtractStream({ prompt, files = [], context = {}, model = '', signal } = {}) {
   const instruction = String(prompt || '').trim()
   if (!instruction) {
     throw new Error('请输入要分析的问题。')
@@ -61,6 +61,7 @@ export async function openAiExtractStream({ prompt, files = [], context = {}, si
       file_ids: filePayload.map((file) => file.id).filter(Boolean),
       files: filePayload,
       context,
+      model,
     }),
     signal,
   })
@@ -82,6 +83,7 @@ export async function openAiExtractStream({ prompt, files = [], context = {}, si
       instruction,
       files: filePayload,
       context,
+      model,
     }),
     signal,
   })

@@ -1560,6 +1560,7 @@ async function handleDeleteFile(req, res) {
 
 async function handleOpenWorkspaceFile(req, res) {
   const targetPath = resolveWorkspaceServedFilePath(req.query.url || req.query.path || "");
+  const forceDownload = ensureString(req.query.download || req.query.disposition).toLowerCase();
   if (!targetPath) {
     return res.status(400).json({ ok: false, error: "Invalid workspace file url" });
   }
@@ -1571,7 +1572,8 @@ async function handleOpenWorkspaceFile(req, res) {
     }
     const fileName = path.basename(targetPath);
     res.setHeader("Cache-Control", "private, max-age=300");
-    res.setHeader("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(fileName)}`);
+    const disposition = ["1", "true", "download", "attachment"].includes(forceDownload) ? "attachment" : "inline";
+    res.setHeader("Content-Disposition", `${disposition}; filename*=UTF-8''${encodeURIComponent(fileName)}`);
     return res.sendFile(targetPath);
   } catch (error) {
     if (error.code === "ENOENT") {
