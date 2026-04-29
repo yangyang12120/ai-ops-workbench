@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { marked } from 'marked'
 import { openAiExtractStream } from '../../services/aiStream.js'
 import { loadAiMemory, saveAiMemory } from '../../services/aiMemory.js'
+import { loadDocumentIntel, saveDocumentIntel } from '../../services/documentIntel.js'
 
 const props = defineProps({
   doc: { type: Object, default: null },
@@ -89,6 +90,16 @@ function clampText(value = '', max = 220) {
   const normalized = cleanText(value)
   if (!normalized) return ''
   return normalized.length > max ? `${normalized.slice(0, max)}...` : normalized
+}
+
+function simpleHash(value = '') {
+  const text = String(value || '')
+  let hash = 2166136261
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return (hash >>> 0).toString(36)
 }
 
 function normalizeStoredFileUrl(value = '', mode = 'download', title = '') {
@@ -214,6 +225,77 @@ function renderMarkdown(content = '') {
   return marked.parse(normalized, { breaks: true, gfm: true })
 }
 
+function extractMarkdownSection(markdown = '', heading = '') {
+  const lines = String(markdown || '').split(/\r?\n/)
+  const normalizedHeading = heading.toLowerCase()
+  let start = -1
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i].trim().toLowerCase()
+    if (/^#{2,3}\s+/.test(line) && line.includes(normalizedHeading)) {
+      start = i + 1
+      break
+    }
+  }
+  if (start < 0) return ''
+
+  const end = lines.findIndex((line, index) => index >= start && /^##\s+/.test(line.trim()))
+  return lines.slice(start, end < 0 ? lines.length : end).join('\n').trim()
+}
+
+function splitMarkdownTableRow(row = '') {
+  return row
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((cell) => cleanText(cell.replace(/<br\s*\/?>/gi, ' ')))
+}
+
+function parseMarkdownTable(section = '') {
+  const rows = String(section || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('|') && line.endsWith('|'))
+
+  if (rows.length < 2) return []
+
+  return rows
+    .filter((line) => !/^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?$/.test(line))
+    .slice(1)
+    .map(splitMarkdownTableRow)
+    .filter((cells) => cells.some(Boolean))
+}
+
+function extractMermaidFlow(markdown = '') {
+  const match = String(markdown || '').match(/```mermaid\s*([\s\S]*?)```/i)
+  return cleanText(match?.[1] || '')
+}
+
+function extractNumberedSteps(section = '') {
+  return String(section || '')
+    .split(/\r?\n/)
+    .map((line) => cleanText(line.replace(/^\d{1,2}[\.\、\)\]]\s*/, '')))
+    .filter(Boolean)
+    .slice(0, 8)
+}
+
+function extractDocumentIntelStructure(markdown = '') {
+  const summarySection = stripMarkdownCodeFence(extractMarkdownSection(markdown, '一句话判断'))
+  const workflowSection = stripMarkdownCodeFence(extractMarkdownSection(markdown, '处理工作流'))
+  const sopSection = stripMarkdownCodeFence(extractMarkdownSection(markdown, 'SOP'))
+  const sopRows = parseMarkdownTable(sopSection)
+  const workflowSteps = parseMarkdownTable(workflowSection)
+  const fallbackSteps = workflowSteps.length ? [] : extractNumberedSteps(workflowSection)
+
+  return {
+    summary: cleanText(summarySection).slice(0, 260),
+    workflowRows: workflowSteps.slice(0, 8),
+    workflowSteps: fallbackSteps,
+    sopRows: sopRows.slice(0, 12),
+    flowchart: extractMermaidFlow(markdown),
+  }
+}
+
 function buildDocumentIntelText(item) {
   if (!item) return ''
   const htmlLines = htmlToPlainTextLines(item.contentHtml)
@@ -257,7 +339,7 @@ function buildDocumentIntelPrompt(item, contentText) {
     '用表格输出：任务 | 优先级 | 处理动作 | 需要谁确认 | 产出物。',
     '',
     '## 处理工作流',
-    '把这份文件的处理动作流程化，输出 5-8 步，每步包含输入、动作、输出。',
+    '用表格输出：步骤 | 输入 | 动作 | 输出。把这份文件的处理动作流程化，控制在 5-8 步。',
     '',
     '## SOP 快速版',
     '输出一份可以直接照着做的 SOP 表格：步骤 | 操作 | 检查标准 | 风险处理。',
@@ -523,7 +605,7 @@ const selectedCanOpenOriginal = computed(() => isHttpUrl(selectedItem.value?.hre
 const selectedDocumentText = computed(() => buildDocumentIntelText(selectedItem.value))
 const selectedIntelKey = computed(() => (
   selectedItem.value
-    ? `${props.doc?.id || overview.value.sourceUrl || 'doc'}::${selectedItem.value.key}`
+    ? `${props.doc?.id || overview.value.sourceUrl || 'doc'}::${selectedItem.value.key}::${simpleHash(selectedDocumentText.value)}`
     : ''
 ))
 const documentIntel = ref('')
@@ -531,8 +613,13 @@ const documentIntelLoading = ref(false)
 const documentIntelError = ref('')
 const documentIntelGeneratedKey = ref('')
 const documentIntelCache = ref({})
+const documentIntelStatus = ref('')
+const documentIntelSavedAt = ref('')
+const documentIntelCacheLoading = ref(false)
 let documentIntelAbortCtrl = null
 let documentIntelTimer = null
+let documentIntelTimeoutTimer = null
+const DOCUMENT_INTEL_TIMEOUT_MS = 95000
 
 const sourceLabel = computed(() => {
   if (overview.value.method === 'browser-folder-download') return '下载导入'
@@ -583,11 +670,132 @@ const sourceMeta = computed(() => [
 ])
 
 const documentIntelHtml = computed(() => renderMarkdown(documentIntel.value))
+const documentIntelStructure = computed(() => extractDocumentIntelStructure(documentIntel.value))
+const documentIntelSummary = computed(() => documentIntelStructure.value.summary)
+const documentIntelWorkflowRows = computed(() => documentIntelStructure.value.workflowRows)
+const documentIntelWorkflowSteps = computed(() => documentIntelStructure.value.workflowSteps)
+const documentIntelSopRows = computed(() => documentIntelStructure.value.sopRows)
+const documentIntelFlowchart = computed(() => documentIntelStructure.value.flowchart)
+const documentIntelSavedLabel = computed(() => (documentIntelSavedAt.value ? formatTime(documentIntelSavedAt.value) : ''))
+const documentIntelBadge = computed(() => {
+  if (documentIntelLoading.value) return 'AI 分析中'
+  if (documentIntelCacheLoading.value) return '读取留存'
+  if (documentIntelStatus.value === 'partial') return '已保存半成品'
+  if (documentIntelSavedAt.value) return '已留存'
+  return 'AI 自动提取'
+})
+
+function normalizeCachedDocumentIntel(record, fallbackKey = '') {
+  if (typeof record === 'string') {
+    const content = record.trim()
+    return content
+      ? {
+        key: fallbackKey,
+        content,
+        status: 'completed',
+        updatedAt: '',
+        createdAt: '',
+        sop: [],
+        flowchart: '',
+      }
+      : null
+  }
+
+  if (!record || typeof record !== 'object') return null
+  const content = String(record.content || record.answer || '').trim()
+  if (!content) return null
+
+  return {
+    key: record.key || fallbackKey,
+    title: record.title || '',
+    itemTitle: record.itemTitle || '',
+    fileName: record.fileName || '',
+    model: record.model || DOCUMENT_INTEL_MODEL,
+    content,
+    sop: Array.isArray(record.sop) ? record.sop : [],
+    flowchart: record.flowchart || '',
+    status: record.status || 'completed',
+    createdAt: record.createdAt || '',
+    updatedAt: record.updatedAt || '',
+  }
+}
+
+function applyDocumentIntelRecord(record, targetKey) {
+  const normalized = normalizeCachedDocumentIntel(record, targetKey)
+  if (!normalized) return false
+
+  documentIntel.value = normalized.content
+  documentIntelGeneratedKey.value = targetKey || normalized.key
+  documentIntelStatus.value = normalized.status || 'completed'
+  documentIntelSavedAt.value = normalized.updatedAt || normalized.createdAt || ''
+  documentIntelError.value = ''
+  documentIntelCache.value = {
+    ...documentIntelCache.value,
+    [targetKey || normalized.key]: normalized,
+  }
+  return true
+}
+
+function clearDocumentIntelTimeout() {
+  if (documentIntelTimeoutTimer) {
+    clearTimeout(documentIntelTimeoutTimer)
+    documentIntelTimeoutTimer = null
+  }
+}
 
 function stopDocumentIntel() {
+  clearDocumentIntelTimeout()
   if (documentIntelAbortCtrl) {
     documentIntelAbortCtrl.abort()
     documentIntelAbortCtrl = null
+  }
+}
+
+function buildDocumentIntelRecord(item, targetKey, status = 'completed') {
+  const structure = extractDocumentIntelStructure(documentIntel.value)
+  return {
+    key: targetKey,
+    title: overview.value.title || props.doc?.title || '飞书导入文档',
+    itemTitle: item?.title || '',
+    fileName: item?.fileName || '',
+    model: DOCUMENT_INTEL_MODEL,
+    content: documentIntel.value,
+    sop: structure.sopRows,
+    flowchart: structure.flowchart,
+    status,
+  }
+}
+
+async function persistDocumentIntelRecord(item, targetKey, status = 'completed') {
+  if (!targetKey || !documentIntel.value.trim()) return null
+
+  const localRecord = {
+    ...buildDocumentIntelRecord(item, targetKey, status),
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  }
+  applyDocumentIntelRecord(localRecord, targetKey)
+
+  const saved = await saveDocumentIntel(localRecord).catch(() => null)
+  if (saved && selectedIntelKey.value === targetKey) {
+    applyDocumentIntelRecord(saved, targetKey)
+  }
+  return saved || localRecord
+}
+
+async function loadStoredDocumentIntel(targetKey) {
+  if (!targetKey) return false
+  documentIntelCacheLoading.value = true
+  try {
+    const stored = await loadDocumentIntel(targetKey)
+    if (selectedIntelKey.value !== targetKey) return false
+    return applyDocumentIntelRecord(stored, targetKey)
+  } catch {
+    return false
+  } finally {
+    if (selectedIntelKey.value === targetKey) {
+      documentIntelCacheLoading.value = false
+    }
   }
 }
 
@@ -651,11 +859,9 @@ async function generateDocumentIntel({ force = false } = {}) {
   const targetKey = selectedIntelKey.value
   if (!item || !targetKey || documentIntelLoading.value) return
 
-  const cached = documentIntelCache.value[targetKey]
+  const cached = normalizeCachedDocumentIntel(documentIntelCache.value[targetKey], targetKey)
   if (!force && cached) {
-    documentIntel.value = cached
-    documentIntelGeneratedKey.value = targetKey
-    documentIntelError.value = ''
+    applyDocumentIntelRecord(cached, targetKey)
     return
   }
 
@@ -673,8 +879,24 @@ async function generateDocumentIntel({ force = false } = {}) {
   documentIntelError.value = ''
   documentIntel.value = ''
   documentIntelGeneratedKey.value = targetKey
+  documentIntelStatus.value = ''
+  documentIntelSavedAt.value = ''
+  let timedOut = false
 
   try {
+    documentIntelTimeoutTimer = setTimeout(() => {
+      timedOut = true
+      if (documentIntelAbortCtrl) {
+        documentIntelAbortCtrl.abort()
+      }
+      if (selectedIntelKey.value === targetKey && documentIntel.value.trim()) {
+        documentIntelError.value = 'AI 生成耗时较长，已先保存当前生成内容。稍后可点击“重新生成 AI 情报”补全。'
+        void persistDocumentIntelRecord(item, targetKey, 'partial')
+      } else if (selectedIntelKey.value === targetKey) {
+        documentIntelError.value = 'AI 生成超时，暂未拿到可保存内容。请稍后重新生成。'
+      }
+    }, DOCUMENT_INTEL_TIMEOUT_MS)
+
     const prompt = buildDocumentIntelPrompt(item, contentText)
     const res = await openAiExtractStream({
       prompt,
@@ -693,17 +915,17 @@ async function generateDocumentIntel({ force = false } = {}) {
 
     await readDocumentIntelStream(res, targetKey)
     if (selectedIntelKey.value === targetKey && documentIntel.value.trim()) {
-      documentIntelCache.value = {
-        ...documentIntelCache.value,
-        [targetKey]: documentIntel.value,
-      }
+      await persistDocumentIntelRecord(item, targetKey, 'completed')
       await persistDocumentIntelMemory(item, documentIntel.value)
     }
   } catch (error) {
     if (error?.name !== 'AbortError') {
       documentIntelError.value = error?.message || 'AI 文档情报生成失败'
+    } else if (timedOut && documentIntel.value.trim()) {
+      documentIntelStatus.value = 'partial'
     }
   } finally {
+    clearDocumentIntelTimeout()
     if (selectedIntelKey.value === targetKey) {
       documentIntelLoading.value = false
     }
@@ -713,16 +935,31 @@ async function generateDocumentIntel({ force = false } = {}) {
 
 watch(
   selectedIntelKey,
-  (key) => {
+  async (key) => {
     stopDocumentIntel()
     documentIntelLoading.value = false
     documentIntelError.value = ''
-    documentIntel.value = key ? (documentIntelCache.value[key] || '') : ''
+    documentIntelStatus.value = ''
+    documentIntelSavedAt.value = ''
+    documentIntelCacheLoading.value = false
+    documentIntel.value = ''
     documentIntelGeneratedKey.value = key
     if (documentIntelTimer) clearTimeout(documentIntelTimer)
-    if (!key || documentIntel.value) return
+    if (!key) return
+
+    const localCached = normalizeCachedDocumentIntel(documentIntelCache.value[key], key)
+    if (localCached) {
+      applyDocumentIntelRecord(localCached, key)
+      return
+    }
+
+    const loaded = await loadStoredDocumentIntel(key)
+    if (selectedIntelKey.value !== key || loaded) return
+
     documentIntelTimer = setTimeout(() => {
-      generateDocumentIntel()
+      if (selectedIntelKey.value === key) {
+        generateDocumentIntel()
+      }
     }, 450)
   },
   { immediate: true },
@@ -730,6 +967,7 @@ watch(
 
 onBeforeUnmount(() => {
   if (documentIntelTimer) clearTimeout(documentIntelTimer)
+  clearDocumentIntelTimeout()
   stopDocumentIntel()
 })
 </script>
@@ -857,7 +1095,7 @@ onBeforeUnmount(() => {
             <p>Import Intel</p>
             <h3>导入情报</h3>
           </div>
-          <span>{{ documentIntelLoading ? 'AI 分析中' : 'AI 自动提取' }}</span>
+          <span>{{ documentIntelBadge }}</span>
         </div>
 
         <div class="feishu-folder-overview__intel-stack">
@@ -878,21 +1116,104 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="feishu-folder-overview__primary-btn feishu-folder-overview__primary-btn--compact"
-                :disabled="documentIntelLoading"
+                :disabled="documentIntelLoading || documentIntelCacheLoading"
                 @click="generateDocumentIntel({ force: true })"
               >
                 {{ documentIntelLoading ? 'AI 生成中...' : (documentIntel ? '重新生成 AI 情报' : '生成 AI 情报') }}
               </button>
-              <span v-if="documentIntelLoading" class="feishu-folder-overview__ai-pulse">正在读取文档并流程化...</span>
+              <span v-if="documentIntelLoading" class="feishu-folder-overview__ai-pulse">正在读取文档并流程化，超时会自动保存半成品...</span>
+              <span v-else-if="documentIntelCacheLoading" class="feishu-folder-overview__ai-pulse">正在读取已留存情报...</span>
+            </div>
+
+            <div
+              v-if="documentIntel || documentIntelCacheLoading || documentIntelStatus"
+              class="feishu-folder-overview__ai-cache-strip"
+            >
+              <span :class="{ 'is-partial': documentIntelStatus === 'partial' }">
+                {{ documentIntelStatus === 'partial' ? '已保存半成品' : (documentIntelSavedAt ? '已保存到文档情报库' : '等待生成') }}
+              </span>
+              <span v-if="documentIntelSavedLabel">更新时间：{{ documentIntelSavedLabel }}</span>
+              <span v-if="documentIntel">刷新页面会直接读取这份留存，不会重复消耗模型。</span>
             </div>
 
             <div v-if="documentIntelError" class="feishu-folder-overview__detail-error">
               {{ documentIntelError }}
             </div>
 
-            <div v-else-if="documentIntelHtml" class="feishu-folder-overview__ai-output" v-html="documentIntelHtml" />
+            <div v-if="documentIntel" class="feishu-folder-overview__structured-intel">
+              <article v-if="documentIntelSummary" class="feishu-folder-overview__intel-module feishu-folder-overview__intel-module--summary">
+                <span>Key Judgement</span>
+                <h5>关键判断</h5>
+                <p>{{ documentIntelSummary }}</p>
+              </article>
 
-            <div v-else class="feishu-folder-overview__detail-empty">
+              <article
+                v-if="documentIntelWorkflowRows.length || documentIntelWorkflowSteps.length"
+                class="feishu-folder-overview__intel-module"
+              >
+                <span>Workflow</span>
+                <h5>处理工作流</h5>
+                <div v-if="documentIntelWorkflowRows.length" class="feishu-folder-overview__intel-table-wrap">
+                  <table class="feishu-folder-overview__intel-table">
+                    <thead>
+                      <tr>
+                        <th>步骤</th>
+                        <th>输入/动作</th>
+                        <th>产出</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="(row, index) in documentIntelWorkflowRows" :key="`workflow-${index}`">
+                        <td>{{ row[0] || `步骤 ${index + 1}` }}</td>
+                        <td>{{ [row[1], row[2]].filter(Boolean).join(' / ') || '待补充' }}</td>
+                        <td>{{ row[3] || row[2] || '待补充' }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <ol v-else class="feishu-folder-overview__workflow-list">
+                  <li v-for="step in documentIntelWorkflowSteps" :key="step">{{ step }}</li>
+                </ol>
+              </article>
+
+              <article v-if="documentIntelSopRows.length" class="feishu-folder-overview__intel-module">
+                <span>SOP</span>
+                <h5>SOP 快速处理表</h5>
+                <div class="feishu-folder-overview__intel-table-wrap">
+                  <table class="feishu-folder-overview__intel-table">
+                    <thead>
+                      <tr>
+                        <th>步骤</th>
+                        <th>操作</th>
+                        <th>检查标准</th>
+                        <th>风险处理</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="(row, index) in documentIntelSopRows" :key="`sop-${index}`">
+                        <td>{{ row[0] || `S${index + 1}` }}</td>
+                        <td>{{ row[1] || '待补充' }}</td>
+                        <td>{{ row[2] || '待补充' }}</td>
+                        <td>{{ row[3] || '无' }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </article>
+
+              <article v-if="documentIntelFlowchart" class="feishu-folder-overview__intel-module">
+                <span>Flowchart</span>
+                <h5>流程图代码</h5>
+                <pre class="feishu-folder-overview__flowchart-code"><code>{{ documentIntelFlowchart }}</code></pre>
+              </article>
+
+              <details v-if="documentIntelHtml" class="feishu-folder-overview__ai-raw">
+                <summary>查看完整 AI 输出</summary>
+                <div class="feishu-folder-overview__ai-output" v-html="documentIntelHtml" />
+              </details>
+            </div>
+
+            <div v-else-if="!documentIntelError && !documentIntelCacheLoading" class="feishu-folder-overview__detail-empty">
               AI 会在选中目录项后自动分析；如果正文不足，会给出最小可行处理 SOP 并标明缺口。
             </div>
           </article>
@@ -1521,6 +1842,155 @@ onBeforeUnmount(() => {
   background: #10b981;
   box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45);
   animation: feishu-intel-pulse 1.2s ease-out infinite;
+}
+
+.feishu-folder-overview__ai-cache-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.feishu-folder-overview__ai-cache-strip span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(236, 253, 245, 0.92);
+  border: 1px solid rgba(16, 185, 129, 0.14);
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.feishu-folder-overview__ai-cache-strip span.is-partial {
+  background: rgba(255, 251, 235, 0.96);
+  border-color: rgba(245, 158, 11, 0.18);
+  color: #b45309;
+}
+
+.feishu-folder-overview__structured-intel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.feishu-folder-overview__intel-module {
+  position: relative;
+  padding: 15px;
+  border-radius: 18px;
+  border: 1px solid rgba(203, 213, 225, 0.72);
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(248, 250, 252, 0.92));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.feishu-folder-overview__intel-module--summary {
+  background:
+    radial-gradient(circle at 100% 0%, rgba(37, 99, 235, 0.12), transparent 34%),
+    linear-gradient(135deg, rgba(236, 253, 245, 0.98), rgba(255, 255, 255, 0.96));
+  border-color: rgba(20, 184, 166, 0.22);
+}
+
+.feishu-folder-overview__intel-module > span {
+  display: inline-flex;
+  margin-bottom: 7px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #0f9f6e;
+}
+
+.feishu-folder-overview__intel-module h5 {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.35;
+  color: #0f172a;
+}
+
+.feishu-folder-overview__intel-module p {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.75;
+  color: #334155;
+}
+
+.feishu-folder-overview__intel-table-wrap {
+  max-width: 100%;
+  margin-top: 11px;
+  overflow: auto;
+  border-radius: 14px;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  background: rgba(255, 255, 255, 0.88);
+}
+
+.feishu-folder-overview__intel-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.feishu-folder-overview__intel-table th,
+.feishu-folder-overview__intel-table td {
+  padding: 10px 11px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid rgba(226, 232, 240, 0.86);
+}
+
+.feishu-folder-overview__intel-table th {
+  background: rgba(15, 159, 110, 0.08);
+  color: #0f766e;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.feishu-folder-overview__intel-table tr:last-child td {
+  border-bottom: none;
+}
+
+.feishu-folder-overview__workflow-list {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  color: #334155;
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.feishu-folder-overview__flowchart-code {
+  margin: 11px 0 0;
+  padding: 14px;
+  max-height: 260px;
+  overflow: auto;
+  border-radius: 16px;
+  background:
+    linear-gradient(135deg, #0f172a, #132238);
+  color: #d1fae5;
+  font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.feishu-folder-overview__ai-raw {
+  border-radius: 16px;
+  border: 1px dashed rgba(148, 163, 184, 0.34);
+  background: rgba(255, 255, 255, 0.76);
+}
+
+.feishu-folder-overview__ai-raw summary {
+  padding: 12px 14px;
+  cursor: pointer;
+  color: #475467;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.feishu-folder-overview__ai-raw .feishu-folder-overview__ai-output {
+  margin: 0 12px 12px;
 }
 
 .feishu-folder-overview__ai-output {

@@ -312,6 +312,98 @@ function getAiMemoryPath(username, scope = "copilot") {
   return path.join(aiMemoryDir, safeUser, `${safeScope}.json`);
 }
 
+function getDocumentIntelCachePath(username) {
+  const safeUser = sanitizeName(username) || "default";
+  return path.join(aiMemoryDir, safeUser, "document-intel-cache.json");
+}
+
+function hashDocumentIntelKey(key) {
+  const normalizedKey = ensureString(key);
+  if (!normalizedKey) return "";
+  return crypto.createHash("sha256").update(normalizedKey).digest("hex").slice(0, 40);
+}
+
+function normalizeDocumentIntelRecord(record = {}, fallbackKey = "") {
+  const source = record && typeof record === "object" ? record : {};
+  const key = ensureString(source.key || fallbackKey);
+  const content = normalizeImportedText(source.content || source.answer || "");
+  if (!key || !content) return null;
+
+  return {
+    key,
+    title: ensureString(source.title || ""),
+    itemTitle: ensureString(source.itemTitle || ""),
+    fileName: ensureString(source.fileName || ""),
+    model: ensureString(source.model || OPENAI_MODEL),
+    content: content.slice(0, 50000),
+    sop: Array.isArray(source.sop) ? source.sop.slice(0, 30) : [],
+    flowchart: ensureString(source.flowchart || "").slice(0, 12000),
+    status: ensureString(source.status || "completed"),
+    createdAt: ensureString(source.createdAt || new Date().toISOString()),
+    updatedAt: ensureString(source.updatedAt || new Date().toISOString()),
+  };
+}
+
+async function readDocumentIntelCache(username) {
+  const cachePath = getDocumentIntelCachePath(username);
+  try {
+    const parsed = JSON.parse(await fs.readFile(cachePath, "utf8"));
+    const entries = parsed?.entries && typeof parsed.entries === "object" ? parsed.entries : {};
+    return {
+      version: 1,
+      updatedAt: ensureString(parsed?.updatedAt || ""),
+      entries,
+    };
+  } catch {
+    return { version: 1, updatedAt: "", entries: {} };
+  }
+}
+
+async function writeDocumentIntelCache(username, cache) {
+  const cachePath = getDocumentIntelCachePath(username);
+  const payload = {
+    version: 1,
+    updatedAt: new Date().toISOString(),
+    entries: cache?.entries && typeof cache.entries === "object" ? cache.entries : {},
+  };
+  await fs.mkdir(path.dirname(cachePath), { recursive: true });
+  await fs.writeFile(cachePath, JSON.stringify(payload, null, 2), "utf8");
+  return payload;
+}
+
+async function readDocumentIntelRecord(username, key) {
+  const hashedKey = hashDocumentIntelKey(key);
+  if (!hashedKey) return null;
+  const cache = await readDocumentIntelCache(username);
+  const record = cache.entries[hashedKey];
+  return normalizeDocumentIntelRecord(record, key);
+}
+
+async function writeDocumentIntelRecord(username, record) {
+  const normalized = normalizeDocumentIntelRecord(record);
+  if (!normalized) {
+    throw new Error("Invalid document intel record");
+  }
+
+  const hashedKey = hashDocumentIntelKey(normalized.key);
+  const cache = await readDocumentIntelCache(username);
+  const now = new Date().toISOString();
+  const previous = cache.entries[hashedKey] || {};
+  cache.entries[hashedKey] = {
+    ...previous,
+    ...normalized,
+    createdAt: previous.createdAt || normalized.createdAt || now,
+    updatedAt: now,
+  };
+
+  const keys = Object.entries(cache.entries)
+    .sort((a, b) => String(b[1]?.updatedAt || "").localeCompare(String(a[1]?.updatedAt || "")))
+    .slice(0, 120);
+  cache.entries = Object.fromEntries(keys);
+  await writeDocumentIntelCache(username, cache);
+  return normalizeDocumentIntelRecord(cache.entries[hashedKey], normalized.key);
+}
+
 function normalizeAiMemoryMessage(message) {
   const source = message && typeof message === "object" ? message : {};
   const role = source.role === "user" ? "user" : "assistant";
@@ -814,6 +906,29 @@ app.delete("/api/v1/ai/memory", async (req, res) => {
     const memoryPath = getAiMemoryPath(username, scope);
     await fs.rm(memoryPath, { force: true });
     res.json({ ok: true, data: { scope, messages: [] } });
+  } catch (error) {
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
+app.get("/api/v1/ai/document-intel", async (req, res) => {
+  try {
+    await ensureBaseDirs();
+    const username = getUsernameForRequest(req);
+    const key = ensureString(req.query.key);
+    const data = key ? await readDocumentIntelRecord(username, key) : null;
+    res.json({ ok: true, data });
+  } catch (error) {
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
+app.post("/api/v1/ai/document-intel", async (req, res) => {
+  try {
+    await ensureBaseDirs();
+    const username = getUsernameForRequest(req);
+    const data = await writeDocumentIntelRecord(username, req.body);
+    res.json({ ok: true, data });
   } catch (error) {
     res.status(500).json({ ok: false, error: error.message });
   }
