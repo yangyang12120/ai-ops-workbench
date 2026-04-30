@@ -56,6 +56,85 @@ const upload = multer({ dest: uploadsDir, limits: { fileSize: 15 * 1024 * 1024 }
 const mediaUpload = multer({ dest: uploadsDir, limits: { fileSize: 500 * 1024 * 1024 } });
 const execFileAsync = promisify(execFile);
 
+const PUBLIC_ORIGINS = new Set([
+  "https://www.xiaoyingying.top",
+  "https://xiaoyingying.top",
+  "https://mp.xiaoyingying.top",
+  "http://www.xiaoyingying.top",
+  "http://xiaoyingying.top",
+  "http://mp.xiaoyingying.top",
+]);
+const CANONICAL_PUBLIC_ORIGIN = process.env.CANONICAL_PUBLIC_ORIGIN || "https://www.xiaoyingying.top";
+
+function isPublicStaticRequest(req) {
+  return (
+    req.path === "/login.html" ||
+    req.path === "/login" ||
+    req.path === "/" ||
+    req.path === "/index.html" ||
+    req.path.startsWith("/assets/") ||
+    req.path.startsWith("/logs/") ||
+    req.path.startsWith("/uploads/") ||
+    req.path.startsWith("/generated/")
+  );
+}
+
+function canonicalizePublicPageHost(req, res, next) {
+  if (!["GET", "HEAD"].includes(req.method)) {
+    return next();
+  }
+
+  if (req.path.startsWith("/api/")) {
+    return next();
+  }
+
+  const accept = req.headers.accept || "";
+  if (accept && !accept.includes("text/html") && !accept.includes("*/*")) {
+    return next();
+  }
+
+  const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim().toLowerCase();
+  const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "").split(",")[0].trim().toLowerCase();
+  const shouldNormalizeHost = host === "xiaoyingying.top";
+  const shouldNormalizeProto = (host === "xiaoyingying.top" || host === "www.xiaoyingying.top") && proto === "http";
+
+  if (!shouldNormalizeHost && !shouldNormalizeProto) {
+    return next();
+  }
+
+  const target = new URL(req.originalUrl || req.url || "/", CANONICAL_PUBLIC_ORIGIN);
+  return res.redirect(308, target.toString());
+}
+
+function setPublicStaticHeaders(req, res, next) {
+  if (!isPublicStaticRequest(req)) {
+    return next();
+  }
+
+  const origin = req.headers.origin;
+  if (origin && PUBLIC_ORIGINS.has(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin, Accept-Encoding");
+  } else {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Vary", "Accept-Encoding");
+  }
+
+  res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Origin, Range, Content-Type, Accept");
+  res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+
+  if (req.path.endsWith(".html")) {
+    res.setHeader("Cache-Control", "no-cache, max-age=0, must-revalidate");
+  }
+
+  if (req.method === "OPTIONS") {
+    return res.status(204).end();
+  }
+
+  return next();
+}
+
 const state = {
   activeTask: null,
 };
@@ -805,6 +884,8 @@ async function createRuntimeInfo(token) {
 }
 
 app.use(express.json({ limit: "1mb", verify: captureRawJsonBody }));
+app.use(canonicalizePublicPageHost);
+app.use(setPublicStaticHeaders);
 
 // 认证中间件（在所有路由前挂载）
 app.use(authMiddleware);
