@@ -22,7 +22,7 @@ const navItems = computed(() =>
 <template>
   <aside class="app-sidebar">
     <!-- 场景切换器 -->
-    <div class="scene-switcher">
+    <div v-if="!ws.lockedScene" class="scene-switcher">
       <button
         v-for="scene in [ws.SCENES.investment, ws.SCENES.operation]"
         :key="scene.key"

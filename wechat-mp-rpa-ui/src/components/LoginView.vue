@@ -65,6 +65,26 @@
         <!-- 表单 -->
         <form @submit.prevent="handleLogin" class="lv__form">
           <div class="lv__field">
+            <label>选择工作板块</label>
+            <div class="lv__scene-grid">
+              <button
+                v-for="scene in scenes"
+                :key="scene.key"
+                type="button"
+                class="lv__scene-card"
+                :class="{ 'lv__scene-card--active': selectedScene === scene.key }"
+                @click="selectedScene = scene.key"
+              >
+                <span class="lv__scene-icon">{{ scene.icon }}</span>
+                <span class="lv__scene-main">
+                  <strong>{{ scene.title }}</strong>
+                  <small>{{ scene.desc }}</small>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div class="lv__field">
             <label>用户名</label>
             <div class="lv__input-wrap">
               <svg class="lv__field-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -151,9 +171,26 @@
 import { ref, onMounted } from 'vue'
 
 const STORAGE_KEY = 'xy_login_remember'
+const SCENE_KEY = 'xy_login_scene'
+
+const scenes = [
+  {
+    key: 'investment',
+    title: '新媒体运营',
+    desc: '发布流水线、封面、LRC 转写',
+    icon: '▶',
+  },
+  {
+    key: 'operation',
+    title: '舆情公关',
+    desc: '任务看板、在线文档、SOP',
+    icon: '◎',
+  },
+]
 
 const username = ref('')
 const password = ref('')
+const selectedScene = ref(localStorage.getItem(SCENE_KEY) || 'investment')
 const rememberMe = ref(false)
 const showPwd = ref(false)
 const loading = ref(false)
@@ -187,7 +224,11 @@ async function handleLogin() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ username: normalizedUsername, password: normalizedPassword }),
+      body: JSON.stringify({
+        username: normalizedUsername,
+        password: normalizedPassword,
+        sceneId: selectedScene.value,
+      }),
     })
     const raw = await res.text()
     let data = {}
@@ -202,6 +243,7 @@ async function handleLogin() {
     }
     if (data.ok) {
       // 记住密码处理
+      localStorage.setItem(SCENE_KEY, selectedScene.value)
       if (rememberMe.value) {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({ u: normalizedUsername, p: normalizedPassword }))
       } else {
@@ -531,6 +573,61 @@ async function handleLogin() {
   color: #474d56;
   letter-spacing: 0.03em;
 }
+.lv__scene-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.lv__scene-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 78px;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(0,0,0,0.08);
+  background: #f8fafb;
+  color: #1e2329;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+.lv__scene-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(14,203,129,0.28);
+}
+.lv__scene-card--active {
+  background: linear-gradient(135deg, rgba(14,203,129,0.12), rgba(240,185,11,0.08));
+  border-color: rgba(14,203,129,0.45);
+  box-shadow: 0 10px 28px rgba(14,203,129,0.12);
+}
+.lv__scene-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: #0ab874;
+  background: rgba(14,203,129,0.12);
+  font-size: 16px;
+  font-weight: 900;
+}
+.lv__scene-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.lv__scene-main strong {
+  font-size: 13px;
+  line-height: 1.2;
+}
+.lv__scene-main small {
+  color: #848e9c;
+  font-size: 11px;
+  line-height: 1.35;
+}
 .lv__input-wrap {
   position: relative;
   display: flex;
@@ -734,5 +831,6 @@ async function handleLogin() {
 @media (max-width: 480px) {
   .lv__hero { padding: 28px 20px; }
   .lv__form-wrap { padding: 28px 20px; }
+  .lv__scene-grid { grid-template-columns: 1fr; }
 }
 </style>

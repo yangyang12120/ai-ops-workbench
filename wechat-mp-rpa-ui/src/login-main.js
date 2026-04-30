@@ -12,9 +12,7 @@ import './login-reset.css'
     })
     const json = await res.json().catch(() => ({}))
     if (json?.data?.loggedIn) {
-      // 已登录，无需再次登录，直接进入主页
-      location.replace('/')
-      return
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {})
     }
   } catch {
     // 网络异常时继续显示登录页，让用户手动操作

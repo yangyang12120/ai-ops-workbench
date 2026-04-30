@@ -14,6 +14,7 @@ if (location.pathname === '/login') {
   ;(async () => {
     let needsLogin = true
     let serverActiveScene = null
+    let serverLockedScene = null
 
     try {
       const res = await fetch('/api/state', {
@@ -23,6 +24,7 @@ if (location.pathname === '/login') {
       const json = await res.json().catch(() => ({}))
       needsLogin = !json?.data?.loggedIn
       serverActiveScene = json?.activeScene ?? json?.uiPreferences?.sceneId ?? null
+      serverLockedScene = json?.lockedScene ?? null
     } catch {
       // 网络异常时保持锁定状态，要求登录
     }
@@ -40,7 +42,7 @@ if (location.pathname === '/login') {
 
     const ws = useWorkspaceStore()
     if (serverActiveScene) {
-      ws.initSceneFromServer(serverActiveScene)
+      ws.initSceneFromServer(serverActiveScene, serverLockedScene)
     }
 
     watchEffect(() => {

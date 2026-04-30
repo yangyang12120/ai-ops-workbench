@@ -246,6 +246,11 @@ function ensureBool(value, fallback = false) {
   return ["1", "true", "yes", "on"].includes(String(value).toLowerCase());
 }
 
+function normalizeSceneId(value, fallback = "investment") {
+  const sceneId = String(value ?? "").trim();
+  return sceneId === "operation" || sceneId === "investment" ? sceneId : fallback;
+}
+
 function sanitizeName(value) {
   return String(value ?? "")
     .replace(/[<>:"/\\|?*\x00-\x1f]/g, "-")
@@ -337,9 +342,7 @@ async function readUiPreferencesLegacy() {
     const raw = await fs.readFile(legacyPath, "utf8");
     const parsed = JSON.parse(raw);
     return {
-      sceneId: typeof parsed?.sceneId === "string" && parsed.sceneId.trim()
-        ? parsed.sceneId.trim()
-        : "investment",
+      sceneId: normalizeSceneId(parsed?.sceneId),
     };
   } catch {
     return { sceneId: "investment" };
@@ -371,6 +374,7 @@ function setUiPrefsForToken(token, prefs) {
   if (!token) return { sceneId: "investment" };
   const current = getUiPrefsForToken(token);
   const merged = { ...current, ...prefs };
+  merged.sceneId = normalizeSceneId(merged.sceneId, current.sceneId);
   uiPrefsByToken.set(token, merged);
   return merged;
 }
@@ -845,7 +849,9 @@ async function generateCoverViaProvider(options, runDir) {
 async function createRuntimeInfo(token) {
   const geminiWebProfileReady = await fileExists(path.join(geminiWebSessionDir, "Default", "Cookies"));
   const feishuShareProfileReady = await fileExists(feishuShareCookiePath);
+  const session = token ? activeSessions.get(token) : null;
   const uiPreferences = getUiPrefsForToken(token);
+  uiPreferences.sceneId = normalizeSceneId(session?.sceneId ?? uiPreferences.sceneId);
   const activeTask = state.activeTask
     ? {
         id: state.activeTask.id,
@@ -862,6 +868,7 @@ async function createRuntimeInfo(token) {
     activeTask,
     activeScene: uiPreferences.sceneId,
     uiPreferences,
+    lockedScene: uiPreferences.sceneId,
     sessionDir,
     hasSession: true,
     geminiWebSessionDir,
@@ -893,18 +900,20 @@ app.use(authMiddleware);
 // ── 认证接口 ──────────────────────────────────────────────────
 app.post("/api/auth/login", (req, res) => {
   const { username, password } = req.body ?? {};
+  const sceneId = normalizeSceneId(req.body?.sceneId);
   if (username === UI_USERNAME && password === UI_PASSWORD) {
     const clientIp = getClientIp(req);
     // 踢掉所有来自不同 IP 的旧 session（同 IP 设备保留，如手机+电脑+平板）
     const kickedCount = kickSessionsFromOtherIp(clientIp);
 
     const token = generateToken();
-    activeSessions.set(token, { expiresAt: Date.now() + TOKEN_EXPIRY_MS, ip: clientIp, username });
+    activeSessions.set(token, { expiresAt: Date.now() + TOKEN_EXPIRY_MS, ip: clientIp, username, sceneId });
+    setUiPrefsForToken(token, { sceneId });
     res.setHeader(
       "Set-Cookie",
       `${TOKEN_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${TOKEN_EXPIRY_MS / 1000}`,
     );
-    return res.json({ ok: true, kickedSessions: kickedCount });
+    return res.json({ ok: true, sceneId, kickedSessions: kickedCount });
   }
   res.status(401).json({ ok: false, error: "用户名或密码错误" });
 });
@@ -952,8 +961,10 @@ app.get("/api/v1/ui-preferences", async (req, res) => {
 app.post("/api/v1/ui-preferences", async (req, res) => {
   try {
     const token = extractToken(req);
+    const session = token ? activeSessions.get(token) : null;
     const sceneId = String(req.body?.sceneId ?? "").trim();
-    const data = setUiPrefsForToken(token, sceneId ? { sceneId } : {});
+    const lockedScene = normalizeSceneId(session?.sceneId);
+    const data = setUiPrefsForToken(token, { sceneId: lockedScene });
     res.json({ ok: true, data });
   } catch (error) {
     res.status(500).json({ ok: false, error: error.message });

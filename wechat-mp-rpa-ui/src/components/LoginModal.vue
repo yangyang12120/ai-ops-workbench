@@ -16,6 +16,22 @@
           <!-- 登录表单 -->
           <form @submit.prevent="handleLogin" class="space-y-4">
             <div>
+              <label class="field-label">选择工作板块</label>
+              <div class="login-scene-grid">
+                <button
+                  v-for="scene in scenes"
+                  :key="scene.key"
+                  type="button"
+                  class="login-scene-card"
+                  :class="{ 'login-scene-card--active': selectedScene === scene.key }"
+                  @click="selectedScene = scene.key"
+                >
+                  <span>{{ scene.icon }}</span>
+                  <strong>{{ scene.title }}</strong>
+                </button>
+              </div>
+            </div>
+            <div>
               <label class="field-label">用户名</label>
               <div class="relative">
                 <span class="absolute left-3 top-1/2 -translate-y-1/2" style="color: rgba(148,163,184,0.4);">
@@ -117,9 +133,15 @@ const emit = defineEmits(['success'])
 
 const username = ref('')
 const password = ref('')
+const selectedScene = ref('investment')
 const showPwd = ref(false)
 const loading = ref(false)
 const errorMsg = ref('')
+
+const scenes = [
+  { key: 'investment', title: '新媒体运营', icon: '▶' },
+  { key: 'operation', title: '舆情公关', icon: '◎' },
+]
 
 async function handleLogin() {
   const normalizedUsername = username.value.trim()
@@ -136,7 +158,7 @@ async function handleLogin() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ username: normalizedUsername, password: normalizedPassword }),
+      body: JSON.stringify({ username: normalizedUsername, password: normalizedPassword, sceneId: selectedScene.value }),
     })
     const raw = await res.text()
     let data = {}
@@ -235,6 +257,31 @@ async function handleLogin() {
 }
 
 /* 过渡动画 */
+.login-scene-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+}
+.login-scene-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 3rem;
+  border-radius: 0.85rem;
+  border: 1px solid rgba(0,0,0,0.1);
+  background: #f8fafb;
+  color: #474d56;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.login-scene-card--active {
+  color: #0ab874;
+  border-color: rgba(14,203,129,0.42);
+  background: rgba(14,203,129,0.08);
+}
+
 .login-fade-enter-active,
 .login-fade-leave-active {
   transition: opacity 0.28s cubic-bezier(0.16, 1, 0.3, 1);

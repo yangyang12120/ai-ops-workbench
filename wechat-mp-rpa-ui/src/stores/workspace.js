@@ -60,6 +60,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   /** 当前场景：'investment'（大宗投研） | 'operation'（策略运营） */
   const activeScene = ref('investment')
+  const lockedScene = ref(null)
 
   /** 场景切换锁：setScene 异步期间阻止 fetchState 覆盖 */
   let sceneSwitching = false
@@ -117,6 +118,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   /** 切换场景（立即切 UI，后台静默同步到后端） */
   function setScene(key) {
     if (!SCENES[key]) return
+    if (lockedScene.value && key !== lockedScene.value) return
     // 加锁：防止 fetchState 在后台 POST 完成前拉回旧值
     sceneSwitching = true
 
@@ -143,11 +145,16 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   /** 从后端 state 初始化场景（启动时调用一次，或轮询同步时调用） */
-  function initSceneFromServer(activeSceneFromServer) {
+  function initSceneFromServer(activeSceneFromServer, lockedSceneFromServer = null) {
     // 场景切换锁激活期间，拒绝轮询覆盖（防止拉回旧值）
     if (sceneSwitching) return
-    if (SCENES[activeSceneFromServer] && activeScene.value !== activeSceneFromServer) {
-      activeScene.value = activeSceneFromServer
+    const nextLockedScene = SCENES[lockedSceneFromServer] ? lockedSceneFromServer : null
+    if (nextLockedScene) lockedScene.value = nextLockedScene
+    const nextScene = nextLockedScene || activeSceneFromServer
+    if (SCENES[nextScene] && activeScene.value !== nextScene) {
+      activeScene.value = nextScene
+      const defaultPage = SCENES[nextScene].nav?.[0]?.key
+      if (defaultPage) activePage.value = defaultPage
     }
   }
 
@@ -493,6 +500,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     aiHistory,
     // state: Scene
     activeScene,
+    lockedScene,
     SCENES,
     // getters
     isMySpace,
