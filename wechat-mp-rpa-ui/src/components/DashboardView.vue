@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 /**
  * DashboardView.vue
  * 工作看板 — 个人智控中心的核心首屏
@@ -6,13 +6,18 @@
  * 包含：欢迎区 + 待办摘要 + 最近运行 + 最近资料 + 快捷入口
  */
 import { computed, onMounted } from 'vue'
-import GlassCard from './GlassCard.vue'
-import StatusBadge from './StatusBadge.vue'
+import GlassCard from './ui/GlassCard.vue'
+import StatusBadge from './ui/StatusBadge.vue'
+import SkeletonLoader from './ui/SkeletonLoader.vue'
 import { useAppStore } from '../stores/app.js'
 import { useWorkspaceStore } from '../stores/workspace.js'
+import { useCountUp } from '../composables/useCountUp.js'
 
 const store = useAppStore()
 const ws = useWorkspaceStore()
+
+// 加载状态
+const dataReady = computed(() => !ws.filesLoading && store.history !== null)
 
 // 时间问候语
 const greeting = computed(() => {
@@ -37,6 +42,12 @@ const taskStats = computed(() => {
   return { pending, running }
 })
 
+// count-up 动画
+const runningCount = useCountUp(computed(() => taskStats.value.running))
+const pendingCount = useCountUp(computed(() => taskStats.value.pending))
+const historyCount = useCountUp(computed(() => store.history?.length || 0))
+const fileCount = useCountUp(computed(() => ws.files.length))
+
 function formatTime(ts) {
   if (!ts) return '-'
   try { return new Date(ts).toLocaleString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) }
@@ -52,9 +63,9 @@ function formatSize(bytes) {
 </script>
 
 <template>
-  <div class="dashboard">
+  <div class="dashboard anim-fade-up">
     <!-- ═══ 欢迎区 ═══ -->
-    <div class="dashboard__hero glass-card">
+    <div class="dashboard__hero glass-card hover-lift card-accent-left card-gradient-overlay">
       <div class="dashboard__hero-content">
         <div>
           <p class="kicker">Dashboard</p>
@@ -73,74 +84,65 @@ function formatSize(bytes) {
         </div>
         <div class="dashboard__hero-stats">
           <div class="glass-inset p-3 rounded-xl text-center min-w-[80px]">
-            <p class="text-[10px] text-tertiary">运行中</p>
-            <p class="text-xl font-bold text-primary">{{ taskStats.running }}</p>
+            <p class="text-[11px] text-tertiary">运行中</p>
+            <p class="text-xl font-bold text-primary anim-count-pulse">{{ runningCount.displayValue }}</p>
           </div>
           <div class="glass-inset p-3 rounded-xl text-center min-w-[80px]">
-            <p class="text-[10px] text-tertiary">待处理</p>
-            <p class="text-xl font-bold text-primary">{{ taskStats.pending }}</p>
+            <p class="text-[11px] text-tertiary">待处理</p>
+            <p class="text-xl font-bold text-primary anim-count-pulse">{{ pendingCount.displayValue }}</p>
           </div>
           <div class="glass-inset p-3 rounded-xl text-center min-w-[80px]">
-            <p class="text-[10px] text-tertiary">历史</p>
-            <p class="text-xl font-bold text-primary">{{ store.history?.length || 0 }}</p>
+            <p class="text-[11px] text-tertiary">历史</p>
+            <p class="text-xl font-bold text-primary anim-count-pulse">{{ historyCount.displayValue }}</p>
           </div>
         </div>
       </div>
     </div>
 
     <!-- ═══ 快捷入口 ═══ -->
-    <div class="dashboard__shortcuts">
-      <button class="dashboard__shortcut glass-card" @click="ws.setPage('pipeline')">
-        <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2" style="background: rgba(240,185,11,0.1);">
-          <svg class="w-5 h-5" style="color: #F0B90B;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <div class="dashboard__shortcuts anim-stagger">
+      <button class="dashboard__shortcut glass-card hover-lift" @click="ws.setPage('pipeline')">
+        <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2" style="background: var(--brand-dim);">
+          <svg class="w-5 h-5" style="color: var(--brand);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
           </svg>
         </div>
         <p class="text-sm font-semibold text-primary">开始写作</p>
-        <p class="text-[11px] mt-0.5 text-secondary">选题 → 生成 → 发布</p>
+        <p class="text-[12px] mt-0.5 text-secondary">选题 → 生成 → 发布</p>
       </button>
-      <button class="dashboard__shortcut glass-card dashboard__shortcut--lrc" @click="ws.setPage('lrc-studio')">
-        <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2" style="background: rgba(34,211,238,0.1);">
-          <svg class="w-5 h-5" style="color: #22d3ee;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 9l10.5-3m0 0v10.5M19.5 6L9 9m0 0v8.25A2.25 2.25 0 016.75 19.5h0A2.25 2.25 0 014.5 17.25h0A2.25 2.25 0 016.75 15h.75A1.5 1.5 0 009 13.5V9z"/>
-          </svg>
-        </div>
-        <p class="text-sm font-semibold text-primary">LRC 转写</p>
-        <p class="text-[11px] mt-0.5 text-secondary">视频/音频批量生成歌词</p>
-      </button>
-      <button class="dashboard__shortcut glass-card" @click="ws.setPage('cover')">
-        <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2" style="background: rgba(59,130,246,0.1);">
-          <svg class="w-5 h-5" style="color: #60a5fa;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <button class="dashboard__shortcut glass-card hover-lift" @click="ws.setPage('cover')">
+        <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2" style="background: var(--color-info-dim);">
+          <svg class="w-5 h-5" style="color: var(--color-info);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
           </svg>
         </div>
         <p class="text-sm font-semibold text-primary">生成封面</p>
-        <p class="text-[11px] mt-0.5 text-secondary">Gemini AI 封面</p>
+        <p class="text-[12px] mt-0.5 text-secondary">Gemini AI 封面</p>
       </button>
-      <button class="dashboard__shortcut glass-card" @click="ws.setPage('files')">
-        <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2" style="background: rgba(16,185,129,0.1);">
-          <svg class="w-5 h-5" style="color: #34d399;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <button class="dashboard__shortcut glass-card hover-lift" @click="ws.setPage('files')">
+        <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2" style="background: var(--color-success-dim);">
+          <svg class="w-5 h-5" style="color: var(--color-success);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/>
           </svg>
         </div>
         <p class="text-sm font-semibold text-primary">个人库</p>
-        <p class="text-[11px] mt-0.5 text-secondary">{{ ws.files.length }} 个文件</p>
+        <p class="text-[12px] mt-0.5 text-secondary">{{ ws.files.length }} 个文件</p>
       </button>
-      <button class="dashboard__shortcut glass-card" @click="ws.setPage('shared')">
-        <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2" style="background: rgba(251,146,60,0.1);">
-          <svg class="w-5 h-5" style="color: #fb923c;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <button class="dashboard__shortcut glass-card hover-lift" @click="ws.setPage('shared')">
+        <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2" style="background: var(--color-warning-dim);">
+          <svg class="w-5 h-5" style="color: var(--color-warning);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
           </svg>
         </div>
         <p class="text-sm font-semibold text-primary">协作空间</p>
-        <p class="text-[11px] mt-0.5 text-secondary">团队共享资源</p>
+        <p class="text-[12px] mt-0.5 text-secondary">团队共享资源</p>
       </button>
     </div>
 
     <!-- ═══ 双栏：最近运行 + 最近资料 ═══ -->
     <div class="dashboard__grid">
       <!-- 最近运行 -->
-      <GlassCard class="!p-5">
+      <GlassCard class="!p-5 hover-lift card-accent-top">
         <div class="flex items-center justify-between mb-3">
           <div>
             <p class="kicker">Recent Runs</p>
@@ -149,14 +151,16 @@ function formatSize(bytes) {
           <span class="meta-pill">{{ store.history?.length || 0 }} 条记录</span>
         </div>
 
-        <div class="space-y-2 max-h-80 overflow-y-auto pr-1">
+        <Transition name="fade-slide" mode="out-in">
+          <SkeletonLoader v-if="!dataReady" variant="row" :count="3" key="skeleton" />
+          <div v-else class="space-y-2 max-h-80 overflow-y-auto pr-1" key="content">
           <article v-for="run in recentRuns" :key="run.id" class="glass-inset p-3 rounded-xl">
             <div class="flex items-center justify-between gap-2 mb-1">
               <div class="min-w-0">
                 <p class="capitalize text-xs text-secondary">{{ run.kind }}</p>
                 <p class="text-sm font-semibold text-primary truncate">{{ run.title || run.theme || '-' }}</p>
               </div>
-              <span class="px-2 py-0.5 rounded-full flex-shrink-0 font-semibold text-[10px]"
+              <span class="px-2 py-0.5 rounded-full flex-shrink-0 font-semibold text-[11px]"
                 :class="run.status === 'completed' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'">
                 {{ run.status === 'completed' ? '成功' : '失败' }}
               </span>
@@ -165,10 +169,11 @@ function formatSize(bytes) {
           </article>
           <p v-if="!recentRuns.length" class="text-xs text-center py-8 text-tertiary">暂无运行记录</p>
         </div>
+        </Transition>
       </GlassCard>
 
       <!-- 最近资料 -->
-      <GlassCard class="!p-5">
+      <GlassCard class="!p-5 hover-lift card-accent-top card-accent-info">
         <div class="flex items-center justify-between mb-3">
           <div>
             <p class="kicker">Recent Files</p>
@@ -180,21 +185,24 @@ function formatSize(bytes) {
           </button>
         </div>
 
-        <div class="space-y-2 max-h-80 overflow-y-auto pr-1">
+        <Transition name="fade-slide" mode="out-in">
+          <SkeletonLoader v-if="!dataReady" variant="avatar" :count="3" key="skeleton" />
+          <div v-else class="space-y-2 max-h-80 overflow-y-auto pr-1" key="content">
           <div v-for="file in recentFiles" :key="file.id" class="glass-inset p-3 rounded-xl flex items-center gap-3">
             <div class="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0"
-              :style="{ background: file.type === 'image' ? 'rgba(59,130,246,0.1)' : file.type === 'pdf' ? 'rgba(239,68,68,0.1)' : 'rgba(240,185,11,0.1)' }">
-              <svg v-if="file.type === 'image'" class="w-4 h-4" style="color: #60a5fa;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-              <svg v-else-if="file.type === 'pdf'" class="w-4 h-4" style="color: #ef4444;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
-              <svg v-else class="w-4 h-4" style="color: #F0B90B;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+              :style="{ background: file.type === 'image' ? 'var(--color-info-dim)' : file.type === 'pdf' ? 'var(--color-danger-dim)' : 'var(--brand-dim)' }">
+              <svg v-if="file.type === 'image'" class="w-4 h-4" style="color: var(--color-info);" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+              <svg v-else-if="file.type === 'pdf'" class="w-4 h-4" style="color: var(--color-danger);" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+              <svg v-else class="w-4 h-4" style="color: var(--brand);" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
             </div>
             <div class="min-w-0 flex-1">
               <p class="text-sm font-medium text-primary truncate">{{ file.name }}</p>
-              <p class="text-[10px] text-tertiary">{{ formatSize(file.size) }}</p>
+              <p class="text-[11px] text-tertiary">{{ formatSize(file.size) }}</p>
             </div>
           </div>
           <p v-if="!recentFiles.length" class="text-xs text-center py-8 text-tertiary">暂无文件</p>
         </div>
+        </Transition>
       </GlassCard>
     </div>
   </div>
@@ -208,9 +216,9 @@ function formatSize(bytes) {
 }
 
 /* ── 语义化颜色工具类 ── */
-.text-primary { color: var(--text-primary, #fff); }
-.text-secondary { color: var(--text-secondary, rgba(148,163,184,0.7)); }
-.text-tertiary { color: var(--text-secondary, rgba(148,163,184,0.5)); opacity: 0.6; }
+.text-primary { color: var(--text-primary); }
+.text-secondary { color: var(--text-secondary); }
+.text-tertiary { color: var(--text-tertiary); }
 .font-bold { font-weight: 700; }
 
 /* ── Hero 欢迎区 ── */
@@ -224,15 +232,15 @@ function formatSize(bytes) {
   gap: 32px;
 }
 .dashboard__greeting {
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 700;
-  color: var(--text-primary, #fff);
+  color: var(--text-primary);
   letter-spacing: -0.02em;
   margin-bottom: 4px;
 }
 .dashboard__subtitle {
-  font-size: 14px;
-  color: var(--text-secondary, rgba(148, 163, 184, 0.7));
+  font-size: 15px;
+  color: var(--text-secondary);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -265,24 +273,6 @@ function formatSize(bytes) {
   transform: translateY(-2px);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
 }
-.dashboard__shortcut--lrc {
-  position: relative;
-  overflow: hidden;
-  border-color: rgba(34, 211, 238, 0.18) !important;
-}
-.dashboard__shortcut--lrc::after {
-  content: "NEW";
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  color: #082f49;
-  background: linear-gradient(135deg, #67e8f9, #fcd34d);
-  font-size: 9px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-}
 
 /* ── 双栏网格 ── */
 .dashboard__grid {
@@ -291,7 +281,8 @@ function formatSize(bytes) {
   gap: 16px;
 }
 
-@media (max-width: 1000px) {
+/* ── 平板端 (<1024px) ── */
+@media (max-width: 1023px) {
   .dashboard__hero-content {
     flex-direction: column;
     gap: 16px;
@@ -301,6 +292,31 @@ function formatSize(bytes) {
   }
   .dashboard__grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ── 移动端 (<768px) ── */
+@media (max-width: 767px) {
+  .dashboard__hero {
+    padding: 20px 16px !important;
+  }
+  .dashboard__greeting {
+    font-size: 19px;
+  }
+  .dashboard__hero-stats {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .dashboard__hero-stats .glass-inset {
+    flex: 1;
+    min-width: 0;
+  }
+  .dashboard__shortcuts {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  .dashboard__shortcut {
+    padding: 14px 8px !important;
   }
 }
 

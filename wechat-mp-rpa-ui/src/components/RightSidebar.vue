@@ -1,14 +1,14 @@
-<template>
-  <aside class="w-[380px] flex-shrink-0 flex flex-col gap-4">
+﻿<template>
+  <aside class="w-[380px] flex-shrink-0 flex flex-col gap-4 anim-stagger">
     <!-- 封面引擎 -->
-    <GlassCard class="!p-6" id="coverStudio">
+    <GlassCard class="!p-6 hover-lift" id="coverStudio">
       <p class="kicker">Gemini Cover</p>
       <h2 class="section-title mb-1">封面引擎</h2>
       <p class="section-copy mb-4">提示词、模型和封面预览统一放右侧，便于边看边调。</p>
 
       <!-- 通道切换 -->
       <div class="flex items-center justify-between mb-4">
-        <div class="flex gap-1.5 p-1 rounded-xl" style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);">
+        <div class="flex gap-1.5 p-1 rounded-xl" style="background: rgba(255,255,255,0.04); border: 1px solid var(--border-subtle);">
           <button
             v-for="p in providers"
             :key="p.value"
@@ -25,7 +25,7 @@
       <!-- 封面预览 -->
       <div
         class="relative rounded-2xl overflow-hidden mb-4"
-        style="background: linear-gradient(135deg, rgba(120,90,10,0.2) 0%, rgba(30,58,138,0.15) 100%); border: 1px solid rgba(255,255,255,0.08);"
+        style="background: linear-gradient(135deg, rgba(120,90,10,0.2) 0%, rgba(30,58,138,0.15) 100%); border: 1px solid var(--border-subtle);"
         :style="{ aspectRatio: previewRatio }"
       >
         <img
@@ -35,13 +35,13 @@
           alt="封面预览"
         />
         <div v-else class="absolute inset-0 flex flex-col items-center justify-center text-center p-4">
-          <div class="w-12 h-12 rounded-2xl flex items-center justify-center mb-3" style="background: rgba(240,185,11,0.1);">
-            <svg class="w-6 h-6" style="color: rgba(240,185,11,0.5);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <div class="w-12 h-12 rounded-2xl flex items-center justify-center mb-3" style="background: var(--brand-glow);">
+            <svg class="w-6 h-6" style="color: var(--brand-border);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
             </svg>
           </div>
           <p class="text-sm font-semibold text-slate-400">封面预览</p>
-          <p class="text-xs mt-1" style="color: rgba(148,163,184,0.5);">生成后会自动回填到这里</p>
+          <p class="text-xs mt-1 text-secondary">生成后会自动回填到这里</p>
         </div>
       </div>
 
@@ -62,7 +62,7 @@
       </label>
 
       <!-- API 配置 -->
-      <div v-if="store.settings.imageProvider === 'api'" class="p-4 rounded-xl mb-4 space-y-3" style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06);">
+      <div v-if="store.settings.imageProvider === 'api'" class="p-4 rounded-xl mb-4 space-y-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-subtle);">
         <label>
           <span class="field-label">Gemini API Key</span>
           <input v-model="store.settings.geminiApiKey" type="password" class="glass-input" placeholder="输入可用的 Gemini API Key" @change="store.saveSettings()" />
@@ -83,7 +83,7 @@
       </div>
 
       <!-- Web 模式会话状态 -->
-      <div v-if="store.settings.imageProvider === 'web'" class="p-4 rounded-xl mb-4" style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06);">
+      <div v-if="store.settings.imageProvider === 'web'" class="p-4 rounded-xl mb-4" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-subtle);">
         <StatusBadge
           label="Web 会话"
           :value="store.geminiWebSessionLabel"
@@ -105,7 +105,7 @@
     </GlassCard>
 
     <!-- 运行追踪 -->
-    <GlassCard class="!p-6" id="opsStudio">
+    <GlassCard class="!p-6 hover-lift" id="opsStudio">
       <div class="flex items-center justify-between mb-4">
         <div>
           <p class="kicker">Operations</p>
@@ -138,42 +138,42 @@
         <div class="flex items-center gap-2 mb-1">
           <span :class="store.isRunning ? 'status-dot-running' : 'status-dot-idle'" />
           <span class="text-xs font-semibold text-white">{{ store.taskLabelText(store.activeTask) }}</span>
-          <span class="meta-pill ml-auto text-[10px]">{{ store.taskStatusLabel(store.activeTask.status) }}</span>
+          <span class="meta-pill ml-auto text-[11px]">{{ store.taskStatusLabel(store.activeTask.status) }}</span>
         </div>
-        <p class="text-xs" style="color: rgba(148,163,184,0.6);">{{ store.activeTask.message ?? '' }}</p>
+        <p class="text-xs text-secondary">{{ store.activeTask.message ?? '' }}</p>
       </div>
 
       <!-- 历史记录 -->
       <div>
         <div class="flex items-center justify-between mb-2">
           <p class="kicker mb-0">History</p>
-          <p class="text-xs" style="color: rgba(148,163,184,0.5);">最近执行记录</p>
+          <p class="text-xs text-secondary">最近执行记录</p>
         </div>
         <div class="space-y-2 max-h-64 overflow-y-auto pr-1">
           <article
             v-for="run in store.history"
             :key="run.id"
             class="p-3 rounded-xl text-xs"
-            style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06);"
+            style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-subtle);"
           >
             <div class="flex items-start justify-between gap-2 mb-1">
               <div>
-                <p class="capitalize" style="color: rgba(148,163,184,0.6);">{{ run.kind }}</p>
+                <p class="capitalize text-secondary">{{ run.kind }}</p>
                 <p class="font-semibold text-white">{{ run.title || run.theme || '-' }}</p>
               </div>
               <span
-                class="px-2 py-0.5 rounded-full flex-shrink-0 font-semibold text-[10px]"
+                class="px-2 py-0.5 rounded-full flex-shrink-0 font-semibold text-[11px]"
                 :class="run.status === 'completed'
                   ? 'bg-emerald-500/10 text-emerald-400'
                   : 'bg-rose-500/10 text-rose-400'"
               >{{ run.status === 'completed' ? '成功' : '失败' }}</span>
             </div>
-            <p style="color: rgba(148,163,184,0.5);">{{ formatTime(run.createdAt) }}</p>
+            <p class="text-secondary">{{ formatTime(run.createdAt) }}</p>
             <p v-if="run.error" class="text-rose-400 mt-0.5 line-clamp-1">{{ run.error }}</p>
             <a v-if="run.screenshotPath" :href="run.screenshotPath" target="_blank" rel="noreferrer"
                class="text-yellow-400 mt-0.5 inline-block hover:underline">查看截图</a>
           </article>
-          <p v-if="!store.history.length" class="text-xs text-center py-6" style="color: rgba(148,163,184,0.4);">暂无记录</p>
+          <p v-if="!store.history.length" class="text-xs text-center py-6 text-tertiary">暂无记录</p>
         </div>
       </div>
     </GlassCard>
@@ -182,8 +182,8 @@
 
 <script setup>
 import { ref, computed } from 'vue'
-import GlassCard from './GlassCard.vue'
-import StatusBadge from './StatusBadge.vue'
+import GlassCard from './ui/GlassCard.vue'
+import StatusBadge from './ui/StatusBadge.vue'
 import { useAppStore } from '../stores/app.js'
 
 const store = useAppStore()

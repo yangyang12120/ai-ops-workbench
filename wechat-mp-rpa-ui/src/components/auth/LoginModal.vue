@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <Teleport to="body">
     <Transition name="login-fade">
       <div v-if="show" class="login-overlay">
@@ -6,9 +6,9 @@
           <!-- 头部 -->
           <div class="text-center mb-6">
             <div class="inline-flex items-center gap-2 rounded-full px-4 py-1.5 mb-3"
-                 style="background: rgba(240,185,11,0.12); border: 1px solid rgba(240,185,11,0.25);">
+                 style="background: var(--brand-glow); border: 1px solid var(--brand-border);">
               <span class="w-2 h-2 rounded-full bg-yellow-400 animate-pulse" />
-              <span class="text-xs font-semibold tracking-wider uppercase" style="color: #F0B90B;">Content Ops Studio</span>
+              <span class="text-xs font-semibold tracking-wider uppercase text-brand">Content Ops Studio</span>
             </div>
             <h2 class="text-xl font-semibold text-white" style="letter-spacing:-0.02em;">请登录后继续</h2>
           </div>
@@ -16,25 +16,9 @@
           <!-- 登录表单 -->
           <form @submit.prevent="handleLogin" class="space-y-4">
             <div>
-              <label class="field-label">选择工作板块</label>
-              <div class="login-scene-grid">
-                <button
-                  v-for="scene in scenes"
-                  :key="scene.key"
-                  type="button"
-                  class="login-scene-card"
-                  :class="{ 'login-scene-card--active': selectedScene === scene.key }"
-                  @click="selectedScene = scene.key"
-                >
-                  <span>{{ scene.icon }}</span>
-                  <strong>{{ scene.title }}</strong>
-                </button>
-              </div>
-            </div>
-            <div>
               <label class="field-label">用户名</label>
               <div class="relative">
-                <span class="absolute left-3 top-1/2 -translate-y-1/2" style="color: rgba(148,163,184,0.4);">
+                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-tertiary">
                   <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
                   </svg>
@@ -53,7 +37,7 @@
             <div>
               <label class="field-label">密码</label>
               <div class="relative">
-                <span class="absolute left-3 top-1/2 -translate-y-1/2" style="color: rgba(148,163,184,0.4);">
+                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-tertiary">
                   <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
                   </svg>
@@ -68,11 +52,10 @@
                 />
                 <button
                   type="button"
-                  class="absolute right-3 top-1/2 -translate-y-1/2 transition-colors"
-                  style="color: rgba(148,163,184,0.4);"
+                  class="absolute right-3 top-1/2 -translate-y-1/2 transition-colors text-tertiary"
                   @click="showPwd = !showPwd"
-                  @mouseenter="$event.target.style.color='#94a3b8'"
-                  @mouseleave="$event.target.style.color='rgba(148,163,184,0.4)'"
+                  @mouseenter="$event.target.style.color='var(--text-secondary)'"
+                  @mouseleave="$event.target.style.color='var(--text-tertiary)'"
                   tabindex="-1"
                 >
                   <svg v-if="!showPwd" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -115,7 +98,7 @@
             </button>
           </form>
 
-          <p class="text-center text-xs mt-4" style="color: rgba(148,163,184,0.4);">
+          <p class="text-center text-xs mt-4 text-tertiary">
             Content Ops Studio · 内容运营与发布平台
           </p>
         </div>
@@ -126,22 +109,16 @@
 
 <script setup>
 import { ref } from 'vue'
-import { tokenStorage } from '../services/http.js'
+import { tokenStorage } from '../../services/http.js'
 
 defineProps({ show: Boolean })
 const emit = defineEmits(['success'])
 
 const username = ref('')
 const password = ref('')
-const selectedScene = ref('investment')
 const showPwd = ref(false)
 const loading = ref(false)
 const errorMsg = ref('')
-
-const scenes = [
-  { key: 'investment', title: '新媒体运营', icon: '▶' },
-  { key: 'operation', title: '舆情公关', icon: '◎' },
-]
 
 async function handleLogin() {
   const normalizedUsername = username.value.trim()
@@ -158,27 +135,17 @@ async function handleLogin() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ username: normalizedUsername, password: normalizedPassword, sceneId: selectedScene.value }),
+      body: JSON.stringify({ username: normalizedUsername, password: normalizedPassword }),
     })
-    const raw = await res.text()
-    let data = {}
-    try {
-      data = raw ? JSON.parse(raw) : {}
-    } catch {
-      data = { error: raw?.slice(0, 120) }
-    }
-    if (!res.ok) {
-      errorMsg.value = data.error || `登录接口异常（HTTP ${res.status}）`
-      return
-    }
+    const data = await res.json()
     if (data.ok) {
       if (data.token) tokenStorage.set(data.token)
       emit('success')
     } else {
       errorMsg.value = data.error || '登录失败'
     }
-  } catch (error) {
-    errorMsg.value = `登录接口无法连接：${error?.message || '请稍后重试'}`
+  } catch {
+    errorMsg.value = '网络错误，请稍后重试'
   } finally {
     loading.value = false
   }
@@ -221,33 +188,33 @@ async function handleLogin() {
   position: absolute;
   top: 0; left: 0; right: 0;
   height: 3px;
-  background: linear-gradient(90deg, #0ecb81, #0ab874, transparent);
+  background: linear-gradient(90deg, var(--color-success), #0ab874, transparent);
   border-radius: 1.75rem 1.75rem 0 0;
 }
 
 /* 修复弹窗内文字颜色（亮色模式） */
 .login-card h2 {
-  color: #1e2329 !important;
+  color: var(--text-primary) !important;
 }
 .login-card .field-label {
-  color: #474d56 !important;
+  color: var(--text-secondary) !important;
 }
 .login-card .glass-input {
   background: #f8fafb !important;
   border: 1.5px solid rgba(0,0,0,0.10) !important;
-  color: #1e2329 !important;
+  color: var(--text-primary) !important;
   box-shadow: none !important;
 }
 .login-card .glass-input::placeholder {
   color: #aab0bc !important;
 }
 .login-card .glass-input:focus {
-  border-color: #0ecb81 !important;
+  border-color: var(--color-success) !important;
   box-shadow: 0 0 0 3px rgba(14,203,129,0.12) !important;
   background: #fff !important;
 }
 .login-card .btn-primary {
-  background: linear-gradient(135deg, #0ecb81 0%, #0ab874 100%) !important;
+  background: linear-gradient(135deg, var(--color-success) 0%, #0ab874 100%) !important;
   color: #fff !important;
   border-color: rgba(14,203,129,0.3) !important;
   box-shadow: 0 3px 12px rgba(14,203,129,0.25) !important;
@@ -257,31 +224,6 @@ async function handleLogin() {
 }
 
 /* 过渡动画 */
-.login-scene-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.5rem;
-  margin-top: 0.35rem;
-}
-.login-scene-card {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.45rem;
-  min-height: 3rem;
-  border-radius: 0.85rem;
-  border: 1px solid rgba(0,0,0,0.1);
-  background: #f8fafb;
-  color: #474d56;
-  font-size: 0.8rem;
-  cursor: pointer;
-}
-.login-scene-card--active {
-  color: #0ab874;
-  border-color: rgba(14,203,129,0.42);
-  background: rgba(14,203,129,0.08);
-}
-
 .login-fade-enter-active,
 .login-fade-leave-active {
   transition: opacity 0.28s cubic-bezier(0.16, 1, 0.3, 1);
@@ -308,6 +250,24 @@ async function handleLogin() {
   .login-card {
     width: min(100%, 28rem);
     padding: 1.5rem 1.25rem 1.25rem;
+  }
+}
+
+@media (max-width: 767px) {
+  .login-overlay {
+    padding: 12px;
+    align-items: flex-end;
+  }
+
+  .login-card {
+    width: 100%;
+    max-width: 100%;
+    border-radius: 20px 20px 0 0;
+    padding: 1.25rem 1rem 1rem;
+  }
+
+  .login-card .glass-input {
+    font-size: 17px; /* 防止 iOS 自动缩放 */
   }
 }
 </style>

@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 /**
  * ActionIcon.vue
  * 大厂风格图标按钮，hover 显示 tooltip 气泡
@@ -20,7 +20,7 @@ const emit = defineEmits(['click'])
 <template>
   <div class="action-icon-wrap" :data-tip="tip">
     <button
-      class="action-icon"
+      class="action-icon state-layer"
       :class="[
         `action-icon--${size}`,
         `action-icon--${variant}`,
@@ -85,7 +85,7 @@ const emit = defineEmits(['click'])
   transform: translateX(-50%) scale(0.92);
   padding: 4px 10px;
   border-radius: 8px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
   color: #e2e8f0;

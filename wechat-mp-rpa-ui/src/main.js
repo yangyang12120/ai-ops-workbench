@@ -1,6 +1,7 @@
 import { createApp, watchEffect } from 'vue'
 import { createPinia } from 'pinia'
 import { useWorkspaceStore } from './stores/workspace.js'
+import { vRipple } from './directives/vRipple.js'
 import App from './App.vue'
 import './style.css'
 
@@ -14,7 +15,6 @@ if (location.pathname === '/login') {
   ;(async () => {
     let needsLogin = true
     let serverActiveScene = null
-    let serverLockedScene = null
 
     try {
       const res = await fetch('/api/state', {
@@ -24,7 +24,6 @@ if (location.pathname === '/login') {
       const json = await res.json().catch(() => ({}))
       needsLogin = !json?.data?.loggedIn
       serverActiveScene = json?.activeScene ?? json?.uiPreferences?.sceneId ?? null
-      serverLockedScene = json?.lockedScene ?? null
     } catch {
       // 网络异常时保持锁定状态，要求登录
     }
@@ -39,10 +38,11 @@ if (location.pathname === '/login') {
     const pinia = createPinia()
 
     app.use(pinia)
+    app.directive('ripple', vRipple)
 
     const ws = useWorkspaceStore()
     if (serverActiveScene) {
-      ws.initSceneFromServer(serverActiveScene, serverLockedScene)
+      ws.initSceneFromServer(serverActiveScene)
     }
 
     watchEffect(() => {

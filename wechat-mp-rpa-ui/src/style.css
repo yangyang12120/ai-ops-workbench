@@ -107,6 +107,56 @@ body.scene-investment {
   --z-base: 1; --z-sidebar: 50; --z-header: 100; --z-overlay: 200;
   --z-dropdown: 300; --z-modal: 500; --z-drawer: 800; --z-toast: 900;
   --z-taskbar: 9000; --z-cockpit: 9500; --z-preview: 10000; --z-login: 9999;
+
+  /* ── MD3 State Layer 不透明度 ── */
+  --state-hover:    0.08;
+  --state-focus:    0.12;
+  --state-pressed:  0.12;
+  --state-dragged:  0.16;
+
+  /* ── MD3 State Layer 颜色（深色模式=白色半透明） ── */
+  --state-layer-hover:    rgba(255, 255, 255, var(--state-hover));
+  --state-layer-focus:    rgba(255, 255, 255, var(--state-focus));
+  --state-layer-pressed:  rgba(255, 255, 255, var(--state-pressed));
+  --state-layer-dragged:  rgba(255, 255, 255, var(--state-dragged));
+  --brand-rgb: 240, 185, 11;
+  --state-layer-brand-hover:   rgba(var(--brand-rgb), var(--state-hover));
+  --state-layer-brand-focus:   rgba(var(--brand-rgb), var(--state-focus));
+
+  /* ── 语义化阴影（MD3 elevation 0-5） ── */
+  --elevation-0:  none;
+  --elevation-1:  0 1px 3px rgba(0,0,0,0.12), 0 1px 2px rgba(0,0,0,0.08);
+  --elevation-2:  0 3px 6px rgba(0,0,0,0.12), 0 2px 4px rgba(0,0,0,0.08);
+  --elevation-3:  0 6px 12px rgba(0,0,0,0.14), 0 4px 8px rgba(0,0,0,0.08);
+  --elevation-4:  0 10px 20px rgba(0,0,0,0.15), 0 6px 10px rgba(0,0,0,0.08);
+  --elevation-5:  0 14px 28px rgba(0,0,0,0.18), 0 8px 14px rgba(0,0,0,0.10);
+
+  /* ── 色调叠加（MD3 tonal elevation） ── */
+  --surface-tint: rgba(var(--brand-rgb), 0.05);
+
+  /* ── MD3 运动时长 ── */
+  --duration-emphasis:      0.5s;
+  --duration-emphasis-dec:  0.3s;
+  --duration-container:     0.35s;
+  --duration-standard:      0.25s;
+  --duration-standard-dec:  0.2s;
+  --duration-short:         0.15s;
+  --duration-short-dec:     0.1s;
+
+  /* ── MD3 运动曲线 ── */
+  --ease-emphasis:       cubic-bezier(0.2, 0, 0, 1);
+  --ease-emphasis-dec:   cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-emphasis-acc:   cubic-bezier(0.3, 0, 0.8, 0.15);
+  --ease-standard:       cubic-bezier(0.2, 0, 0, 1);
+  --ease-standard-dec:   cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-standard-acc:   cubic-bezier(0.3, 0, 0.8, 0.15);
+
+  /* ── 布局令牌 ── */
+  --sidebar-width-mobile:  240px;
+  --sidebar-width-tablet:  56px;
+  --sidebar-width-desktop: 200px;
+  --header-height:         56px;
+  --bottom-nav-height:     56px;
 }
 
 /* ── 舆情公关场景：币安日间模式（纯白 + 币安绿） ── */
@@ -143,6 +193,23 @@ body.scene-operation {
   /* 阴影降级 */
   --shadow-panel:      -4px 0 24px rgba(0, 0, 0, 0.06);
   --glow-brand:        0 0 24px rgba(14, 203, 129, 0.40);
+
+  /* MD3 State Layer（亮色模式=黑色半透明） */
+  --brand-rgb: 14, 203, 129;
+  --state-layer-hover:    rgba(0, 0, 0, 0.08);
+  --state-layer-focus:    rgba(0, 0, 0, 0.12);
+  --state-layer-pressed:  rgba(0, 0, 0, 0.12);
+  --state-layer-dragged:  rgba(0, 0, 0, 0.16);
+  --state-layer-brand-hover:   rgba(var(--brand-rgb), var(--state-hover));
+  --state-layer-brand-focus:   rgba(var(--brand-rgb), var(--state-focus));
+  --surface-tint: rgba(var(--brand-rgb), 0.03);
+
+  /* 亮色模式阴影降级 */
+  --elevation-1:  0 1px 2px rgba(0,0,0,0.06);
+  --elevation-2:  0 2px 4px rgba(0,0,0,0.08);
+  --elevation-3:  0 4px 8px rgba(0,0,0,0.10);
+  --elevation-4:  0 6px 12px rgba(0,0,0,0.12);
+  --elevation-5:  0 8px 16px rgba(0,0,0,0.14);
 }
 
 /* ── 亮色模式：全局覆写 ── */
@@ -489,8 +556,19 @@ body.scene-operation .btn-ghost-sm:hover:not(:disabled) {
     transform: translateY(-2px);
   }
   .glass-card:active {
+    box-shadow:
+      0 2px 8px rgba(0, 0, 0, 0.12),
+      inset 0 1px 0 rgba(255, 255, 255, 0.03);
     transform: translateY(0);
-    transition-duration: 0.1s;
+    transition-duration: var(--duration-short-dec, 0.1s);
+  }
+
+  /* ── GlassCard elevation hover（使用 MD3 语义阴影） ── */
+  .glass-card.hover-lift:hover {
+    box-shadow: var(--elevation-3);
+  }
+  .glass-card.hover-lift:active {
+    box-shadow: var(--elevation-1);
   }
 
   /* 高亮玻璃（登录卡片等） */
@@ -744,6 +822,81 @@ body.scene-operation .btn-ghost-sm:hover:not(:disabled) {
   .bento-small  { grid-column: span 1; grid-row: span 1; }
   .bento-medium { grid-column: span 2; grid-row: span 1; }
   .bento-large  { grid-column: span 2; grid-row: span 2; }
+
+  /* ══════════════════════════════════════════════════════
+     MD3 STATE LAYER SYSTEM — 交互状态叠加层
+     ══════════════════════════════════════════════════════ */
+  .state-layer {
+    position: relative;
+    overflow: hidden;
+  }
+  .state-layer::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity var(--duration-short, 0.15s) var(--ease-standard, ease);
+    z-index: 1;
+  }
+  .state-layer:hover::before {
+    background: var(--state-layer-hover);
+    opacity: 1;
+  }
+  .state-layer:focus-visible::before {
+    background: var(--state-layer-focus);
+    opacity: 1;
+  }
+  .state-layer:active::before {
+    background: var(--state-layer-pressed);
+    opacity: 1;
+    transition-duration: var(--duration-short-dec, 0.1s);
+  }
+
+  /* 品牌色 state layer 变体 */
+  .state-layer--brand:hover::before {
+    background: var(--state-layer-brand-hover);
+  }
+  .state-layer--brand:focus-visible::before {
+    background: var(--state-layer-brand-focus);
+  }
+
+  /* ── Ripple Effect ── */
+  .ripple-effect {
+    position: absolute;
+    border-radius: 50%;
+    background: var(--state-layer-pressed, rgba(255,255,255,0.12));
+    transform: scale(0);
+    animation: ripple-expand 0.5s var(--ease-standard, ease-out) forwards;
+    pointer-events: none;
+    z-index: 2;
+  }
+  @keyframes ripple-expand {
+    to { transform: scale(1); opacity: 0; }
+  }
+
+  /* ── Elevation Utilities（MD3 语义化阴影） ── */
+  .elevation-0 { box-shadow: var(--elevation-0); }
+  .elevation-1 { box-shadow: var(--elevation-1); }
+  .elevation-2 { box-shadow: var(--elevation-2); }
+  .elevation-3 { box-shadow: var(--elevation-3); }
+  .elevation-4 { box-shadow: var(--elevation-4); }
+  .elevation-5 { box-shadow: var(--elevation-5); }
+
+  /* 色调叠加（MD3 tonal elevation） */
+  .tonal-elevation {
+    position: relative;
+  }
+  .tonal-elevation::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--surface-tint);
+    pointer-events: none;
+    z-index: 0;
+  }
 }
 
 /* ── 旧版 .ambient 保持兼容 ── */
@@ -800,6 +953,76 @@ body.scene-operation .btn-ghost-sm:hover:not(:disabled) {
 .fade-slide-leave-to {
   opacity: 0;
   transform: translateY(-8px);
+}
+
+/* ══════════════════════════════════════════════════════
+   MD3 SHARED AXIS TRANSITIONS — 共享轴过渡
+   ══════════════════════════════════════════════════════ */
+
+/* ── Shared Axis X（水平翻页） ── */
+.shared-axis-x-enter-active {
+  transition: opacity var(--duration-standard, 0.25s) var(--ease-standard-dec, ease),
+              transform var(--duration-standard, 0.25s) var(--ease-standard-dec, ease);
+}
+.shared-axis-x-leave-active {
+  transition: opacity var(--duration-short, 0.15s) var(--ease-standard-acc, ease),
+              transform var(--duration-short, 0.15s) var(--ease-standard-acc, ease);
+}
+.shared-axis-x-enter-from {
+  opacity: 0;
+  transform: translateX(30px);
+}
+.shared-axis-x-leave-to {
+  opacity: 0;
+  transform: translateX(-30px);
+}
+
+/* ── Shared Axis Y（垂直翻页） ── */
+.shared-axis-y-enter-active {
+  transition: opacity var(--duration-standard, 0.25s) var(--ease-standard-dec, ease),
+              transform var(--duration-standard, 0.25s) var(--ease-standard-dec, ease);
+}
+.shared-axis-y-leave-active {
+  transition: opacity var(--duration-short, 0.15s) var(--ease-standard-acc, ease),
+              transform var(--duration-short, 0.15s) var(--ease-standard-acc, ease);
+}
+.shared-axis-y-enter-from {
+  opacity: 0;
+  transform: translateY(20px);
+}
+.shared-axis-y-leave-to {
+  opacity: 0;
+  transform: translateY(-20px);
+}
+
+/* ── Shared Axis Z（深度缩放） ── */
+.shared-axis-z-enter-active {
+  transition: opacity var(--duration-standard, 0.25s) var(--ease-standard-dec, ease),
+              transform var(--duration-standard, 0.25s) var(--ease-standard-dec, ease);
+}
+.shared-axis-z-leave-active {
+  transition: opacity var(--duration-short, 0.15s) var(--ease-standard-acc, ease),
+              transform var(--duration-short, 0.15s) var(--ease-standard-acc, ease);
+}
+.shared-axis-z-enter-from {
+  opacity: 0;
+  transform: scale(0.92);
+}
+.shared-axis-z-leave-to {
+  opacity: 0;
+  transform: scale(1.04);
+}
+
+/* ── 场景切换过渡（交叉淡入淡出） ── */
+.scene-crossfade-enter-active {
+  transition: opacity var(--duration-emphasis, 0.5s) var(--ease-emphasis, ease);
+}
+.scene-crossfade-leave-active {
+  transition: opacity var(--duration-emphasis-dec, 0.3s) var(--ease-emphasis-dec, ease);
+}
+.scene-crossfade-enter-from,
+.scene-crossfade-leave-to {
+  opacity: 0;
 }
 
 /* ── 滚动条 ───────────────────────────────────────── */
@@ -1062,7 +1285,16 @@ body.scene-operation .btn-ghost-sm:hover:not(:disabled) {
   .anim-stagger > *,
   .anim-progress,
   .anim-count-pulse,
-  .skeleton {
+  .skeleton,
+  .ripple-effect,
+  .shared-axis-x-enter-active,
+  .shared-axis-x-leave-active,
+  .shared-axis-y-enter-active,
+  .shared-axis-y-leave-active,
+  .shared-axis-z-enter-active,
+  .shared-axis-z-leave-active,
+  .scene-crossfade-enter-active,
+  .scene-crossfade-leave-active {
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;

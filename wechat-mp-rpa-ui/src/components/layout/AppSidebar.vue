@@ -1,14 +1,24 @@
-<script setup>
+﻿<script setup>
 /**
  * AppSidebar.vue
- * 左侧导航边栏 — 场景隔离式导航 + AI 助理常驻入口
- * 切换场景 = 切换整棵导航树
+ * 左侧导航边栏 — 响应式三模式
+ *
+ * Mobile  (<768px):  隐藏 → 汉堡菜单触发从左侧滑出 + 遮罩
+ * Tablet  (768-1023px): 56px 图标模式，hover 展开 200px
+ * Desktop (>=1024px):  固定 200px
  */
-import { computed } from 'vue'
-import { useWorkspaceStore } from '../stores/workspace.js'
+import { computed, ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { useWorkspaceStore } from '../../stores/workspace.js'
+import { useBreakpoint } from '../../composables/useBreakpoint.js'
 
 const ws = useWorkspaceStore()
-const emit = defineEmits(['open-ai-panel'])
+const { isMobile, isTablet, isDesktop } = useBreakpoint()
+/** Props: 移动端抽屉是否打开（由 App.vue 控制） */
+const props = defineProps({
+  mobileOpen: { type: Boolean, default: false },
+})
+
+const emit = defineEmits(['update:mobileOpen', 'open-ai-panel'])
 
 /** 当前场景的导航项 */
 const navItems = computed(() =>
@@ -17,16 +27,110 @@ const navItems = computed(() =>
     active: ws.activePage === p.key,
   }))
 )
+
+/** 平板端 hover 展开状态 */
+const tabletExpanded = ref(false)
+
+/** 侧栏 DOM 引用 */
+const sidebarRef = ref(null)
+/** 导航列表 DOM 引用 */
+const navRef = ref(null)
+/** 滑动指示条位置 */
+const indicatorTop = ref(0)
+const indicatorHeight = ref(0)
+
+/** 更新指示条位置 — 跟随 active item */
+function updateIndicator() {
+  nextTick(() => {
+    if (!navRef.value) return
+    const activeBtn = navRef.value.querySelector('.app-sidebar__item--active')
+    if (!activeBtn) return
+    const navRect = navRef.value.getBoundingClientRect()
+    const btnRect = activeBtn.getBoundingClientRect()
+    indicatorTop.value = btnRect.top - navRect.top
+    indicatorHeight.value = btnRect.height
+  })
+}
+
+// 监听 activePage 变化，更新指示条
+watch(() => ws.activePage, updateIndicator)
+onMounted(updateIndicator)
+
+// ── 移动端抽屉关闭 ──
+function closeMobileDrawer() {
+  emit('update:mobileOpen', false)
+}
+
+// ── 点击导航项后移动端自动关闭抽屉 ──
+function onNavClick(key) {
+  ws.setPage(key)
+  if (isMobile.value) {
+    closeMobileDrawer()
+  }
+}
+
+// ── ESC 键关闭移动端抽屉 ──
+function onKeydown(e) {
+  if (e.key === 'Escape' && props.mobileOpen) {
+    closeMobileDrawer()
+  }
+}
+
+// ── focus trap: 移动端抽屉打开时捕获焦点 ──
+watch(() => props.mobileOpen, (open) => {
+  if (open) {
+    document.addEventListener('keydown', onKeydown)
+    nextTick(() => {
+      const firstFocusable = sidebarRef.value?.querySelector('button, [tabindex]')
+      firstFocusable?.focus()
+    })
+  } else {
+    document.removeEventListener('keydown', onKeydown)
+  }
+})
+
+onUnmounted(() => {
+  document.removeEventListener('keydown', onKeydown)
+})
+
+// ── 移动端切换场景时自动关闭抽屉 ──
+watch(() => ws.activeScene, () => {
+  if (isMobile.value && props.mobileOpen) {
+    closeMobileDrawer()
+  }
+})
+
+// ── 平板端 hover 展开控制 ──
+function onTabletMouseEnter() {
+  if (isTablet.value) tabletExpanded.value = true
+}
+function onTabletMouseLeave() {
+  if (isTablet.value) tabletExpanded.value = false
+}
 </script>
 
 <template>
-  <aside class="app-sidebar">
+  <aside
+    ref="sidebarRef"
+    class="app-sidebar"
+    :class="{
+      'app-sidebar--mobile-open': isMobile && mobileOpen,
+      'app-sidebar--tablet': isTablet,
+      'app-sidebar--tablet-expanded': isTablet && tabletExpanded,
+      'app-sidebar--desktop': isDesktop,
+    }"
+    role="navigation"
+    :aria-label="`${ws.sceneConfig?.label || '新媒体运营'}导航`"
+    :aria-hidden="isMobile && !mobileOpen"
+    @mouseenter="onTabletMouseEnter"
+    @mouseleave="onTabletMouseLeave"
+  >
     <!-- 场景切换器 -->
-    <div v-if="!ws.lockedScene" class="scene-switcher">
+    <div class="scene-switcher">
       <button
         v-for="scene in [ws.SCENES.investment, ws.SCENES.operation]"
         :key="scene.key"
-        class="scene-switcher__btn"
+        class="scene-switcher__btn state-layer state-layer--brand"
         :class="[
           `scene-switcher__btn--${scene.key}`,
           { 'scene-switcher__btn--active': ws.activeScene === scene.key }
@@ -46,13 +150,20 @@ const navItems = computed(() =>
     </div>
 
     <!-- 场景隔离导航列表 -->
-    <nav :key="ws.activeScene" class="app-sidebar__nav">
-      <button
+    <nav :key="ws.activeScene" ref="navRef" class="app-sidebar__nav anim-stagger">
+        <!-- 滑动指示条 -->
+        <div
+          class="app-sidebar__indicator"
+          :style="{ transform: `translateY(${indicatorTop}px)`, height: indicatorHeight + 'px' }"
+        />
+        <button
         v-for="item in navItems"
         :key="item.key"
-        class="app-sidebar__item"
+        v-ripple
+        class="app-sidebar__item list-item-hover state-layer state-layer--brand"
         :class="{ 'app-sidebar__item--active': item.active }"
-        @click="ws.setPage(item.key)"
+        :title="item.label"
+        @click="onNavClick(item.key)"
       >
           <!-- 危机雷达 -->
           <svg v-if="item.icon === 'crisis-radar'" class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -87,10 +198,6 @@ const navItems = computed(() =>
           <svg v-else-if="item.icon === 'pipeline'" class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2"/>
           </svg>
-          <!-- LRC -->
-          <svg v-else-if="item.icon === 'lrc'" class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 9l10.5-3m0 0v10.5M19.5 6L9 9m0 0v8.25A2.25 2.25 0 016.75 19.5h0A2.25 2.25 0 014.5 17.25h0A2.25 2.25 0 016.75 15h.75A1.5 1.5 0 009 13.5V9z"/>
-          </svg>
           <!-- Cover -->
           <svg v-else-if="item.icon === 'cover'" class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
@@ -110,7 +217,7 @@ const navItems = computed(() =>
     <!-- 底部：AI 助理 + 系统状态 -->
     <div class="app-sidebar__footer">
       <!-- AI 助理常驻入口 -->
-      <button class="app-sidebar__ai-entry" @click="emit('open-ai-panel')">
+      <button class="app-sidebar__ai-entry state-layer state-layer--brand" @click="emit('open-ai-panel')">
         <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z"/>
         </svg>
@@ -132,6 +239,27 @@ const navItems = computed(() =>
 </template>
 
 <style scoped>
+/* ══════════════════════════════════════════════════
+   侧边栏基础样式 — 三模式共用
+   ══════════════════════════════════════════════════ */
+.app-sidebar {
+  position: fixed;
+  top: 56px;
+  left: 0;
+  bottom: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 16px 12px;
+  background: rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  transition: width 0.3s cubic-bezier(0.16, 1, 0.3, 1),
+              transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 /* ── 场景切换器 ── */
 .scene-switcher {
   display: flex;
@@ -151,7 +279,7 @@ const navItems = computed(() =>
   gap: 4px;
   padding: 7px 6px;
   border-radius: 9px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -177,7 +305,7 @@ const navItems = computed(() =>
 }
 /* 舆情公关（绿色） */
 .scene-switcher__btn--operation.scene-switcher__btn--active {
-  color: #0ecb81;
+  color: var(--color-success);
   background: rgba(14, 203, 129, 0.12);
   border-color: rgba(14, 203, 129, 0.2);
   box-shadow: 0 0 16px rgba(14, 203, 129, 0.08);
@@ -185,29 +313,13 @@ const navItems = computed(() =>
 .scene-switcher__icon { display: flex; align-items: center; }
 .scene-switcher__label { letter-spacing: 0.02em; }
 
-/* ── 侧边栏容器 ── */
-.app-sidebar {
-  position: fixed;
-  top: 56px;
-  left: 0;
-  bottom: 0;
-  width: 200px;
-  z-index: 50;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 16px 12px;
-  background: rgba(0, 0, 0, 0.25);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
-  border-right: 1px solid rgba(255, 255, 255, 0.06);
-}
-
 /* ── 导航列表 ── */
 .app-sidebar__nav {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .app-sidebar__item {
@@ -217,7 +329,7 @@ const navItems = computed(() =>
   gap: 10px;
   padding: 10px 14px;
   border-radius: 10px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   color: rgba(148, 163, 184, 0.6);
   background: transparent;
@@ -227,6 +339,7 @@ const navItems = computed(() =>
   text-align: left;
   width: 100%;
   user-select: none;
+  white-space: nowrap;
 }
 .app-sidebar__item:hover {
   color: rgba(226, 232, 240, 0.9);
@@ -243,14 +356,33 @@ const navItems = computed(() =>
 .app-sidebar__item--active svg {
   color: var(--brand, #fcd535);
 }
+.app-sidebar__item:hover svg {
+  transform: scale(1.1);
+  transition: transform 0.2s var(--ease-spring);
+}
 
-.app-sidebar__label { flex: 1; }
+/* ── 滑动指示条（替代 scaleY 伪元素） ── */
+.app-sidebar__nav {
+  position: relative;
+}
+.app-sidebar__indicator {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--brand);
+  transition: transform var(--duration-standard, 0.25s) var(--ease-emphasis, cubic-bezier(0.2, 0, 0, 1)),
+              height var(--duration-short, 0.15s) var(--ease-standard, ease);
+  pointer-events: none;
+  z-index: 1;
+}
 
-/* ── 导航切换过渡 ── */
-.nav-switch-enter-active { transition: opacity 0.15s ease, transform 0.15s ease; }
-.nav-switch-leave-active { transition: opacity 0.1s ease, transform 0.1s ease; }
-.nav-switch-enter-from { opacity: 0; transform: translateX(-6px); }
-.nav-switch-leave-to { opacity: 0; transform: translateX(6px); }
+.app-sidebar__label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 /* ── 底部 ── */
 .app-sidebar__footer {
@@ -268,7 +400,7 @@ const navItems = computed(() =>
   gap: 10px;
   padding: 10px 14px;
   border-radius: 10px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   color: var(--brand, #fcd535);
   background: var(--brand-dim, rgba(252, 213, 53, 0.08));
@@ -278,6 +410,7 @@ const navItems = computed(() =>
   text-align: left;
   width: 100%;
   user-select: none;
+  white-space: nowrap;
 }
 .app-sidebar__ai-entry:hover {
   background: rgba(252, 213, 53, 0.15);
@@ -306,25 +439,134 @@ const navItems = computed(() =>
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #0ecb81;
+  background: var(--color-success);
   box-shadow: 0 0 6px rgba(14, 203, 129, 0.5);
 }
 .app-sidebar__status-text {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--text-primary, #eaecef);
 }
 .app-sidebar__version {
   display: block;
   margin-top: 4px;
-  font-size: 9px;
+  font-size: 10px;
   color: var(--text-secondary, #848e9c);
   opacity: 0.5;
 }
 
+
+/* ══════════════════════════════════════════════════
+   模式一：Mobile (<768px) — 抽屉侧滑
+   ══════════════════════════════════════════════════ */
+.app-sidebar {
+  width: 240px;
+  transform: translateX(-100%);
+  z-index: 850; /* 高于遮罩(800)，低于 toast(900) */
+}
+
+.app-sidebar--mobile-open {
+  transform: translateX(0);
+  box-shadow: 8px 0 40px rgba(0, 0, 0, 0.3);
+}
+
+
+/* ══════════════════════════════════════════════════
+   模式二：Tablet (768-1023px) — 图标折叠 + hover 展开
+   ══════════════════════════════════════════════════ */
+@media (min-width: 768px) {
+  .app-sidebar--tablet {
+    width: 56px;
+    transform: translateX(0);
+    padding: 12px 6px;
+    overflow: hidden;
+  }
+
+  /* 平板端图标模式隐藏文字 */
+  .app-sidebar--tablet .scene-switcher__label,
+  .app-sidebar--tablet .app-sidebar__label,
+  .app-sidebar--tablet .app-sidebar__ai-label,
+  .app-sidebar--tablet .app-sidebar__ai-arrow,
+  .app-sidebar--tablet .app-sidebar__status-text,
+  .app-sidebar--tablet .app-sidebar__version {
+    display: none;
+  }
+
+  /* 平板端导航项居中图标 */
+  .app-sidebar--tablet .app-sidebar__item,
+  .app-sidebar--tablet .app-sidebar__ai-entry {
+    justify-content: center;
+    padding: 10px 0;
+    gap: 0;
+  }
+
+  /* 平板端场景切换器紧凑模式 */
+  .app-sidebar--tablet .scene-switcher {
+    flex-direction: column;
+    gap: 4px;
+    padding: 3px;
+  }
+
+  .app-sidebar--tablet .scene-switcher__btn {
+    padding: 7px;
+    justify-content: center;
+  }
+
+  /* 平板端 hover 展开 */
+  .app-sidebar--tablet-expanded {
+    width: 200px;
+    padding: 16px 12px;
+    box-shadow: 8px 0 40px rgba(0, 0, 0, 0.3);
+    z-index: 55;
+  }
+
+  /* hover 展开时恢复文字 */
+  .app-sidebar--tablet-expanded .scene-switcher__label,
+  .app-sidebar--tablet-expanded .app-sidebar__label,
+  .app-sidebar--tablet-expanded .app-sidebar__ai-label,
+  .app-sidebar--tablet-expanded .app-sidebar__ai-arrow,
+  .app-sidebar--tablet-expanded .app-sidebar__status-text,
+  .app-sidebar--tablet-expanded .app-sidebar__version {
+    display: revert;
+  }
+
+  .app-sidebar--tablet-expanded .app-sidebar__item,
+  .app-sidebar--tablet-expanded .app-sidebar__ai-entry {
+    justify-content: flex-start;
+    padding: 10px 14px;
+    gap: 10px;
+  }
+
+  .app-sidebar--tablet-expanded .scene-switcher {
+    flex-direction: row;
+  }
+
+  .app-sidebar--tablet-expanded .scene-switcher__btn {
+    padding: 7px 6px;
+  }
+}
+
+
+/* ══════════════════════════════════════════════════
+   模式三：Desktop (>=1024px) — 固定 200px
+   ══════════════════════════════════════════════════ */
+@media (min-width: 1024px) {
+  .app-sidebar--desktop {
+    width: 200px;
+    transform: translateX(0);
+    padding: 16px 12px;
+  }
+}
+
+
 /* ══════════════════════════════════════════════════
    亮色模式（舆情公关）
    ══════════════════════════════════════════════════ */
+body.scene-operation .app-sidebar {
+  background: rgba(255, 255, 255, 0.85);
+  border-right-color: rgba(0, 0, 0, 0.06);
+}
+
 body.scene-operation .scene-switcher {
   background: rgba(0, 0, 0, 0.04);
   border-color: rgba(0, 0, 0, 0.06);
@@ -348,6 +590,19 @@ body.scene-operation .scene-switcher__btn--operation.scene-switcher__btn--active
   border-color: rgba(14, 203, 129, 0.12);
   box-shadow: none;
 }
+body.scene-operation .app-sidebar__item {
+  color: var(--text-secondary);
+}
+body.scene-operation .app-sidebar__item:hover {
+  color: var(--text-primary);
+  background: rgba(0, 0, 0, 0.04);
+}
+body.scene-operation .app-sidebar__item--active {
+  color: var(--text-primary) !important;
+  background: rgba(14, 203, 129, 0.08) !important;
+  border-color: rgba(14, 203, 129, 0.12) !important;
+  box-shadow: 0 0 16px rgba(14, 203, 129, 0.06) !important;
+}
 body.scene-operation .app-sidebar__footer {
   border-top-color: rgba(0, 0, 0, 0.06);
 }
@@ -363,5 +618,15 @@ body.scene-operation .app-sidebar__ai-entry:hover {
 }
 body.scene-operation .app-sidebar__ai-arrow {
   color: #0ab874;
+}
+
+/* 亮色模式 - 移动端抽屉阴影 */
+body.scene-operation .app-sidebar--mobile-open {
+  box-shadow: 4px 0 24px rgba(0, 0, 0, 0.1);
+}
+
+/* 亮色模式 - 平板端 hover 展开阴影 */
+body.scene-operation .app-sidebar--tablet-expanded {
+  box-shadow: 4px 0 24px rgba(0, 0, 0, 0.1);
 }
 </style>

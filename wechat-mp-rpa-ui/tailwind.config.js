@@ -17,6 +17,23 @@ export default {
         '3xl':  ['24px', { lineHeight: '32px' }],
         '4xl':  ['28px', { lineHeight: '34px' }],
       },
+      /* 间距映射到 CSS 自定义属性（与 --space-* tokens 同步） */
+      spacing: {
+        '0':   'var(--space-0, 0px)',
+        '0.5': 'calc(var(--space-1, 4px) * 0.5)',
+        '1':   'var(--space-1, 4px)',
+        '1.5': 'calc(var(--space-1, 4px) * 1.5)',
+        '2':   'var(--space-2, 8px)',
+        '2.5': 'calc(var(--space-2, 8px) * 1.25)',
+        '3':   'var(--space-3, 12px)',
+        '4':   'var(--space-4, 16px)',
+        '5':   'var(--space-5, 20px)',
+        '6':   'var(--space-6, 24px)',
+        '8':   'var(--space-8, 32px)',
+        '10':  'var(--space-10, 40px)',
+        '12':  'var(--space-12, 48px)',
+        '16':  'var(--space-16, 64px)',
+      },
       colors: {
         accent: {
           DEFAULT: '#8c7cf0',

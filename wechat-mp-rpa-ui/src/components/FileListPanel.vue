@@ -1,10 +1,12 @@
-<script setup>
+﻿<script setup>
 /**
  * FileListPanel.vue
  * 文件列表面板：支持多选 checkbox + 类型过滤 + 操作按钮
  */
 import { onMounted } from 'vue'
-import ActionIcon from './ActionIcon.vue'
+import ActionIcon from './ui/ActionIcon.vue'
+import SkeletonLoader from './ui/SkeletonLoader.vue'
+import VirtualScroller from './ui/VirtualScroller.vue'
 import { useWorkspaceStore } from '../stores/workspace'
 
 const store = useWorkspaceStore()
@@ -78,33 +80,13 @@ onMounted(() => store.fetchFiles())
     </div>
 
     <!-- 加载态 -->
-    <div class="file-tag-bar">
-      <button
-        class="file-smart-tag"
-        :class="{ 'file-smart-tag--active': !store.fileTagFilter }"
-        @click="store.setFileTagFilter('')"
-      >全部标签</button>
-      <button
-        v-for="(count, tag) in store.fileTagStats"
-        :key="tag"
-        class="file-smart-tag"
-        :class="{ 'file-smart-tag--active': store.fileTagFilter === tag }"
-        @click="store.setFileTagFilter(tag)"
-      >
-        {{ tag }} {{ count }}
-      </button>
-    </div>
-
-    <div v-if="store.filesLoading" class="flex items-center justify-center py-8">
-      <svg class="w-5 h-5 animate-spin text-yellow-400" fill="none" viewBox="0 0 24 24">
-        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
-        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
-      </svg>
+    <div v-if="store.filesLoading" class="py-2">
+      <SkeletonLoader variant="row" :count="4" />
     </div>
 
     <!-- 空态 -->
     <div v-else-if="!store.filteredFiles.length" class="file-empty-state">
-      <svg class="w-10 h-10 mx-auto mb-3" style="color: rgba(240,185,11,0.25);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <svg class="w-10 h-10 mx-auto mb-3 brand-border" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/>
       </svg>
       <p class="file-empty-state__text">暂无真实研报，请联系运维上传资料</p>
@@ -122,60 +104,62 @@ onMounted(() => store.fetchFiles())
     </div>
 
     <!-- 文件列表 -->
-    <div class="space-y-1 max-h-[420px] overflow-y-auto pr-1">
-      <article
-        v-for="file in store.filteredFiles"
-        :key="file.id"
-        class="file-row"
-        :class="{ 'file-row--selected': store.selectedFileIds.has(file.id) }"
-        @click="store.toggleFileSelect(file.id)"
-      >
-        <!-- Checkbox -->
-        <div class="file-checkbox" :class="{ 'file-checkbox--checked': store.selectedFileIds.has(file.id) }">
-          <svg v-if="store.selectedFileIds.has(file.id)" class="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
-        </div>
-
-        <!-- 类型图标 -->
-        <div class="file-type-icon" :class="typeColors[file.type] || typeColors.other" v-html="typeIcons[file.type] || typeIcons.other" />
-
-        <!-- 文件信息 -->
-        <div class="file-info min-w-0 flex-1">
-          <a
-            v-if="file.downloadUrl"
-            :href="file.downloadUrl"
-            target="_blank"
-            class="file-name file-name--link truncate"
-            @click.stop
-          >{{ file.name }}</a>
-          <p v-else class="file-name truncate">{{ file.name }}</p>
-          <div class="file-row-tags">
-            <span v-for="tag in store.getFileTags(file)" :key="tag">{{ tag }}</span>
+    <VirtualScroller
+      :items="store.filteredFiles"
+      :item-height="58"
+      :overscan="4"
+      container-class="max-h-[420px] overflow-y-auto pr-1 space-y-1"
+    >
+      <template #default="{ item: file }">
+        <article
+          class="file-row"
+          :class="{ 'file-row--selected': store.selectedFileIds.has(file.id) }"
+          @click="store.toggleFileSelect(file.id)"
+        >
+          <!-- Checkbox -->
+          <div class="file-checkbox" :class="{ 'file-checkbox--checked': store.selectedFileIds.has(file.id) }">
+            <svg v-if="store.selectedFileIds.has(file.id)" class="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
           </div>
-          <p class="file-meta">{{ formatSize(file.size) }} · {{ formatTime(file.mtime) }}</p>
-        </div>
 
-        <!-- 操作按钮 -->
-        <div class="flex items-center gap-1 flex-shrink-0" @click.stop>
-          <ActionIcon
-            v-if="file.type === 'image' || file.type === 'pdf'"
-            tip="预览"
-            size="sm"
-            @click="emit('preview', file)"
-          >
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
-          </ActionIcon>
-          <ActionIcon
-            tip="删除"
-            size="sm"
-            v-if="file.deletable !== false"
-            variant="danger"
-            @click="store.deleteFile(file.id)"
-          >
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-          </ActionIcon>
-        </div>
-      </article>
-    </div>
+          <!-- 类型图标 -->
+          <div class="file-type-icon" :class="typeColors[file.type] || typeColors.other" v-html="typeIcons[file.type] || typeIcons.other" />
+
+          <!-- 文件信息 -->
+          <div class="file-info min-w-0 flex-1">
+            <a
+              v-if="file.downloadUrl"
+              :href="file.downloadUrl"
+              target="_blank"
+              class="file-name file-name--link truncate"
+              @click.stop
+            >{{ file.name }}</a>
+            <p v-else class="file-name truncate">{{ file.name }}</p>
+            <p class="file-meta">{{ formatSize(file.size) }} · {{ formatTime(file.mtime) }}</p>
+          </div>
+
+          <!-- 操作按钮 -->
+          <div class="flex items-center gap-1 flex-shrink-0" @click.stop>
+            <ActionIcon
+              v-if="file.type === 'image' || file.type === 'pdf'"
+              tip="预览"
+              size="sm"
+              @click="emit('preview', file)"
+            >
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+            </ActionIcon>
+            <ActionIcon
+              tip="删除"
+              size="sm"
+              v-if="file.deletable !== false"
+              variant="danger"
+              @click="store.deleteFile(file.id)"
+            >
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+            </ActionIcon>
+          </div>
+        </article>
+      </template>
+    </VirtualScroller>
   </div>
 </template>
 
@@ -187,64 +171,23 @@ onMounted(() => store.fetchFiles())
   gap: 4px;
   padding: 3px 10px;
   border-radius: 8px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
-  color: rgba(148, 163, 184, 0.6);
+  color: var(--text-secondary);
   background: rgba(0, 0, 0, 0.15);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
   cursor: pointer;
   transition: all 0.15s ease;
 }
 .file-filter-tag:hover {
   color: #e2e8f0;
   background: rgba(0, 0, 0, 0.1);
-  border-color: rgba(255, 255, 255, 0.1);
+  border-color: var(--border-subtle);
 }
 .file-filter-tag--active {
-  color: #fcd535;
-  background: rgba(240, 185, 11, 0.12);
-  border-color: rgba(240, 185, 11, 0.25);
-}
-
-.file-tag-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: -4px 0 12px;
-}
-
-.file-smart-tag {
-  padding: 3px 9px;
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 999px;
-  color: rgba(148, 163, 184, 0.62);
-  background: rgba(255, 255, 255, 0.035);
-  font-size: 10px;
-  font-weight: 700;
-  transition: all 0.15s ease;
-}
-
-.file-smart-tag:hover,
-.file-smart-tag--active {
-  color: #0f172a;
-  background: #f0b90b;
-  border-color: rgba(240, 185, 11, 0.45);
-}
-
-.file-row-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 4px;
-}
-
-.file-row-tags span {
-  padding: 1px 6px;
-  border-radius: 999px;
-  color: rgba(148, 163, 184, 0.68);
-  background: rgba(255, 255, 255, 0.045);
-  font-size: 9px;
-  font-weight: 700;
+  color: var(--brand);
+  background: var(--brand-glow);
+  border-color: var(--brand-border);
 }
 
 /* Checkbox */
@@ -252,7 +195,7 @@ onMounted(() => store.fetchFiles())
   width: 18px;
   height: 18px;
   border-radius: 5px;
-  border: 1.5px solid rgba(255, 255, 255, 0.1);
+  border: 1.5px solid var(--border-subtle);
   background: rgba(0, 0, 0, 0.2);
   display: flex;
   align-items: center;
@@ -263,9 +206,9 @@ onMounted(() => store.fetchFiles())
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.15);
 }
 .file-checkbox--checked {
-  background: #F0B90B;
-  border-color: #F0B90B;
-  box-shadow: 0 0 12px rgba(240, 185, 11, 0.3);
+  background: var(--brand);
+  border-color: var(--brand);
+  box-shadow: 0 0 12px var(--brand-border);
 }
 
 /* 空态 */
@@ -274,11 +217,11 @@ onMounted(() => store.fetchFiles())
   padding: 32px 16px;
 }
 .file-empty-state__text {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
-  color: #fcd535;
-  background: rgba(240, 185, 11, 0.06);
-  border: 1px solid rgba(240, 185, 11, 0.12);
+  color: var(--brand);
+  background: var(--brand-glow);
+  border: 1px solid var(--brand-glow);
   border-radius: 10px;
   padding: 12px 20px;
   display: inline-block;
@@ -297,14 +240,14 @@ onMounted(() => store.fetchFiles())
 }
 .file-row:hover {
   background: rgba(0, 0, 0, 0.15);
-  border-color: rgba(255, 255, 255, 0.06);
+  border-color: var(--border-subtle);
 }
 .file-row--selected {
-  background: rgba(240, 185, 11, 0.08);
-  border-color: rgba(240, 185, 11, 0.2);
+  background: var(--brand-glow);
+  border-color: var(--brand-border);
 }
 .file-row--selected:hover {
-  background: rgba(240, 185, 11, 0.12);
+  background: var(--brand-glow);
 }
 
 /* 类型图标 */
@@ -317,7 +260,7 @@ onMounted(() => store.fetchFiles())
   justify-content: center;
   flex-shrink: 0;
   background: rgba(0, 0, 0, 0.2);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.15);
 }
 
@@ -328,29 +271,27 @@ onMounted(() => store.fetchFiles())
   gap: 1px;
 }
 .file-name {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   color: var(--text-primary, #e2e8f0);
   line-height: 1.3;
   text-decoration: none;
 }
 .file-name--link {
-  color: var(--brand, #fcd535);
-  border-bottom: 1px solid var(--brand-border, rgba(252, 213, 53, 0.25));
+  color: var(--brand);
+  border-bottom: 1px solid var(--brand-border);
   transition: border-color 0.15s;
 }
 .file-name--link:hover {
-  border-bottom-color: var(--brand, #fcd535);
+  border-bottom-color: var(--brand);
 }
 .file-meta {
-  font-size: 11px;
-  color: var(--text-secondary, rgba(148, 163, 184, 0.4));
+  font-size: 12px;
+  color: var(--text-secondary);
 }
-
-/* 语义化文字色（亮/暗模式自适应） */
-.file-text-primary { color: var(--text-primary, #e2e8f0); }
-.file-text-secondary { color: var(--text-secondary, rgba(148, 163, 184, 0.5)); }
-.file-text-tertiary { color: var(--text-secondary, rgba(148, 163, 184, 0.3)); }
+.file-text-primary { color: var(--text-primary); }
+.file-text-secondary { color: var(--text-secondary); }
+.file-text-tertiary { color: var(--text-tertiary); }
 
 /* 滚动条 */
 .max-h-\[420px\]::-webkit-scrollbar {
@@ -360,7 +301,7 @@ onMounted(() => store.fetchFiles())
   background: transparent;
 }
 .max-h-\[420px\]::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--border-subtle);
   border-radius: 2px;
 }
 </style>

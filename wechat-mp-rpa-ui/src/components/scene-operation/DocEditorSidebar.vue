@@ -1,4 +1,6 @@
 ﻿<script setup>
+import VirtualScroller from '../ui/VirtualScroller.vue'
+
 const props = defineProps({
   docsLoading: { type: Boolean, default: false },
   filteredDocs: { type: Array, default: () => [] },
@@ -164,43 +166,51 @@ function formatTime(ts) {
         <p class="doc-editor__empty-hint">可以切换来源筛选，或直接从上方导入飞书文档。</p>
       </div>
 
-      <div
-        v-for="doc in filteredDocs"
-        :key="doc.id"
-        class="doc-editor__doc-item"
-        :class="{ 'doc-editor__doc-item--active': doc.id === activeDocId }"
-        @click="emit('select-doc', doc.id)"
+      <VirtualScroller
+        v-else
+        :items="filteredDocs"
+        :item-height="68"
+        :overscan="4"
+        container-class="doc-editor__doc-scroll"
       >
-        <div class="doc-editor__doc-item-icon">
-          <svg v-if="doc.source === 'feishu'" class="w-4 h-4" style="color: #0ecb81;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
-          </svg>
-          <svg v-else class="w-4 h-4" style="color: #848e9c;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/>
-          </svg>
-        </div>
-        <div class="doc-editor__doc-item-body">
-          <div class="doc-editor__doc-item-top">
-            <p class="doc-editor__doc-item-title">{{ doc.title || '未命名文档' }}</p>
-            <span v-if="doc.lastSyncError" class="doc-editor__doc-issue-tag">异常</span>
+        <template #default="{ item: doc }">
+          <div
+            class="doc-editor__doc-item"
+            :class="{ 'doc-editor__doc-item--active': doc.id === activeDocId }"
+            @click="emit('select-doc', doc.id)"
+          >
+            <div class="doc-editor__doc-item-icon">
+              <svg v-if="doc.source === 'feishu'" class="w-4 h-4" style="color: #0ecb81;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+              </svg>
+              <svg v-else class="w-4 h-4" style="color: #848e9c;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/>
+              </svg>
+            </div>
+            <div class="doc-editor__doc-item-body">
+              <div class="doc-editor__doc-item-top">
+                <p class="doc-editor__doc-item-title">{{ doc.title || '未命名文档' }}</p>
+                <span v-if="doc.lastSyncError" class="doc-editor__doc-issue-tag">异常</span>
+              </div>
+              <div class="doc-editor__doc-item-meta">
+                <span class="doc-editor__doc-source" :style="{ color: sourceColor(doc.source) }">
+                  {{ sourceLabel(doc.source) }}
+                </span>
+                <span v-if="doc.lastSaved">保存于 {{ formatTime(doc.lastSaved) }}</span>
+              </div>
+            </div>
+            <button
+              class="doc-editor__doc-delete"
+              title="删除文档"
+              @click.stop="emit('delete-doc', doc.id)"
+            >
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+              </svg>
+            </button>
           </div>
-          <div class="doc-editor__doc-item-meta">
-            <span class="doc-editor__doc-source" :style="{ color: sourceColor(doc.source) }">
-              {{ sourceLabel(doc.source) }}
-            </span>
-            <span v-if="doc.lastSaved">保存于 {{ formatTime(doc.lastSaved) }}</span>
-          </div>
-        </div>
-        <button
-          class="doc-editor__doc-delete"
-          title="删除文档"
-          @click.stop="emit('delete-doc', doc.id)"
-        >
-          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-          </svg>
-        </button>
-      </div>
+        </template>
+      </VirtualScroller>
     </div>
 
     <div class="doc-editor__sidebar-footer">
@@ -432,6 +442,12 @@ function formatTime(ts) {
 }
 
 .doc-editor__doc-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0;
+}
+
+.doc-editor__doc-scroll {
   flex: 1;
   overflow-y: auto;
   padding: 8px 10px 12px;

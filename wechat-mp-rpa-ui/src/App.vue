@@ -24,7 +24,7 @@
   />
 
   <!-- 主内容区 -->
-  <Transition name="fade-slide" mode="out-in">
+  <Transition name="shared-axis-x" mode="out-in">
     <div
       v-if="isAuthenticated"
       :key="`${ws.activeScene}-${ws.activePage}`"
@@ -33,7 +33,7 @@
       <!-- 新媒体：Dashboard -->
       <DashboardView v-if="ws.activeScene === 'investment' && ws.isDashboard" />
       <!-- 新媒体：Pipeline (旧 WorkspaceViewA) -->
-      <PipelineView v-else-if="ws.isPipeline || ws.activePage === 'lrc-studio'" />
+      <PipelineView v-else-if="ws.isPipeline" />
       <!-- Cover -->
       <CoverView v-else-if="ws.activePage === 'cover'" />
       <!-- Files（个人库 — 两个场景共用） -->
@@ -58,6 +58,9 @@
     </div>
   </Transition>
 
+  <!-- 移动端底部导航栏 -->
+  <BottomNavBar v-if="isAuthenticated" />
+
   <!-- 悬浮 AI 任务条（全局） -->
   <AiTaskBar />
 
@@ -74,17 +77,19 @@ import { onUnauthorized, tokenStorage } from './services/http.js'
 import { useAppStore } from './stores/app.js'
 import { useWorkspaceStore } from './stores/workspace.js'
 import { useBreakpoint } from './composables/useBreakpoint.js'
-import AppHeader from './components/AppHeader.vue'
-import AppSidebar from './components/AppSidebar.vue'
-import MobileOverlay from './components/MobileOverlay.vue'
-import ToastContainer from './components/ToastContainer.vue'
-import AiTaskBar from './components/AiTaskBar.vue'
+import { useAdaptiveScaffold } from './composables/useAdaptiveScaffold.js'
+import AppHeader from './components/layout/AppHeader.vue'
+import AppSidebar from './components/layout/AppSidebar.vue'
+import MobileOverlay from './components/layout/MobileOverlay.vue'
+import BottomNavBar from './components/layout/BottomNavBar.vue'
+import ToastContainer from './components/ui/ToastContainer.vue'
+import AiTaskBar from './components/ai/AiTaskBar.vue'
 
 const DashboardView = defineAsyncComponent(() => import('./components/DashboardView.vue'))
 const PipelineView = defineAsyncComponent(() => import('./components/PipelineView.vue'))
 const CoverView = defineAsyncComponent(() => import('./components/CoverView.vue'))
 const FilesView = defineAsyncComponent(() => import('./components/FilesView.vue'))
-const AiAssistantFloat = defineAsyncComponent(() => import('./components/AiAssistantFloat.vue'))
+const AiAssistantFloat = defineAsyncComponent(() => import('./components/ai/AiAssistantFloat.vue'))
 const DocEditor = defineAsyncComponent(() => import('./components/scene-operation/DocEditor.vue'))
 const PrManagementWorkbench = defineAsyncComponent(() => import('./components/scene-operation/PrManagementWorkbench.vue'))
 const SopEngine = defineAsyncComponent(() => import('./components/scene-operation/SopEngine.vue'))
@@ -94,6 +99,7 @@ const DashboardOperation = defineAsyncComponent(() => import('./components/scene
 const store = useAppStore()
 const ws = useWorkspaceStore()
 const { isMobile } = useBreakpoint()
+const { showBottomNav } = useAdaptiveScaffold()
 // main.js 保证：只在已认证时才挂载此组件
 // isAuthenticated 默认为 true，session 失效时通过 401 / force-login 事件跳转
 const isAuthenticated = ref(true)
@@ -180,25 +186,32 @@ onUnmounted(() => {
   z-index: 10;
   max-width: 1600px;
   margin: 0 auto;
-  /* 移动端：无左侧内边距 */
-  padding: 72px 12px 0 0;
-  min-height: calc(100vh - 56px); /* 扣掉顶部导航 56px */
+  /* 使用 CSS 变量驱动 padding */
+  padding: calc(var(--header-height, 56px) + 16px) 12px 0 0;
+  min-height: calc(100vh - var(--header-height, 56px));
   display: flex;
   flex-direction: column;
-  transition: padding 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: padding var(--duration-standard, 0.25s) var(--ease-emphasis, cubic-bezier(0.2, 0, 0, 1));
+}
+
+/* 移动端：底部导航栏留白 */
+@media (max-width: 767px) {
+  .app-workspace {
+    padding-bottom: var(--bottom-nav-height, 56px);
+  }
 }
 
 /* 平板端：图标侧栏 56px + 间隙 */
 @media (min-width: 768px) {
   .app-workspace {
-    padding: 72px 16px 0 64px;
+    padding: calc(var(--header-height, 56px) + 16px) 16px 0 calc(var(--sidebar-width-tablet, 56px) + 8px);
   }
 }
 
 /* 桌面端：固定侧栏 200px + 间隙 */
 @media (min-width: 1024px) {
   .app-workspace {
-    padding: 72px 20px 0 220px;
+    padding: calc(var(--header-height, 56px) + 16px) 20px 0 calc(var(--sidebar-width-desktop, 200px) + 20px);
   }
 }
 </style>
@@ -230,7 +243,7 @@ onUnmounted(() => {
   }
 
   body.scene-operation .app-workspace {
-    padding-left: 220px !important;
+    padding-left: calc(var(--sidebar-width-desktop, 200px) + 20px) !important;
   }
 }
 

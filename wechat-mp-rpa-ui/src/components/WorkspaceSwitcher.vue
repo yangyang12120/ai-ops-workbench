@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 /**
  * WorkspaceSwitcher.vue
  * 顶部工作空间切换器
@@ -79,7 +79,7 @@ const store = useWorkspaceStore()
   padding: 5px 14px 5px 6px;
   border-radius: 9px;
   border: 1px solid transparent;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   color: rgba(255, 255, 255, 0.45);
   background: transparent;
@@ -115,7 +115,7 @@ const store = useWorkspaceStore()
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   color: #fff;
   flex-shrink: 0;
@@ -129,8 +129,8 @@ const store = useWorkspaceStore()
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #F0B90B;
-  box-shadow: 0 0 6px #F0B90B;
+  background: var(--brand);
+  box-shadow: 0 0 6px var(--brand);
 }
 
 /* ── 切换中提示 ── */
@@ -138,14 +138,14 @@ const store = useWorkspaceStore()
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: 13px;
   color: rgba(255, 255, 255, 0.35);
 }
 
 .spin {
   width: 14px;
   height: 14px;
-  color: #F0B90B;
+  color: var(--brand);
   animation: rotate 0.8s linear infinite;
 }
 

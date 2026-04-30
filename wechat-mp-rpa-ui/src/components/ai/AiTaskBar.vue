@@ -1,11 +1,11 @@
-<script setup>
+﻿<script setup>
 /**
  * AiTaskBar.vue
  * 悬浮 AI 任务条：当有文件被选中时从底部弹出
  * 支持输入 Codx 指令并调用 process 接口
  */
 import { ref, watch, nextTick } from 'vue'
-import { useWorkspaceStore } from '../stores/workspace'
+import { useWorkspaceStore } from '../../stores/workspace'
 
 const store = useWorkspaceStore()
 const inputRef = ref(null)
@@ -58,7 +58,7 @@ function clearAll() {
               </div>
               <div>
                 <p class="text-sm font-semibold text-white">AI 任务处理</p>
-                <p class="text-[11px]" style="color: rgba(148,163,184,0.6);">
+                <p class="text-[12px] text-secondary">
                   已选中 <span class="text-yellow-400 font-semibold">{{ store.selectedCount }}</span> 个文件
                 </p>
               </div>
@@ -69,13 +69,13 @@ function clearAll() {
                 <div
                   v-for="file in store.selectedFiles.slice(0, 5)"
                   :key="file.id"
-                  class="w-6 h-6 rounded-md text-[9px] font-bold flex items-center justify-center border border-slate-700"
-                  :style="{ background: file.type === 'image' ? 'rgba(140,124,240,0.15)' : file.type === 'pdf' ? 'rgba(244,63,94,0.15)' : 'rgba(148,163,184,0.1)' }"
+                  class="w-6 h-6 rounded-md text-[10px] font-bold flex items-center justify-center border border-slate-700"
+                  :style="{ background: file.type === 'image' ? 'rgba(140,124,240,0.15)' : file.type === 'pdf' ? 'rgba(244,63,94,0.15)' : 'var(--text-disabled)' }"
                   :class="file.type === 'image' ? 'text-yellow-300' : file.type === 'pdf' ? 'text-rose-300' : 'text-slate-400'"
                 >{{ file.name.split('.').pop()?.toUpperCase()?.slice(0, 3) }}</div>
                 <div
                   v-if="store.selectedFiles.length > 5"
-                  class="w-6 h-6 rounded-md text-[9px] font-bold flex items-center justify-center border border-slate-700 bg-slate-800 text-slate-400"
+                  class="w-6 h-6 rounded-md text-[10px] font-bold flex items-center justify-center border border-slate-700 bg-slate-800 text-slate-400"
                 >+{{ store.selectedFiles.length - 5 }}</div>
               </div>
               <button class="ai-taskbar__close" @click="clearAll" title="取消选择">
@@ -86,7 +86,7 @@ function clearAll() {
 
           <!-- 指令输入区 -->
           <div class="ai-taskbar__input-wrap">
-            <svg class="w-4 h-4 flex-shrink-0" style="color: rgba(148,163,184,0.4);" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>
+            <svg class="w-4 h-4 flex-shrink-0 text-tertiary" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>
             <textarea
               ref="inputRef"
               v-model="store.codxInstruction"
@@ -131,7 +131,7 @@ function clearAll() {
 
           <!-- 快捷指令 -->
           <div v-if="!showResult" class="flex items-center gap-2 mt-1">
-            <span class="text-[10px]" style="color: rgba(148,163,184,0.3);">快捷指令：</span>
+            <span class="text-[11px] text-tertiary">快捷指令：</span>
             <button
               v-for="cmd in ['总结内容', '提取关键信息', '生成摘要']"
               :key="cmd"
@@ -176,8 +176,8 @@ function clearAll() {
   padding: 16px 20px;
   border-radius: 20px;
   background: rgba(15, 15, 25, 0.92);
-  border: 1px solid rgba(240, 185, 11, 0.15);
-  box-shadow: 0 -4px 40px rgba(0, 0, 0, 0.4), 0 0 60px rgba(240, 185, 11, 0.06);
+  border: 1px solid var(--brand-border);
+  box-shadow: 0 -4px 40px rgba(0, 0, 0, 0.4), 0 0 60px var(--brand-glow);
   backdrop-filter: blur(24px) saturate(200%);
   -webkit-backdrop-filter: blur(24px) saturate(200%);
 }
@@ -197,18 +197,18 @@ function clearAll() {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(240, 185, 11, 0.1);
-  border: 1px solid rgba(240, 185, 11, 0.2);
-  box-shadow: 0 0 20px rgba(240, 185, 11, 0.15);
+  background: var(--brand-glow);
+  border: 1px solid var(--brand-border);
+  box-shadow: 0 0 20px var(--brand-glow);
 }
 
 .ai-taskbar__close {
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--border-subtle);
   background: rgba(0, 0, 0, 0.2);
-  color: rgba(148, 163, 184, 0.6);
+  color: var(--text-secondary);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -229,13 +229,13 @@ function clearAll() {
   padding: 10px 14px;
   border-radius: 14px;
   background: rgba(0, 0, 0, 0.2);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
   box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.2);
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 .ai-taskbar__input-wrap:focus-within {
-  border-color: rgba(240, 185, 11, 0.3);
-  box-shadow: 0 0 20px rgba(240, 185, 11, 0.08);
+  border-color: var(--brand-border);
+  box-shadow: 0 0 20px var(--brand-glow);
 }
 
 .ai-taskbar__input {
@@ -244,7 +244,7 @@ function clearAll() {
   border: none;
   outline: none;
   color: #e2e8f0;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.5;
   resize: none;
   font-family: inherit;
@@ -252,16 +252,16 @@ function clearAll() {
   overflow-y: auto;
 }
 .ai-taskbar__input::placeholder {
-  color: rgba(148, 163, 184, 0.35);
+  color: var(--text-tertiary);
 }
 
 .ai-taskbar__send {
   width: 32px;
   height: 32px;
   border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.04);
-  color: rgba(148, 163, 184, 0.4);
+  color: var(--text-tertiary);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -270,14 +270,14 @@ function clearAll() {
   transition: all 0.2s ease;
 }
 .ai-taskbar__send--active {
-  background: #F0B90B;
-  border-color: #F0B90B;
+  background: var(--brand);
+  border-color: var(--brand);
   color: #fff;
-  box-shadow: 0 0 20px rgba(240, 185, 11, 0.4);
+  box-shadow: 0 0 20px var(--brand-border);
 }
 .ai-taskbar__send--active:hover {
   background: #D4A20A;
-  box-shadow: 0 0 28px rgba(240, 185, 11, 0.5);
+  box-shadow: 0 0 28px var(--brand-border);
 }
 .ai-taskbar__send:disabled {
   opacity: 0.4;
@@ -291,25 +291,25 @@ function clearAll() {
 .ai-taskbar__result pre {
   font-family: 'SF Mono', 'Cascadia Code', 'Fira Code', monospace;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255,255,255,0.08) transparent;
+  scrollbar-color: var(--border-subtle) transparent;
 }
 
 /* 快捷指令 */
 .quick-cmd {
   padding: 3px 10px;
   border-radius: 6px;
-  font-size: 11px;
-  color: rgba(148, 163, 184, 0.6);
+  font-size: 12px;
+  color: var(--text-secondary);
   background: rgba(0, 0, 0, 0.15);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
   cursor: pointer;
   transition: all 0.15s ease;
   white-space: nowrap;
 }
 .quick-cmd:hover {
   color: #fcd535;
-  background: rgba(240, 185, 11, 0.1);
-  border-color: rgba(240, 185, 11, 0.2);
+  background: var(--brand-glow);
+  border-color: var(--brand-border);
 }
 
 /* ── 动画 ── */
@@ -344,5 +344,23 @@ function clearAll() {
   transform: translateY(8px);
   max-height: 0;
   margin-top: 0;
+}
+
+/* ── 响应式 ──────────────────────────────────────────── */
+@media (max-width: 767px) {
+  .ai-taskbar {
+    padding: 0 12px 16px;
+  }
+  .ai-taskbar__panel {
+    padding: 12px 14px;
+    border-radius: 14px;
+  }
+  .ai-taskbar__input {
+    font-size: 17px; /* 防止 iOS 自动缩放 */
+  }
+  .quick-cmd {
+    font-size: 11px;
+    padding: 4px 8px;
+  }
 }
 </style>

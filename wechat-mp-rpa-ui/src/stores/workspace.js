@@ -46,7 +46,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   /** 文件类型过滤 */
   const fileTypeFilter = ref('')
-  const fileTagFilter = ref('')
 
   /** Codx 指令输入 */
   const codxInstruction = ref('')
@@ -61,7 +60,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   /** 当前场景：'investment'（大宗投研） | 'operation'（策略运营） */
   const activeScene = ref('investment')
-  const lockedScene = ref(null)
 
   /** 场景切换锁：setScene 异步期间阻止 fetchState 覆盖 */
   let sceneSwitching = false
@@ -119,7 +117,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   /** 切换场景（立即切 UI，后台静默同步到后端） */
   function setScene(key) {
     if (!SCENES[key]) return
-    if (lockedScene.value && key !== lockedScene.value) return
     // 加锁：防止 fetchState 在后台 POST 完成前拉回旧值
     sceneSwitching = true
 
@@ -146,16 +143,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   /** 从后端 state 初始化场景（启动时调用一次，或轮询同步时调用） */
-  function initSceneFromServer(activeSceneFromServer, lockedSceneFromServer = null) {
+  function initSceneFromServer(activeSceneFromServer) {
     // 场景切换锁激活期间，拒绝轮询覆盖（防止拉回旧值）
     if (sceneSwitching) return
-    const nextLockedScene = SCENES[lockedSceneFromServer] ? lockedSceneFromServer : null
-    if (nextLockedScene) lockedScene.value = nextLockedScene
-    const nextScene = nextLockedScene || activeSceneFromServer
-    if (SCENES[nextScene] && activeScene.value !== nextScene) {
-      activeScene.value = nextScene
-      const defaultPage = SCENES[nextScene].nav?.[0]?.key
-      if (defaultPage) activePage.value = defaultPage
+    if (SCENES[activeSceneFromServer] && activeScene.value !== activeSceneFromServer) {
+      activeScene.value = activeSceneFromServer
     }
   }
 
@@ -206,11 +198,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   /** 过滤后的文件列表 */
   const filteredFiles = computed(() => {
-    return files.value.filter((file) => {
-      const typeMatched = !fileTypeFilter.value || file.type === fileTypeFilter.value
-      const tagMatched = !fileTagFilter.value || getFileTags(file).includes(fileTagFilter.value)
-      return typeMatched && tagMatched
-    })
+    if (!fileTypeFilter.value) return files.value
+    return files.value.filter(f => f.type === fileTypeFilter.value)
   })
 
   /** 文件类型统计 */
@@ -218,16 +207,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const stats = {}
     for (const f of files.value) {
       stats[f.type] = (stats[f.type] || 0) + 1
-    }
-    return stats
-  })
-
-  const fileTagStats = computed(() => {
-    const stats = {}
-    for (const file of files.value) {
-      for (const tag of getFileTags(file)) {
-        stats[tag] = (stats[tag] || 0) + 1
-      }
     }
     return stats
   })
@@ -368,27 +347,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     fetchFiles()
   }
 
-  function getFileTags(file = {}) {
-    const name = String(file.name || '').toLowerCase()
-    const type = String(file.type || '').toLowerCase()
-    const tags = new Set()
-    if (type === 'image' || /\.(png|jpe?g|gif|webp|svg)$/i.test(name)) tags.add('图片')
-    if (/\.(mp4|mov|mkv|avi|webm|wmv|m4v)$/i.test(name)) tags.add('视频')
-    if (/\.(mp3|wav|m4a|aac|flac|ogg)$/i.test(name)) tags.add('音频')
-    if (/\.(lrc|srt|vtt|ass)$/i.test(name)) tags.add('字幕')
-    if (type === 'pdf' || /\.(pdf|docx?|wps|pptx?)$/i.test(name)) tags.add('文档')
-    if (/\.(xlsx?|csv)$/i.test(name)) tags.add('表格')
-    if (/feishu|飞书|share|import/.test(name)) tags.add('飞书导入')
-    if (/cover|poster|封面|海报/.test(name)) tags.add('封面')
-    if (!tags.size) tags.add('素材')
-    return Array.from(tags)
-  }
-
-  function setFileTagFilter(tag) {
-    fileTagFilter.value = tag
-    selectedFileIds.value = new Set()
-  }
-
   // ── Codx 操作 ───────────────────────────────
 
   /** 调用 Codx process 接口 — 携带 file_ids 供后端文档粉碎 */
@@ -525,7 +483,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     filesLoading,
     selectedFileIds,
     fileTypeFilter,
-    fileTagFilter,
     codxInstruction,
     codxProcessing,
     codxResult,
@@ -536,7 +493,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     aiHistory,
     // state: Scene
     activeScene,
-    lockedScene,
     SCENES,
     // getters
     isMySpace,
@@ -550,7 +506,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     isAllSelected,
     filteredFiles,
     fileTypeStats,
-    fileTagStats,
     sceneConfig,
     sceneNav,
     // actions: 页面导航
@@ -564,8 +519,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     deleteSelected,
     uploadFiles,
     setFileTypeFilter,
-    getFileTags,
-    setFileTagFilter,
     // actions: Codx
     callCodxProcess,
     clearCodxResult,

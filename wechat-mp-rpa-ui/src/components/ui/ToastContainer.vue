@@ -5,7 +5,7 @@
  *
  * 挂载在 App.vue 中，自动消费 useToast 的 toasts 队列
  */
-import { useToast } from '../composables/useToast.js'
+import { useToast } from '../../composables/useToast.js'
 
 const { toasts, remove } = useToast()
 
@@ -43,16 +43,18 @@ function getConfig(type) {
 
 <template>
   <Teleport to="body">
-    <div class="toast-container">
+    <div class="toast-container" aria-live="polite" aria-atomic="false">
       <TransitionGroup name="toast-item">
         <div
           v-for="toast in toasts"
           :key="toast.id"
-          class="toast-item"
+          class="toast-item state-layer"
+          role="alert"
           :style="{
             '--toast-color': getConfig(toast.type).color,
             '--toast-bg': getConfig(toast.type).bg,
             '--toast-border': getConfig(toast.type).border,
+            '--toast-duration': `${toast.duration}ms`,
           }"
           @click="remove(toast.id)"
         >
@@ -60,11 +62,18 @@ function getConfig(type) {
             <path stroke-linecap="round" stroke-linejoin="round" :d="getConfig(toast.type).icon" />
           </svg>
           <span class="toast-message">{{ toast.message }}</span>
-          <button class="toast-close" @click.stop="remove(toast.id)">
+          <button
+            v-if="toast.action"
+            class="toast-action"
+            @click.stop="toast.action.handler()"
+          >{{ toast.action.label }}</button>
+          <button class="toast-close state-layer" @click.stop="remove(toast.id)">
             <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
             </svg>
           </button>
+          <!-- 自动消失进度条 -->
+          <span v-if="toast.duration > 0" class="toast-progress" />
         </div>
       </TransitionGroup>
     </div>
@@ -100,6 +109,8 @@ function getConfig(type) {
   pointer-events: auto;
   transition: all 0.2s ease;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
+  position: relative;
+  overflow: hidden;
 }
 
 .toast-item:hover {
@@ -137,6 +148,40 @@ function getConfig(type) {
 .toast-close:hover {
   background: rgba(255, 255, 255, 0.1);
   color: var(--text-primary, #e2e8f0);
+}
+
+/* Action 按钮 */
+.toast-action {
+  flex-shrink: 0;
+  padding: 2px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--toast-border);
+  background: transparent;
+  color: var(--toast-color);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+  white-space: nowrap;
+}
+.toast-action:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* 自动消失进度条 */
+.toast-progress {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: var(--toast-color);
+  opacity: 0.4;
+  border-radius: 0 0 0 12px;
+  animation: toast-progress-shrink var(--toast-duration, 3s) linear forwards;
+}
+@keyframes toast-progress-shrink {
+  from { width: 100%; }
+  to { width: 0%; }
 }
 
 /* 动画 */

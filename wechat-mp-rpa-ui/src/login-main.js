@@ -1,6 +1,6 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import LoginView from './components/LoginView.vue'
+import LoginView from './components/auth/LoginView.vue'
 import './login-reset.css'
 
 // ── 已登录检测：如果 session 仍有效，直接跳转到首页 ──
@@ -12,7 +12,9 @@ import './login-reset.css'
     })
     const json = await res.json().catch(() => ({}))
     if (json?.data?.loggedIn) {
-      await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {})
+      // 已登录，无需再次登录，直接进入主页
+      location.replace('/')
+      return
     }
   } catch {
     // 网络异常时继续显示登录页，让用户手动操作

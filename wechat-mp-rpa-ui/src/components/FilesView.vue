@@ -1,10 +1,10 @@
-<script setup>
+﻿<script setup>
 import { ref, watch } from 'vue'
-import GlassCard from './GlassCard.vue'
-import ActionIcon from './ActionIcon.vue'
+import GlassCard from './ui/GlassCard.vue'
+import ActionIcon from './ui/ActionIcon.vue'
 import FileListPanel from './FileListPanel.vue'
 import ImmersivePreview from './ImmersivePreview.vue'
-import AiCockpit from './AiCockpit.vue'
+import AiCockpit from './ai/AiCockpit.vue'
 import { useWorkspaceStore } from '../stores/workspace.js'
 
 const ws = useWorkspaceStore()
@@ -71,8 +71,8 @@ watch(
 </script>
 
 <template>
-  <div class="files-view">
-    <GlassCard class="!p-6">
+  <div class="files-view anim-fade-up">
+    <GlassCard class="!p-6 card-accent-top card-accent-info">
       <div class="flex items-center justify-between mb-4">
         <div>
           <p class="kicker">My Files</p>
@@ -195,13 +195,38 @@ watch(
   max-width: 1000px;
 }
 
+/* ── 平板端 (768-1023px) ── */
+@media (max-width: 1023px) {
+  .files-view {
+    max-width: 100%;
+  }
+}
+
+/* ── 移动端 (<768px) ── */
+@media (max-width: 767px) {
+  .files-view {
+    max-width: 100%;
+  }
+  /* 工具栏按钮换行 */
+  .files-view .flex.items-center.gap-2 {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  /* 上传 toast 位置调整 */
+  .upload-toast {
+    bottom: 16px;
+    right: 16px;
+    left: 16px;
+  }
+}
+
 .upload-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 6px 14px;
   border-radius: 10px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: #fff;
   background: var(--brand, #f0b90b);
@@ -226,7 +251,7 @@ watch(
 }
 
 body.scene-operation .upload-btn {
-  background: #0ecb81;
+  background: var(--color-success);
   border-color: rgba(14, 203, 129, 0.3);
 }
 
@@ -242,26 +267,26 @@ body.scene-operation .upload-btn:hover:not(:disabled) {
   z-index: 100;
   padding: 10px 20px;
   border-radius: 12px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   backdrop-filter: blur(12px);
 }
 
 .upload-toast--success {
   background: rgba(14, 203, 129, 0.15);
-  color: #0ecb81;
+  color: var(--color-success);
   border: 1px solid rgba(14, 203, 129, 0.25);
 }
 
 .upload-toast--warn {
   background: rgba(240, 185, 11, 0.15);
-  color: #f0b90b;
+  color: var(--brand);
   border: 1px solid rgba(240, 185, 11, 0.25);
 }
 
 .upload-toast--error {
   background: rgba(246, 70, 93, 0.15);
-  color: #f6465d;
+  color: var(--color-error);
   border: 1px solid rgba(246, 70, 93, 0.25);
 }
 
@@ -289,7 +314,7 @@ body.scene-operation .upload-btn:hover:not(:disabled) {
   gap: 6px;
   padding: 6px 14px;
   border-radius: 10px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: #e2e8f0;
   background: linear-gradient(135deg, rgba(240, 185, 11, 0.2), rgba(212, 162, 10, 0.12));
@@ -311,6 +336,6 @@ body.scene-operation .upload-btn:hover:not(:disabled) {
 }
 
 .ai-trigger-btn svg {
-  color: #f0b90b;
+  color: var(--brand);
 }
 </style>

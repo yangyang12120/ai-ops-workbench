@@ -1,8 +1,8 @@
-<template>
-  <div class="workspace-a">
+﻿<template>
+  <div class="workspace-a anim-fade-up">
     <!-- ═══ 左栏：系统状态 + 工具 ═══ -->
-    <aside class="wsa-sidebar">
-      <GlassCard class="!p-5">
+    <aside class="wsa-sidebar anim-stagger">
+      <GlassCard class="!p-5 hover-lift card-accent-top">
         <div class="flex items-center justify-between mb-3">
           <div>
             <p class="kicker">Runtime</p>
@@ -33,29 +33,29 @@
       </GlassCard>
 
       <!-- 通道说明 -->
-      <GlassCard class="!p-5">
-            <div class="glass-inset p-3 rounded-xl" style="border-color: rgba(240,185,11,0.15);">
+      <GlassCard class="!p-5 hover-lift">
+            <div class="glass-inset p-3 rounded-xl" style="border-color: var(--brand-glow);">
               <strong class="text-white text-xs">当前图片通道</strong>
-              <p class="text-xs mt-0.5" style="color: rgba(148,163,184,0.7);">{{ store.providerLabel }}</p>
+              <p class="text-xs mt-0.5 text-secondary">{{ store.providerLabel }}</p>
             </div>
       </GlassCard>
     </aside>
 
     <!-- ═══ 中栏：发布系统 + 模板 + 批量 + 排版 ═══ -->
-    <section class="wsa-main">
+    <section class="wsa-main anim-stagger">
       <!-- Hero -->
-      <GlassCard class="!p-6">
+      <GlassCard class="!p-6 hover-lift card-accent-left card-gradient-overlay">
         <p class="kicker">Editorial Flow</p>
         <h2 class="text-xl font-semibold text-white leading-snug mb-1" style="letter-spacing:-0.02em;">
           从一个主题出发，自动产出标题、正文、提示词和封面。
         </h2>
-        <p class="text-sm leading-relaxed" style="color: rgba(148,163,184,0.7);">
+        <p class="text-sm leading-relaxed text-secondary">
           工作流按「策划 → 生成 → 校对 → 发布」排开，适合高频发文和批量选题。
         </p>
       </GlassCard>
 
       <!-- 选题策划台 -->
-      <GlassCard class="!p-6" id="composeStudio">
+      <GlassCard class="!p-6 hover-lift card-accent-top" id="composeStudio">
         <p class="kicker">Compose</p>
         <h2 class="section-title mb-1">选题策划台</h2>
         <p class="section-copy mb-4">定义主题、受众、语气和角度，固定文本接口。</p>
@@ -93,11 +93,11 @@
             <div class="relative w-9 h-5 rounded-full transition-colors duration-200" :class="store.composeForm.autoGenerateCover ? 'bg-yellow-500' : 'bg-slate-700'" @click="store.composeForm.autoGenerateCover = !store.composeForm.autoGenerateCover">
               <div class="absolute top-0.5 w-4 h-4 bg-white rounded-full shadow-sm transition-transform duration-200" :class="store.composeForm.autoGenerateCover ? 'translate-x-4' : 'translate-x-0.5'" />
             </div>
-            <span class="text-sm" style="color: rgba(148,163,184,0.8);">生成文章时同步生成封面</span>
+            <span class="text-sm text-secondary">生成文章时同步生成封面</span>
           </label>
 
           <!-- API 配置 -->
-          <div class="grid grid-cols-3 gap-3 pt-3" style="border-top: 1px solid rgba(255,255,255,0.06);">
+          <div class="grid grid-cols-3 gap-3 pt-3" style="border-top: 1px solid var(--border-subtle);">
             <label>
               <span class="field-label">文字接口地址</span>
               <input v-model="store.settings.openaiBaseUrl" type="text" class="glass-input" @change="store.saveSettings()" />
@@ -126,7 +126,7 @@
 
       <!-- 模板库 + 生成摘要 -->
       <div class="grid grid-cols-2 gap-4">
-        <GlassCard class="!p-5" id="templateSection">
+        <GlassCard class="!p-5 hover-lift" id="templateSection">
           <div class="flex items-center justify-between mb-3">
             <div>
               <p class="kicker">Templates</p>
@@ -136,48 +136,50 @@
           </div>
           <div class="space-y-2 max-h-60 overflow-y-auto pr-1">
             <article v-for="tpl in store.templates" :key="tpl.id" class="glass-inset p-3 rounded-xl transition-all duration-150 cursor-pointer"
-              :style="{ ...store.activeTemplateId === tpl.id && { background: 'rgba(240,185,11,0.1)', borderColor: 'rgba(240,185,11,0.25)' } }"
+              :style="{ ...store.activeTemplateId === tpl.id && { background: 'var(--brand-glow)', borderColor: 'var(--brand-border)' } }"
               @click="applyTemplate(tpl)">
               <div class="flex items-start justify-between gap-2">
                 <div class="min-w-0">
                   <h3 class="text-sm font-semibold text-white truncate">{{ tpl.name }}</h3>
-                  <p class="text-xs mt-0.5 line-clamp-2" style="color: rgba(148,163,184,0.6);">{{ tpl.summary }}</p>
+                  <p class="text-xs mt-0.5 line-clamp-2 text-secondary">{{ tpl.summary }}</p>
                 </div>
                 <button class="btn-ghost-sm flex-shrink-0" @click.stop="applyTemplate(tpl)">套用</button>
               </div>
               <div class="flex gap-1.5 mt-2 flex-wrap">
-                <span v-for="tag in [tpl.tone, tpl.audience, tpl.length].filter(Boolean)" :key="tag" class="text-[10px] rounded-full px-2 py-0.5" style="background: rgba(240,185,11,0.1); color: #F0B90B; border: 1px solid rgba(240,185,11,0.15);">{{ tag }}</span>
+                <span v-for="tag in [tpl.tone, tpl.audience, tpl.length].filter(Boolean)" :key="tag" class="text-[11px] rounded-full px-2 py-0.5" style="background: var(--brand-glow); color: var(--brand); border: 1px solid var(--brand-glow);">{{ tag }}</span>
               </div>
             </article>
-            <p v-if="!store.templates.length" class="text-xs text-center py-6" style="color: rgba(148,163,184,0.4);">暂无模板</p>
+            <Transition name="fade">
+            <p v-if="!store.templates.length" class="text-xs text-center py-6 text-tertiary">暂无模板</p>
+            </Transition>
           </div>
         </GlassCard>
 
-        <GlassCard class="!p-5">
+        <GlassCard class="!p-5 hover-lift">
           <p class="kicker">Package</p>
           <h2 class="section-title text-base mb-3">生成结果摘要</h2>
           <div class="grid grid-cols-2 gap-2 mb-3">
             <div class="glass-inset p-3 rounded-xl">
-              <p class="text-xs mb-1" style="color: rgba(148,163,184,0.5);">主题</p>
+              <p class="text-xs mb-1 text-secondary">主题</p>
               <p class="text-sm font-semibold text-white truncate">{{ store.packageResult.theme || '未记录' }}</p>
             </div>
             <div class="glass-inset p-3 rounded-xl">
-              <p class="text-xs mb-1" style="color: rgba(148,163,184,0.5);">模型</p>
+              <p class="text-xs mb-1 text-secondary">模型</p>
               <p class="text-sm font-semibold text-white truncate">{{ store.packageResult.model || '-' }}</p>
             </div>
           </div>
           <div>
-            <p class="text-xs mb-2" style="color: rgba(148,163,184,0.5);">关键词</p>
+            <p class="text-xs mb-2 text-secondary">关键词</p>
             <div class="flex flex-wrap gap-1.5">
-              <span v-for="kw in store.packageResult.keywords" :key="kw" class="text-xs rounded-full px-2.5 py-0.5" style="background: rgba(240,185,11,0.1); color: #F0B90B; border: 1px solid rgba(240,185,11,0.15);">{{ kw }}</span>
-              <span v-if="!store.packageResult.keywords.length" class="text-xs" style="color: rgba(148,163,184,0.4);">-</span>
+              <span v-for="kw in store.packageResult.keywords" :key="kw" class="text-xs rounded-full px-2.5 py-0.5" style="background: var(--brand-glow); color: var(--brand); border: 1px solid var(--brand-glow);">{{ kw }}</span>
+              <span v-if="!store.packageResult.keywords.length" class="text-xs text-tertiary">-</span>
             </div>
           </div>
         </GlassCard>
       </div>
 
       <!-- 批量队列 -->
-      <GlassCard class="!p-6" id="batchSection">
+      <GlassCard class="!p-6 hover-lift card-accent-top card-accent-warning" id="batchSection">
         <p class="kicker">Batch Queue</p>
         <h2 class="section-title mb-1">多主题批量生成队列</h2>
         <p class="section-copy mb-4">每行一个主题，入队时冻结当前模板和模型配置。</p>
@@ -198,7 +200,7 @@
           <div>
             <div class="grid grid-cols-3 gap-2 mb-2">
               <div v-for="s in batchStats" :key="s.label" class="glass-inset p-2 rounded-xl text-center">
-                <p class="text-xs" style="color: rgba(148,163,184,0.5);">{{ s.label }}</p>
+                <p class="text-xs text-secondary">{{ s.label }}</p>
                 <p class="text-lg font-bold text-white">{{ s.value }}</p>
               </div>
             </div>
@@ -211,9 +213,9 @@
               <article v-for="item in store.batchQueue" :key="item.id" class="glass-inset p-2.5 rounded-xl text-xs">
                 <div class="flex items-center justify-between gap-2">
                   <span class="font-medium text-white truncate">{{ item.theme }}</span>
-                  <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold flex-shrink-0" :class="{ 'bg-yellow-500/10 text-yellow-300': item.status === 'pending', 'bg-emerald-500/10 text-emerald-400': item.status === 'done', 'bg-rose-500/10 text-rose-400': item.status === 'failed', 'bg-amber-500/10 text-amber-400': item.status === 'running' }">{{ statusMap[item.status] || item.status }}</span>
+                  <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold flex-shrink-0" :class="{ 'bg-yellow-500/10 text-yellow-300': item.status === 'pending', 'bg-emerald-500/10 text-emerald-400': item.status === 'done', 'bg-rose-500/10 text-rose-400': item.status === 'failed', 'bg-amber-500/10 text-amber-400': item.status === 'running' }">{{ statusMap[item.status] || item.status }}</span>
                 </div>
-                <p v-if="item.message" class="mt-0.5 line-clamp-1" style="color: rgba(148,163,184,0.5);">{{ item.message }}</p>
+                <p v-if="item.message" class="mt-0.5 line-clamp-1 text-secondary">{{ item.message }}</p>
               </article>
             </div>
           </div>
@@ -221,7 +223,7 @@
       </GlassCard>
 
       <!-- 排版发布 -->
-      <GlassCard class="!p-6" id="publishStudio">
+      <GlassCard class="!p-6 hover-lift card-accent-top card-accent-success" id="publishStudio">
         <p class="kicker">Publish</p>
         <h2 class="section-title mb-1">排版与发布</h2>
         <p class="section-copy mb-4">标题、摘要、正文统一核对后提交。</p>
@@ -229,7 +231,7 @@
         <form @submit.prevent="doPublish" class="space-y-3">
           <div class="grid grid-cols-2 gap-3">
             <label>
-              <span class="field-label">标题 <span style="color: rgba(148,163,184,0.4); font-weight: 400;">（{{ store.publishForm.title.length }} 字）</span></span>
+              <span class="field-label">标题 <span style="color: var(--text-tertiary); font-weight: 400;">（{{ store.publishForm.title.length }} 字）</span></span>
               <input v-model="store.publishForm.title" type="text" class="glass-input" placeholder="生成后自动回填" />
             </label>
             <label>
@@ -237,11 +239,11 @@
               <input v-model="store.publishForm.author" type="text" class="glass-input" placeholder="公众号展示作者名" />
             </label>
             <label class="col-span-2">
-              <span class="field-label">摘要 <span style="color: rgba(148,163,184,0.4); font-weight: 400;">（{{ store.publishForm.digest.length }} 字）</span></span>
+              <span class="field-label">摘要 <span style="color: var(--text-tertiary); font-weight: 400;">（{{ store.publishForm.digest.length }} 字）</span></span>
               <textarea v-model="store.publishForm.digest" class="glass-input resize-none h-14" placeholder="文章摘要" />
             </label>
           </div>
-          <div class="grid grid-cols-3 gap-3 items-end pt-3" style="border-top: 1px solid rgba(255,255,255,0.06);">
+          <div class="grid grid-cols-3 gap-3 items-end pt-3" style="border-top: 1px solid var(--border-subtle);">
             <label>
               <span class="field-label">正文类型</span>
               <select v-model="store.publishForm.contentType" class="glass-input">
@@ -257,11 +259,11 @@
               <div class="relative w-9 h-5 rounded-full transition-colors duration-200" :class="store.publishForm.publishImmediately ? 'bg-yellow-500' : 'bg-slate-700'" @click="store.publishForm.publishImmediately = !store.publishForm.publishImmediately">
                 <div class="absolute top-0.5 w-4 h-4 bg-white rounded-full shadow-sm transition-transform duration-200" :class="store.publishForm.publishImmediately ? 'translate-x-4' : 'translate-x-0.5'" />
               </div>
-              <span class="text-sm" style="color: rgba(148,163,184,0.8);">直接提交</span>
+              <span class="text-sm text-secondary">直接提交</span>
             </label>
           </div>
           <label>
-            <span class="field-label">正文内容 <span style="color: rgba(148,163,184,0.4); font-weight: 400;">（{{ store.publishForm.content.length }} 字）</span></span>
+            <span class="field-label">正文内容 <span style="color: var(--text-tertiary); font-weight: 400;">（{{ store.publishForm.content.length }} 字）</span></span>
             <textarea v-model="store.publishForm.content" class="glass-input resize-none h-40 font-mono text-xs" placeholder="支持直接粘贴正文。" />
           </label>
           <div class="flex justify-end">
@@ -278,9 +280,9 @@
     </section>
 
     <!-- ═══ 右栏：封面引擎 + 运行追踪 ═══ -->
-    <aside class="wsa-right">
+    <aside class="wsa-right anim-stagger">
       <!-- 封面引擎 -->
-      <GlassCard class="!p-5" id="coverStudio">
+      <GlassCard class="!p-5 hover-lift card-accent-top card-accent-info" id="coverStudio">
         <p class="kicker">Gemini Cover</p>
         <h2 class="section-title text-base mb-1">封面引擎</h2>
         <p class="section-copy mb-3">提示词、模型和封面预览统一放右侧。</p>
@@ -294,13 +296,13 @@
         </div>
 
         <!-- 封面预览 -->
-        <div class="relative rounded-2xl overflow-hidden mb-3" style="background: linear-gradient(135deg, rgba(120,90,10,0.2) 0%, rgba(30,58,138,0.15) 100%); border: 1px solid rgba(255,255,255,0.08);" :style="{ aspectRatio: previewRatio }">
+        <div class="relative rounded-2xl overflow-hidden mb-3" style="background: linear-gradient(135deg, rgba(120,90,10,0.2) 0%, rgba(30,58,138,0.15) 100%); border: 1px solid var(--border-subtle);" :style="{ aspectRatio: previewRatio }">
           <img v-if="store.coverPreviewSrc" :src="store.coverPreviewSrc" class="w-full h-full object-cover" alt="封面预览" />
           <div v-else class="absolute inset-0 flex flex-col items-center justify-center text-center p-4">
-            <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2" style="background: rgba(240,185,11,0.1);">
-              <svg class="w-5 h-5" style="color: rgba(240,185,11,0.5);" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+            <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2" style="background: var(--brand-glow);">
+              <svg class="w-5 h-5" style="color: var(--brand-dim);" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
             </div>
-            <p class="text-xs font-medium" style="color: rgba(148,163,184,0.5);">封面预览</p>
+            <p class="text-xs font-medium text-secondary">封面预览</p>
           </div>
         </div>
 
@@ -345,7 +347,7 @@
       </GlassCard>
 
       <!-- 文件列表 -->
-      <GlassCard class="!p-5" id="filesSection">
+      <GlassCard class="!p-5 hover-lift" id="filesSection">
         <div class="flex items-center justify-between mb-3">
           <div>
             <p class="kicker">My Files</p>
@@ -371,7 +373,7 @@
       </GlassCard>
 
       <!-- 运行追踪 -->
-      <GlassCard class="!p-5" id="opsStudio">
+      <GlassCard class="!p-5 hover-lift card-accent-top card-accent-info" id="opsStudio">
         <div class="flex items-center justify-between mb-3">
           <div>
             <p class="kicker">Operations</p>
@@ -384,25 +386,27 @@
           <div class="flex items-center gap-2 mb-1">
             <span :class="store.isRunning ? 'status-dot-running' : 'status-dot-idle'" />
             <span class="text-xs font-semibold text-white">{{ store.taskLabelText(store.activeTask) }}</span>
-            <span class="meta-pill ml-auto text-[10px]">{{ store.taskStatusLabel(store.activeTask.status) }}</span>
+            <span class="meta-pill ml-auto text-[11px]">{{ store.taskStatusLabel(store.activeTask.status) }}</span>
           </div>
-          <p class="text-xs" style="color: rgba(148,163,184,0.6);">{{ store.activeTask.message ?? '' }}</p>
+          <p class="text-xs text-secondary">{{ store.activeTask.message ?? '' }}</p>
         </div>
 
         <div class="space-y-2 max-h-56 overflow-y-auto pr-1">
           <article v-for="run in store.history" :key="run.id" class="glass-inset p-2.5 rounded-xl text-xs">
             <div class="flex items-start justify-between gap-2 mb-0.5">
               <div>
-                <p class="capitalize" style="color: rgba(148,163,184,0.6);">{{ run.kind }}</p>
+                <p class="capitalize text-secondary">{{ run.kind }}</p>
                 <p class="font-semibold text-white">{{ run.title || run.theme || '-' }}</p>
               </div>
-              <span class="px-2 py-0.5 rounded-full flex-shrink-0 font-semibold text-[10px]" :class="run.status === 'completed' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'">{{ run.status === 'completed' ? '成功' : '失败' }}</span>
+              <span class="px-2 py-0.5 rounded-full flex-shrink-0 font-semibold text-[11px]" :class="run.status === 'completed' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'">{{ run.status === 'completed' ? '成功' : '失败' }}</span>
             </div>
-            <p style="color: rgba(148,163,184,0.5);">{{ formatTime(run.createdAt) }}</p>
+            <p class="text-secondary">{{ formatTime(run.createdAt) }}</p>
             <p v-if="run.error" class="text-rose-400 mt-0.5 line-clamp-1">{{ run.error }}</p>
             <a v-if="run.screenshotPath" :href="run.screenshotPath" target="_blank" rel="noreferrer" class="text-yellow-400 mt-0.5 inline-block hover:underline">查看截图</a>
           </article>
-          <p v-if="!store.history.length" class="text-xs text-center py-6" style="color: rgba(148,163,184,0.4);">暂无记录</p>
+          <Transition name="fade">
+          <p v-if="!store.history.length" class="text-xs text-center py-6 text-tertiary">暂无记录</p>
+          </Transition>
         </div>
       </GlassCard>
     </aside>
@@ -419,9 +423,9 @@
 
 <script setup>
 import { ref, computed } from 'vue'
-import GlassCard from './GlassCard.vue'
-import StatusBadge from './StatusBadge.vue'
-import ActionIcon from './ActionIcon.vue'
+import GlassCard from './ui/GlassCard.vue'
+import StatusBadge from './ui/StatusBadge.vue'
+import ActionIcon from './ui/ActionIcon.vue'
 import ImmersivePreview from './ImmersivePreview.vue'
 import FileListPanel from './FileListPanel.vue'
 import { useAppStore } from '../stores/app.js'

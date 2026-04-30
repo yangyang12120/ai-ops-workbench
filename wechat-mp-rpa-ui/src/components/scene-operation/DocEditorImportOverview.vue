@@ -4,8 +4,6 @@ import { marked } from 'marked'
 import { openAiExtractStream } from '../../services/aiStream.js'
 import { loadAiMemory, saveAiMemory } from '../../services/aiMemory.js'
 import { loadDocumentIntel, saveDocumentIntel } from '../../services/documentIntel.js'
-import { upsertSopDraft } from '../../services/sopLibrary.js'
-import { useWorkspaceStore } from '../../stores/workspace.js'
 
 const props = defineProps({
   doc: { type: Object, default: null },
@@ -16,7 +14,6 @@ const props = defineProps({
 const emit = defineEmits(['sync', 'open-raw'])
 const DOCUMENT_INTEL_SCOPE = 'document-intel'
 const DOCUMENT_INTEL_MODEL = 'gpt-5.4'
-const ws = useWorkspaceStore()
 
 function cleanText(value = '') {
   return String(value || '').replace(/\s+/g, ' ').trim()
@@ -124,53 +121,16 @@ function normalizeStoredFileUrl(value = '', mode = 'download', title = '') {
   }
 
   if (/^\/?(uploads|generated)\//i.test(pathname)) {
-    const normalizedPath = pathname.replace(/^\/?(uploads|generated)\//i, (_, segment) => `/${segment.toLowerCase()}/`)
-    const localPath = normalizedPath.startsWith('/') ? normalizedPath : `/${normalizedPath}`
+    const localPath = pathname.startsWith('/') ? pathname : `/${pathname}`
     if (mode === 'view') {
       const params = new URLSearchParams({ url: localPath })
       if (title) params.set('title', title)
-      return `/archive-reader?${params.toString()}`
+      return `/api/v1/files/view?${params.toString()}`
     }
     return `/api/v1/files/open?download=1&url=${encodeURIComponent(localPath)}`
   }
 
   return raw
-}
-
-function displayStoredFileName(value = '', fallback = '留存附件') {
-  const normalized = cleanText(value)
-    .replace(/^\d{10,14}-/, '')
-    .replace(/-[0-9a-f]{8,}(?=\.[^.]+$)/i, '')
-  return normalized || fallback
-}
-
-function isSnapshotFile(fileName = '', fileUrl = '', parser = '', method = '') {
-  const normalizedName = cleanText(fileName).toLowerCase()
-  const normalizedUrl = cleanText(fileUrl).toLowerCase()
-  const normalizedParser = cleanText(parser).toLowerCase()
-  const normalizedMethod = cleanText(method).toLowerCase()
-  if (!normalizedName && !normalizedUrl && !normalizedParser && !normalizedMethod) return false
-  if (normalizedParser === 'html') return true
-  if (normalizedMethod.includes('snapshot')) return true
-  if (normalizedMethod.includes('browser-folder')) return true
-  if (normalizedName.endsWith('.html') || normalizedName.endsWith('.htm')) return true
-  return normalizedUrl.endsWith('.html') || normalizedUrl.endsWith('.htm')
-}
-
-function isNoisyDocumentLine(value = '') {
-  const normalized = cleanText(String(value || '').replace(/[□☐✓✔]/g, ''))
-  if (!normalized) return true
-  if (/^[\d.、\-\s]+$/.test(normalized)) return true
-  if (/^\[[^\]]+\]$/.test(normalized)) return true
-  return /^(上传|上传本地文件|添加|添加云文档的快捷方式|模板库|选择模板快速新建|名称|所有者|修改时间|描述|暂无描述|分享|协作者|返回主页|飞书云文档)$/i.test(normalized)
-}
-
-function filterUsefulLines(lines = []) {
-  return lines.filter((line) => {
-    const normalized = cleanText(line)
-    if (!normalized || isNoisyDocumentLine(normalized)) return false
-    return normalized !== '[object Object]'
-  })
 }
 
 function isHttpUrl(value = '') {
@@ -222,7 +182,6 @@ function extractHighlights(item, limit = 5) {
     ...textLines,
     ...htmlLines,
   ])
-    .filter((line) => !isNoisyDocumentLine(line))
     .filter((line) => line && line !== item.title)
     .map((line) => (line.length > 96 ? `${line.slice(0, 96)}...` : line))
 
@@ -346,14 +305,14 @@ function buildDocumentIntelText(item) {
     .map((line) => cleanText(line))
     .filter(Boolean)
 
-  return filterUsefulLines(uniqueLines([
+  return uniqueLines([
     item.title,
     item.summary,
     item.note,
     item.text,
     ...textLines,
     ...htmlLines,
-  ]))
+  ])
     .join('\n')
     .slice(0, 12000)
 }
@@ -387,8 +346,6 @@ function buildDocumentIntelPrompt(item, contentText) {
     '',
     '## 流程图',
     '输出 Mermaid flowchart TD 代码块，节点要短，体现「接收文件 -> 识别信息 -> 分派处理 -> 复核 -> 归档/回传」的业务流。',
-    '',
-    '如果正文里出现表头、序号、列名、按钮文案、[object Object] 或飞书目录壳，请先过滤，不要原样抄进任务和 SOP。',
     '',
     '文档内容如下：',
     '```text',
@@ -561,10 +518,6 @@ const overview = computed(() => {
         .replace(title, '')
         .replace(/\s*\([^)]+\)\s*$/, ''),
     )
-    const parser = cleanText(item.parser || '')
-    const method = cleanText(item.method || '')
-    const fileName = cleanText(item.fileName || '')
-    const rawFileUrl = item.fileUrl || ''
 
     return {
       key: `${title}-${item.href || item.url || index}`,
@@ -580,13 +533,12 @@ const overview = computed(() => {
       summary: clampText(item.summary || matchedSection?.excerpt || note || item.text || title, 240),
       contentHtml: String(item.html || matchedSection?.html || ''),
       contentText: cleanText(item.text || matchedSection?.excerpt || ''),
-      fileName,
+      fileName: cleanText(item.fileName || ''),
       fileUrl: normalizeStoredFileUrl(item.fileUrl || '', 'download', title),
       fileViewUrl: normalizeStoredFileUrl(item.fileUrl || '', 'view', title),
-      rawFileUrl,
-      isSnapshotFile: isSnapshotFile(fileName, rawFileUrl, parser, method),
-      parser,
-      method,
+      rawFileUrl: item.fileUrl || '',
+      parser: cleanText(item.parser || ''),
+      method: cleanText(item.method || ''),
       linkType: cleanText(item.linkType || kind),
       hasLocalContent: Boolean(item.hasLocalContent || item.html || matchedSection?.html || item.text || matchedSection?.excerpt || item.fileUrl),
       error: cleanText(item.error || ''),
@@ -610,7 +562,6 @@ const overview = computed(() => {
     fileUrl: normalizeStoredFileUrl(importSource.fileUrl || '', 'download', importSource.fileName || parsed.title || props.doc?.title || ''),
     fileViewUrl: normalizeStoredFileUrl(importSource.fileUrl || '', 'view', importSource.fileName || parsed.title || props.doc?.title || ''),
     rawFileUrl: importSource.fileUrl || '',
-    isSnapshotFile: isSnapshotFile(importSource.fileName || '', importSource.fileUrl || '', importSource.parser || '', importSource.method || ''),
     method: importSource.method || 'browser-folder',
     parser: importSource.parser || 'feishu-folder',
     lastSyncAt: props.doc?.lastSync || props.content?.lastSyncAt || props.content?.savedAt || '',
@@ -645,11 +596,10 @@ const selectedItem = computed(() => (
 ))
 const selectedHighlights = computed(() => extractHighlights(selectedItem.value))
 const selectedPreviewHtml = computed(() => sanitizePreviewHtml(selectedItem.value?.contentHtml || ''))
-const selectedAttachmentLabel = computed(() => displayStoredFileName(
-  selectedItem.value?.fileName || selectedItem.value?.title || '留存附件',
-))
-const selectedDownloadLabel = computed(() => (
-  selectedItem.value?.isSnapshotFile ? '下载留存快照' : '下载原文件'
+const selectedAttachmentLabel = computed(() => (
+  selectedItem.value?.fileName
+  || selectedItem.value?.title
+  || '留存附件'
 ))
 const selectedCanOpenOriginal = computed(() => isHttpUrl(selectedItem.value?.href))
 const selectedDocumentText = computed(() => buildDocumentIntelText(selectedItem.value))
@@ -665,7 +615,6 @@ const documentIntelGeneratedKey = ref('')
 const documentIntelCache = ref({})
 const documentIntelStatus = ref('')
 const documentIntelSavedAt = ref('')
-const documentIntelSopImportedAt = ref('')
 const documentIntelCacheLoading = ref(false)
 let documentIntelAbortCtrl = null
 let documentIntelTimer = null
@@ -728,9 +677,6 @@ const documentIntelWorkflowSteps = computed(() => documentIntelStructure.value.w
 const documentIntelSopRows = computed(() => documentIntelStructure.value.sopRows)
 const documentIntelFlowchart = computed(() => documentIntelStructure.value.flowchart)
 const documentIntelSavedLabel = computed(() => (documentIntelSavedAt.value ? formatTime(documentIntelSavedAt.value) : ''))
-const documentIntelSopSavedLabel = computed(() => (
-  documentIntelSopImportedAt.value ? formatTime(documentIntelSopImportedAt.value) : ''
-))
 const documentIntelBadge = computed(() => {
   if (documentIntelLoading.value) return 'AI 分析中'
   if (documentIntelCacheLoading.value) return '读取留存'
@@ -787,9 +733,6 @@ function applyDocumentIntelRecord(record, targetKey) {
     ...documentIntelCache.value,
     [targetKey || normalized.key]: normalized,
   }
-  if (selectedIntelKey.value === (targetKey || normalized.key) && documentIntelSopRows.value.length) {
-    void importDocumentIntelSopToLibrary()
-  }
   return true
 }
 
@@ -823,45 +766,6 @@ function buildDocumentIntelRecord(item, targetKey, status = 'completed') {
   }
 }
 
-function buildSopDraftFromDocumentIntel(item, targetKey) {
-  const sopRows = documentIntelSopRows.value
-  if (!sopRows.length) return null
-
-  return {
-    id: `doc-intel-${simpleHash(`${targetKey}-${item?.title || overview.value.title || 'sop'}`)}`,
-    name: `${item?.title || overview.value.title || '飞书文档'} SOP`,
-    status: 'draft',
-    updated: '刚刚',
-    area: 'operations',
-    tag: '文档情报',
-    summary: documentIntelSummary.value || '根据飞书留存内容自动生成的 SOP 草案。',
-    sourceFiles: [displayStoredFileName(item?.fileName || overview.value.fileName || item?.title || '飞书留存附件')],
-    analysisMode: 'document-intel',
-    flowchart: documentIntelFlowchart.value || '',
-    stepsList: sopRows.map((row, index) => ({
-      n: Number.parseInt(row?.[0], 10) || index + 1,
-      text: cleanText(row?.[1] || `步骤 ${index + 1}`),
-      owner: '待分配',
-      check: cleanText(row?.[2] || ''),
-      risk: cleanText(row?.[3] || ''),
-    })),
-  }
-}
-
-async function importDocumentIntelSopToLibrary({ navigate = false } = {}) {
-  const item = selectedItem.value
-  const targetKey = selectedIntelKey.value
-  const draft = buildSopDraftFromDocumentIntel(item, targetKey)
-  if (!draft) return false
-
-  const saved = upsertSopDraft(draft)
-  documentIntelSopImportedAt.value = new Date().toISOString()
-  if (navigate) {
-    ws.setPage('sop-engine')
-  }
-  return Boolean(saved)
-}
-
 async function persistDocumentIntelRecord(item, targetKey, status = 'completed') {
   if (!targetKey || !documentIntel.value.trim()) return null
 
@@ -875,9 +779,6 @@ async function persistDocumentIntelRecord(item, targetKey, status = 'completed')
   const saved = await saveDocumentIntel(localRecord).catch(() => null)
   if (saved && selectedIntelKey.value === targetKey) {
     applyDocumentIntelRecord(saved, targetKey)
-  }
-  if (documentIntelSopRows.value.length && selectedIntelKey.value === targetKey) {
-    await importDocumentIntelSopToLibrary()
   }
   return saved || localRecord
 }
@@ -1040,7 +941,6 @@ watch(
     documentIntelError.value = ''
     documentIntelStatus.value = ''
     documentIntelSavedAt.value = ''
-    documentIntelSopImportedAt.value = ''
     documentIntelCacheLoading.value = false
     documentIntel.value = ''
     documentIntelGeneratedKey.value = key
@@ -1221,15 +1121,6 @@ onBeforeUnmount(() => {
               >
                 {{ documentIntelLoading ? 'AI 生成中...' : (documentIntel ? '重新生成 AI 情报' : '生成 AI 情报') }}
               </button>
-              <button
-                v-if="documentIntelSopRows.length"
-                type="button"
-                class="feishu-folder-overview__ghost-btn feishu-folder-overview__primary-btn--compact"
-                :disabled="documentIntelLoading || documentIntelCacheLoading"
-                @click="importDocumentIntelSopToLibrary({ navigate: true })"
-              >
-                查看 SOP 引擎
-              </button>
               <span v-if="documentIntelLoading" class="feishu-folder-overview__ai-pulse">正在读取文档并流程化，超时会自动保存半成品...</span>
               <span v-else-if="documentIntelCacheLoading" class="feishu-folder-overview__ai-pulse">正在读取已留存情报...</span>
             </div>
@@ -1242,7 +1133,6 @@ onBeforeUnmount(() => {
                 {{ documentIntelStatus === 'partial' ? '已保存半成品' : (documentIntelSavedAt ? '已保存到文档情报库' : '等待生成') }}
               </span>
               <span v-if="documentIntelSavedLabel">更新时间：{{ documentIntelSavedLabel }}</span>
-              <span v-if="documentIntelSopSavedLabel">SOP 已同步：{{ documentIntelSopSavedLabel }}</span>
               <span v-if="documentIntel">刷新页面会直接读取这份留存，不会重复消耗模型。</span>
             </div>
 
@@ -1309,7 +1199,6 @@ onBeforeUnmount(() => {
                     </tbody>
                   </table>
                 </div>
-                <p class="feishu-folder-overview__detail-summary">这份 SOP 会自动同步到 SOP 引擎，可继续拆任务、补责任人和流程图。</p>
               </article>
 
               <article v-if="documentIntelFlowchart" class="feishu-folder-overview__intel-module">
@@ -1361,7 +1250,7 @@ onBeforeUnmount(() => {
                 rel="noopener noreferrer"
                 class="feishu-folder-overview__download-link"
               >
-                打开阅读子页
+                美化阅读
               </a>
               <a
                 v-if="selectedItem.fileUrl"
@@ -1370,7 +1259,7 @@ onBeforeUnmount(() => {
                 rel="noopener noreferrer"
                 class="feishu-folder-overview__download-link"
               >
-                {{ selectedDownloadLabel }}
+                下载原文件
               </a>
             </div>
 
@@ -1387,10 +1276,6 @@ onBeforeUnmount(() => {
                 打开阅读器
               </a>
             </div>
-
-            <p v-if="selectedItem.isSnapshotFile" class="feishu-folder-overview__detail-summary">
-              当前条目留存的是本地快照，用于稳定阅读和 AI 提取；如果需要进入飞书真实页面，请优先使用“打开原链”。
-            </p>
 
             <div v-if="selectedItem.error" class="feishu-folder-overview__detail-error">
               {{ selectedItem.error }}
@@ -1470,14 +1355,14 @@ onBeforeUnmount(() => {
               <h4>导入附件</h4>
               <span>可直接访问</span>
             </div>
-            <p>同步结果中包含附件或导出文件，阅读子页会优先展示整理后的留存视图。</p>
+            <p>同步结果中包含附件或导出文件，适合直接下载核对原始资料。</p>
             <a
               :href="overview.fileViewUrl || overview.fileUrl"
               target="_blank"
               rel="noopener noreferrer"
               class="feishu-folder-overview__download-link"
             >
-              打开阅读子页 {{ displayStoredFileName(overview.fileName || '导入附件') }}
+              美化阅读 {{ overview.fileName || '导入附件' }}
             </a>
           </article>
         </div>

@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 /**
  * AiAssistantFloat.vue v3 — Copilot Protocol 实现
  *
@@ -13,10 +13,10 @@
  */
 import { ref, computed, nextTick, watch, onBeforeUnmount } from 'vue'
 import { marked } from 'marked'
-import { useWorkspaceStore } from '../stores/workspace.js'
-import { openAiExtractStream } from '../services/aiStream.js'
-import { clearAiMemory, loadAiMemory, saveAiMemory } from '../services/aiMemory.js'
-import { queueKanbanCards } from '../services/operationTaskSync.js'
+import { useWorkspaceStore } from '../../stores/workspace.js'
+import { openAiExtractStream } from '../../services/aiStream.js'
+import { clearAiMemory, loadAiMemory, saveAiMemory } from '../../services/aiMemory.js'
+import { queueKanbanCards } from '../../services/operationTaskSync.js'
 
 const ws = useWorkspaceStore()
 
@@ -761,7 +761,7 @@ body.scene-operation .copilot-overlay {
   z-index: calc(var(--z-drawer, 800) + 1);
   display: flex;
   flex-direction: column;
-  background: var(--bg-base, #0b0e11);
+  background: var(--bg-base);
   border-left: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.06));
   box-shadow: var(--shadow-panel, -8px 0 40px rgba(0, 0, 0, 0.5));
 }
@@ -779,7 +779,7 @@ body.scene-operation .copilot-overlay {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--brand, #F0B90B);
+  background: var(--brand);
   box-shadow: var(--glow-brand, 0 0 8px rgba(240, 185, 11, 0.4));
 }
 .copilot-panel__title {
@@ -793,7 +793,7 @@ body.scene-operation .copilot-overlay {
   align-items: center;
   gap: var(--space-1, 4px);
   font-size: var(--text-sm, 11px);
-  color: var(--brand, #F0B90B);
+  color: var(--brand);
   font-weight: var(--weight-medium, 500);
 }
 .copilot-panel__tools {
@@ -808,7 +808,7 @@ body.scene-operation .copilot-overlay {
   padding: 4px 8px;
   border-radius: var(--radius-full, 999px);
   background: var(--brand-dim, rgba(240, 185, 11, 0.08));
-  color: var(--brand, #F0B90B);
+  color: var(--brand);
   border: 1px solid var(--brand-border, rgba(240, 185, 11, 0.16));
   font-size: var(--text-sm, 11px);
   font-weight: var(--weight-semibold, 600);
@@ -863,7 +863,7 @@ body.scene-operation .copilot-overlay {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--brand, #F0B90B);
+  background: var(--brand);
   animation: dot-pulse 1.2s ease-in-out infinite;
 }
 @keyframes dot-pulse {
@@ -928,7 +928,7 @@ body.scene-operation .copilot-overlay {
 /* gold 样式 */
 .copilot-quick-btn--gold {
   background: rgba(240, 185, 11, 0.08);
-  color: #F0B90B;
+  color: var(--brand);
   border-color: rgba(240, 185, 11, 0.2);
 }
 .copilot-quick-btn--gold:hover {
@@ -948,7 +948,7 @@ body.scene-operation .copilot-overlay {
 
 body.scene-operation .copilot-quick-btn--gold {
   background: rgba(14, 203, 129, 0.06);
-  color: #0ECB81;
+  color: var(--crisis-green);
   border-color: rgba(14, 203, 129, 0.2);
 }
 body.scene-operation .copilot-quick-btn--gold:hover {
@@ -1007,7 +1007,7 @@ body.scene-operation .copilot-greeting {
 }
 .copilot-msg__avatar--ai {
   background: var(--brand-dim, rgba(240, 185, 11, 0.12));
-  color: var(--brand, #F0B90B);
+  color: var(--brand);
   border: 1px solid var(--brand-border, rgba(240, 185, 11, 0.25));
 }
 
@@ -1053,7 +1053,7 @@ body.scene-operation .copilot-greeting {
   width: 100%;
   border-collapse: collapse;
   margin: 10px 0;
-  font-size: 12px;
+  font-size: 13px;
 }
 .copilot-markdown :deep(th),
 .copilot-markdown :deep(td) {
@@ -1063,7 +1063,7 @@ body.scene-operation .copilot-greeting {
   vertical-align: top;
 }
 .copilot-markdown :deep(th) {
-  color: var(--brand, #f0b90b);
+  color: var(--brand);
   background: var(--brand-dim, rgba(240, 185, 11, 0.08));
 }
 
@@ -1072,7 +1072,7 @@ body.scene-operation .copilot-greeting {
   display: inline-block;
   width: 6px;
   height: 14px;
-  background: var(--brand, #F0B90B);
+  background: var(--brand);
   border-radius: 2px;
   animation: blink-cursor 0.8s ease-in-out infinite;
   vertical-align: text-bottom;
@@ -1128,9 +1128,9 @@ body.scene-operation .copilot-greeting {
   flex-shrink: 0;
 }
 .copilot-send-btn--active {
-  background: var(--brand, #F0B90B);
-  color: #0B0E11;
-  border-color: var(--brand, #F0B90B);
+  background: var(--brand);
+  color: var(--bg-base);
+  border-color: var(--brand);
 }
 .copilot-send-btn:disabled {
   cursor: not-allowed;
@@ -1158,7 +1158,7 @@ body.scene-operation .copilot-greeting {
 }
 .copilot-stop-btn:hover {
   background: var(--color-danger-dim, rgba(246, 70, 93, 0.12));
-  color: var(--color-danger, #F6465D);
+  color: var(--color-error);
   border-color: rgba(246, 70, 93, 0.2);
 }
 
@@ -1189,8 +1189,8 @@ body.scene-operation .copilot-greeting {
   background: var(--bg-surface, rgba(255, 255, 255, 0.04));
 }
 .copilot-mode-tab--active {
-  color: var(--brand, #F0B90B);
-  background: var(--bg-base, #0B0E11);
+  color: var(--brand);
+  background: var(--bg-base);
   border-color: var(--border-subtle, rgba(255, 255, 255, 0.06));
 }
 
@@ -1215,8 +1215,8 @@ body.scene-operation .copilot-greeting {
   padding: var(--space-2, 8px) var(--space-3, 12px);
   margin-bottom: 14px;
 }
-.copilot-strategy-ctx strong { color: var(--brand, #F0B90B); font-weight: var(--weight-bold, 700); }
-.copilot-strategy-ctx--warn { color: var(--color-danger, #F6465D); }
+.copilot-strategy-ctx strong { color: var(--brand); font-weight: var(--weight-bold, 700); }
+.copilot-strategy-ctx--warn { color: var(--color-error); }
 
 .copilot-strategy-list {
   display: flex;
@@ -1245,7 +1245,7 @@ body.scene-operation .copilot-greeting {
   cursor: not-allowed;
 }
 .copilot-strategy-card--active {
-  border-color: var(--brand, #F0B90B) !important;
+  border-color: var(--brand) !important;
   box-shadow: 0 0 0 2px var(--brand-dim, rgba(240, 185, 11, 0.12));
 }
 
@@ -1277,7 +1277,7 @@ body.scene-operation .copilot-greeting {
 }
 .copilot-strategy-card:hover .copilot-strategy-card__arrow {
   transform: translateX(3px);
-  color: var(--brand, #F0B90B);
+  color: var(--brand);
 }
 
 .copilot-strategy-tip {
@@ -1296,17 +1296,17 @@ body.scene-operation .copilot-greeting {
   padding: 6px 12px; border-radius: var(--radius-md, 8px);
   font-size: var(--text-sm, 11px); font-weight: var(--weight-semibold, 600);
   background: var(--color-success-dim, rgba(14, 203, 129, 0.08));
-  color: var(--color-success, #0ECB81);
+  color: var(--color-success);
   border: 1px dashed var(--brand-border, rgba(14, 203, 129, 0.3));
   cursor: pointer; transition: all var(--duration-fast, 0.15s) ease; align-self: flex-start;
 }
 .copilot-push-btn:hover {
-  background: var(--color-success, #0ECB81);
+  background: var(--color-success);
   color: #fff; border-style: solid;
 }
 .copilot-push-done {
   font-size: var(--text-xs, 10px); font-weight: var(--weight-semibold, 600);
-  color: var(--color-success, #0ECB81); opacity: 0.7;
+  color: var(--color-success); opacity: 0.7;
   align-self: flex-start;
 }
 
@@ -1319,30 +1319,30 @@ body.scene-operation .copilot-panel {
 body.scene-operation .copilot-msg__bubble--ai {
   background: rgba(0, 0, 0, 0.03);
   border-color: rgba(0, 0, 0, 0.08);
-  color: #1E2329;
+  color: var(--text-primary);
 }
 body.scene-operation .copilot-msg__bubble--user {
   background: rgba(14, 203, 129, 0.08);
   border-color: rgba(14, 203, 129, 0.15);
-  color: #1E2329;
+  color: var(--text-primary);
 }
 body.scene-operation .copilot-msg__avatar--ai {
   background: rgba(14, 203, 129, 0.1);
-  color: #0ECB81;
+  color: var(--crisis-green);
   border-color: rgba(14, 203, 129, 0.2);
 }
 body.scene-operation .copilot-send-btn--active {
-  background: #0ECB81;
+  background: var(--crisis-green);
   color: #fff;
-  border-color: #0ECB81;
+  border-color: var(--crisis-green);
 }
 body.scene-operation .copilot-panel__dot {
-  background: #0ECB81;
+  background: var(--crisis-green);
   box-shadow: 0 0 8px rgba(14, 203, 129, 0.4);
 }
-body.scene-operation .copilot-panel__title { color: #1E2329; }
+body.scene-operation .copilot-panel__title { color: var(--text-primary); }
 body.scene-operation .copilot-panel__close { color: #5E6673; }
-body.scene-operation .copilot-panel__close:hover { color: #1E2329; }
+body.scene-operation .copilot-panel__close:hover { color: var(--text-primary); }
 body.scene-operation .copilot-panel__memory {
   background: rgba(14, 203, 129, 0.08);
   color: #0f9f6e;
@@ -1354,19 +1354,19 @@ body.scene-operation .copilot-panel__tool-btn {
   border-color: rgba(15, 23, 42, 0.08);
 }
 body.scene-operation .copilot-panel__tool-btn:hover {
-  color: #1E2329;
+  color: var(--text-primary);
   background: rgba(15, 23, 42, 0.06);
 }
 body.scene-operation .copilot-mode-tabs { border-bottom-color: rgba(0, 0, 0, 0.07); }
 body.scene-operation .copilot-mode-tab { color: #848E9C; }
-body.scene-operation .copilot-mode-tab:hover { color: #1E2329; background: rgba(0, 0, 0, 0.03); }
-body.scene-operation .copilot-mode-tab--active { color: #0ECB81; background: #fff; border-color: rgba(0, 0, 0, 0.07); }
+body.scene-operation .copilot-mode-tab:hover { color: var(--text-primary); background: rgba(0, 0, 0, 0.03); }
+body.scene-operation .copilot-mode-tab--active { color: var(--crisis-green); background: #fff; border-color: rgba(0, 0, 0, 0.07); }
 body.scene-operation .copilot-input {
   background: rgba(0, 0, 0, 0.03);
   border-color: rgba(0, 0, 0, 0.1);
 }
 body.scene-operation .copilot-input:focus {
-  border-color: #0ECB81;
+  border-color: var(--crisis-green);
   box-shadow: 0 0 0 3px rgba(14, 203, 129, 0.1);
 }
 body.scene-operation .copilot-strategy-ctx {
@@ -1374,7 +1374,7 @@ body.scene-operation .copilot-strategy-ctx {
   border-color: rgba(0, 0, 0, 0.08);
   color: #5E6673;
 }
-body.scene-operation .copilot-strategy-ctx strong { color: #0ECB81; }
+body.scene-operation .copilot-strategy-ctx strong { color: var(--crisis-green); }
 body.scene-operation .copilot-strategy-card {
   background: rgba(0, 0, 0, 0.02);
   border-color: rgba(0, 0, 0, 0.08);
@@ -1384,26 +1384,52 @@ body.scene-operation .copilot-strategy-card:hover {
   border-color: rgba(14, 203, 129, 0.25);
 }
 body.scene-operation .copilot-strategy-card--active {
-  border-color: #0ECB81 !important;
+  border-color: var(--crisis-green) !important;
   box-shadow: 0 0 0 2px rgba(14, 203, 129, 0.1);
 }
-body.scene-operation .copilot-strategy-card__label { color: #1E2329; }
+body.scene-operation .copilot-strategy-card__label { color: var(--text-primary); }
 body.scene-operation .copilot-strategy-card__desc { color: #5E6673; }
-body.scene-operation .copilot-strategy-card:hover .copilot-strategy-card__arrow { color: #0ECB81; }
+body.scene-operation .copilot-strategy-card:hover .copilot-strategy-card__arrow { color: var(--crisis-green); }
 body.scene-operation .copilot-strategy-tip { color: #848E9C; }
 body.scene-operation .copilot-push-btn {
   background: rgba(14, 203, 129, 0.06);
-  color: #0ECB81; border-color: rgba(14, 203, 129, 0.25);
+  color: var(--crisis-green); border-color: rgba(14, 203, 129, 0.25);
 }
 body.scene-operation .copilot-push-btn:hover {
-  background: #0ECB81; color: #fff;
+  background: var(--crisis-green); color: #fff;
 }
 body.scene-operation .copilot-quick-bar {
   border-top-color: rgba(0, 0, 0, 0.07);
 }
-body.scene-operation .copilot-greeting__text { color: #1E2329; }
+body.scene-operation .copilot-greeting__text { color: var(--text-primary); }
 body.scene-operation .copilot-greeting__dismiss { color: #848E9C; }
-body.scene-operation .copilot-greeting__dismiss:hover { color: #1E2329; }
-body.scene-operation .copilot-dot-pulse { background: #0ECB81; }
-body.scene-operation .copilot-cursor { background: #0ECB81; }
+body.scene-operation .copilot-greeting__dismiss:hover { color: var(--text-primary); }
+body.scene-operation .copilot-dot-pulse { background: var(--crisis-green); }
+body.scene-operation .copilot-cursor { background: var(--crisis-green); }
+
+/* ── 响应式 ──────────────────────────────────────────── */
+@media (max-width: 767px) {
+  .copilot-panel {
+    width: 100vw;
+    max-width: 100vw;
+    top: 0;
+    border-radius: 0;
+  }
+  .copilot-msg__bubble {
+    max-width: 85%;
+  }
+  .copilot-input {
+    font-size: 17px; /* 防止 iOS 自动缩放 */
+  }
+  .copilot-header {
+    padding: 12px 14px;
+  }
+  .copilot-body {
+    padding: 12px 10px;
+  }
+  .copilot-quick-bar {
+    padding: 8px 10px;
+    gap: 4px;
+  }
+}
 </style>

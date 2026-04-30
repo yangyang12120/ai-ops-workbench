@@ -1,8 +1,7 @@
 ﻿<script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useWorkspaceStore } from '../../stores/workspace.js'
 import { queueKanbanCards } from '../../services/operationTaskSync.js'
-import { loadSopDrafts, normalizeSopDraft, SOP_LIBRARY_EVENT, upsertSopDraft } from '../../services/sopLibrary.js'
 import SopKanban from './SopKanban.vue'
 
 const AREA_LABELS = {
@@ -21,7 +20,7 @@ const generateFeedback = ref('')
 const selectedFileIds = ref([])
 const activeSopId = ref(null)
 
-const seedSops = [
+const sops = ref([
   {
     id: 'seed-crisis',
     name: '负面舆情响应 SOP',
@@ -38,9 +37,7 @@ const seedSops = [
       { n: 4, text: '回写任务进度并安排复盘', owner: '项目 owner' },
     ],
   },
-]
-
-const sops = ref([...seedSops])
+])
 
 const activeSop = computed(() => sops.value.find((item) => item.id === activeSopId.value) || sops.value[0] || null)
 const availableFiles = computed(() => [...ws.files].sort((a, b) => (b.mtime || 0) - (a.mtime || 0)))
@@ -64,25 +61,23 @@ function selectSop(sopId) {
 }
 
 function normalizeGeneratedSop(draft) {
-  return normalizeSopDraft({
-    id: cleanDisplayText(draft?.id, `generated-${Date.now()}`),
-    name: cleanDisplayText(draft?.title || draft?.name, '自动生成 SOP'),
-    status: cleanDisplayText(draft?.status, 'draft'),
-    updated: cleanDisplayText(draft?.updated, '刚刚'),
-    area: cleanDisplayText(draft?.area, 'operations'),
+  const steps = Array.isArray(draft?.steps) ? draft.steps : []
+  return {
+    id: `generated-${Date.now()}`,
+    name: cleanDisplayText(draft?.title, '自动生成 SOP'),
+    status: 'draft',
+    updated: '刚刚',
+    area: draft?.area || 'operations',
     tag: cleanDisplayText(draft?.tag, '自动生成'),
     summary: cleanDisplayText(draft?.summary, '根据上传内容自动整理的 SOP 草案。'),
     sourceFiles: Array.isArray(draft?.sourceFiles) ? draft.sourceFiles.map((item) => displayFileName(item)) : [],
-    analysisMode: cleanDisplayText(draft?.analysisMode, 'heuristic'),
-    flowchart: cleanDisplayText(draft?.flowchart, ''),
-    stepsList: (Array.isArray(draft?.stepsList) ? draft.stepsList : Array.isArray(draft?.steps) ? draft.steps : []).map((step, index) => ({
+    analysisMode: draft?.analysisMode || 'heuristic',
+    stepsList: steps.map((step, index) => ({
       n: step?.n || index + 1,
       text: cleanDisplayText(step?.text, `步骤 ${index + 1}`),
       owner: cleanDisplayText(step?.owner, '待分配'),
-      check: cleanDisplayText(step?.check, ''),
-      risk: cleanDisplayText(step?.risk, ''),
     })),
-  })
+  }
 }
 
 function maybeDecodeMojibake(value) {
@@ -122,31 +117,9 @@ function fileKindLabel(file) {
     image: '图片',
     code: '代码',
     text: '文本',
-    document: '文档',
-    spreadsheet: '表格',
-    presentation: '演示',
-    html: '快照',
     file: '文件',
   }
   return map[type] || type.toUpperCase()
-}
-
-function refreshSopLibrary() {
-  const librarySops = loadSopDrafts()
-  const merged = [...librarySops]
-  seedSops.forEach((seed) => {
-    if (!merged.some((item) => item.id === seed.id)) {
-      merged.push(normalizeSopDraft(seed))
-    }
-  })
-  sops.value = merged
-  if (!merged.some((item) => item.id === activeSopId.value)) {
-    activeSopId.value = merged[0]?.id || null
-  }
-}
-
-function handleSopLibraryUpdate() {
-  refreshSopLibrary()
 }
 
 async function handleUploadChange(event) {
@@ -193,8 +166,7 @@ async function generateFromFiles() {
     }
 
     const sop = normalizeGeneratedSop(json.data?.draft)
-    upsertSopDraft(sop)
-    refreshSopLibrary()
+    sops.value.unshift(sop)
     activeSopId.value = sop.id
     generateFeedback.value = `已根据 ${selectedFiles.value.length} 个文件生成 SOP 草案`
   } catch (error) {
@@ -227,13 +199,7 @@ function importToKanban() {
 
 onMounted(async () => {
   await ws.fetchFiles()
-  refreshSopLibrary()
-  window.addEventListener(SOP_LIBRARY_EVENT, handleSopLibraryUpdate)
   if (sops.value[0]) activeSopId.value = sops.value[0].id
-})
-
-onBeforeUnmount(() => {
-  window.removeEventListener(SOP_LIBRARY_EVENT, handleSopLibraryUpdate)
 })
 </script>
 
@@ -361,19 +327,12 @@ onBeforeUnmount(() => {
               <span v-for="file in activeSop.sourceFiles" :key="file" class="sop-engine__source-pill">{{ file }}</span>
             </div>
 
-            <details v-if="activeSop.flowchart" class="sop-engine__flowchart">
-              <summary>查看自动生成流程图代码</summary>
-              <pre>{{ activeSop.flowchart }}</pre>
-            </details>
-
             <div class="sop-engine__steps">
               <article v-for="step in activeSop.stepsList" :key="`${activeSop.id}-${step.n}`" class="sop-engine__step">
                 <div class="sop-engine__step-num">{{ step.n }}</div>
                 <div>
                   <strong>{{ step.text }}</strong>
                   <p>负责人：{{ step.owner }}</p>
-                  <p v-if="step.check">检查标准：{{ step.check }}</p>
-                  <p v-if="step.risk">风险处理：{{ step.risk }}</p>
                 </div>
               </article>
             </div>
@@ -724,28 +683,6 @@ onBeforeUnmount(() => {
 .sop-engine__sources {
   flex-wrap: wrap;
 }
-.sop-engine__flowchart {
-  margin-top: 14px;
-  padding: 14px 16px;
-  border-radius: 18px;
-  background: rgba(248, 250, 252, 0.88);
-  border: 1px solid rgba(15, 23, 42, 0.08);
-}
-.sop-engine__flowchart summary {
-  cursor: pointer;
-  color: #0f9f6e;
-  font-weight: 800;
-}
-.sop-engine__flowchart pre {
-  margin: 12px 0 0;
-  padding: 14px;
-  overflow: auto;
-  border-radius: 14px;
-  background: #0f172a;
-  color: #d1fae5;
-  font-size: 12px;
-  line-height: 1.7;
-}
 .sop-engine__steps {
   position: relative;
   display: flex;
@@ -761,9 +698,6 @@ onBeforeUnmount(() => {
   background:
     linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(247, 250, 252, 0.94));
   border: 1px solid rgba(15, 23, 42, 0.08);
-}
-.sop-engine__step p {
-  margin: 6px 0 0;
 }
 .sop-engine__step-num {
   width: 36px;

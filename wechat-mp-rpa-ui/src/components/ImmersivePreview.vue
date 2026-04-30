@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 /**
  * ImmersivePreview.vue
  * 全屏沉浸式预览组件（毛玻璃背景）
@@ -69,7 +69,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
             <button v-if="isImage" class="preview-toolbar__btn" @click="zoomOut" title="缩小">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 12H4"/></svg>
             </button>
-            <button v-if="isImage" class="preview-toolbar__btn" style="min-width: 52px; font-size: 12px;" @click="zoomReset">
+            <button v-if="isImage" class="preview-toolbar__btn" style="min-width: 52px; font-size: 13px;" @click="zoomReset">
               {{ Math.round(zoom * 100) }}%
             </button>
             <button v-if="isImage" class="preview-toolbar__btn" @click="zoomIn" title="放大">
@@ -104,10 +104,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 
           <!-- 不支持 -->
           <div v-else class="preview-empty">
-            <svg class="w-12 h-12" style="color: rgba(148,163,184,0.3);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-12 h-12 text-tertiary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 13h6m-3-3v6m5 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
             </svg>
-            <p class="text-sm mt-2" style="color: rgba(148,163,184,0.5);">不支持预览此文件类型</p>
+            <p class="text-sm mt-2 text-secondary">不支持预览此文件类型</p>
           </div>
         </div>
 
@@ -157,10 +157,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   padding: 12px 20px;
   background: rgba(10, 10, 15, 0.6);
   backdrop-filter: blur(20px);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid var(--border-subtle);
 }
 .preview-toolbar__filename {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   color: #e2e8f0;
   max-width: 300px;
@@ -169,8 +169,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   white-space: nowrap;
 }
 .preview-toolbar__counter {
-  font-size: 11px;
-  color: rgba(148, 163, 184, 0.5);
+  font-size: 12px;
+  color: var(--text-secondary);
   margin-left: 10px;
   flex-shrink: 0;
 }
@@ -181,7 +181,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.04);
   color: #94a3b8;
   cursor: pointer;
@@ -243,10 +243,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   transition: all 0.2s ease;
 }
 .preview-nav:hover {
-  background: rgba(240, 185, 11, 0.15);
-  border-color: rgba(240, 185, 11, 0.3);
+  background: var(--brand-glow);
+  border-color: var(--brand-border);
   color: #e2e8f0;
-  box-shadow: 0 0 20px rgba(240, 185, 11, 0.2);
+  box-shadow: 0 0 20px var(--brand-dim);
 }
 .preview-nav--prev { left: 20px; }
 .preview-nav--next { right: 20px; }

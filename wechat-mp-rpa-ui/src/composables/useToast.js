@@ -19,7 +19,7 @@ const DEFAULT_DURATION = 3000
 function addToast(type, message, options = {}) {
   const id = ++nextId
   const duration = options.duration ?? DEFAULT_DURATION
-  const toast = { id, type, message, duration, visible: true }
+  const toast = { id, type, message, duration, visible: true, action: options.action || null }
   toasts.value.push(toast)
 
   if (duration > 0) {

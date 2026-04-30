@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 /**
  * DocEditorInline.vue
  * 可内嵌引用的轻量富文本编辑器（供 SOP 引擎 / 危机雷达 / 看板等页面复用）
@@ -216,19 +216,19 @@ defineExpose({ manualSave, editor })
   border-radius: 4px;
   border: none;
   background: transparent;
-  color: #474d56;
-  font-size: 11px;
+  color: var(--text-secondary);
+  font-size: 12px;
   cursor: pointer;
   transition: all 0.1s;
   font-family: inherit;
 }
 .inline-editor__btn:hover {
   background: rgba(0, 0, 0, 0.06);
-  color: #1e2329;
+  color: var(--text-primary);
 }
 .inline-editor__btn--active {
   background: rgba(14, 203, 129, 0.1);
-  color: #0ecb81;
+  color: var(--color-success);
 }
 
 .inline-editor__save-info {
@@ -239,23 +239,23 @@ defineExpose({ manualSave, editor })
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 10px;
-  color: #0ecb81;
+  font-size: 11px;
+  color: var(--color-success);
 }
 
 .inline-editor__save-btn {
   padding: 3px 10px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   border: none;
   border-radius: 4px;
   background: rgba(14, 203, 129, 0.08);
-  color: #0ecb81;
+  color: var(--color-success);
   cursor: pointer;
   transition: all 0.12s;
 }
 .inline-editor__save-btn:hover {
-  background: #0ecb81;
+  background: var(--color-success);
   color: #fff;
 }
 
@@ -265,9 +265,9 @@ defineExpose({ manualSave, editor })
 
 .inline-editor__content {
   padding: 12px 16px;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.7;
-  color: #1e2329;
+  color: var(--text-primary);
 }
 
 /* TipTap 基础样式 */
@@ -280,15 +280,15 @@ defineExpose({ manualSave, editor })
   height: 0;
 }
 .inline-editor__content :deep(.tiptap h2) {
-  font-size: 16px; font-weight: 700; margin: 8px 0 4px; color: #1e2329;
+  font-size: 17px; font-weight: 700; margin: 8px 0 4px; color: var(--text-primary);
 }
 .inline-editor__content :deep(.tiptap p) { margin: 0 0 4px; }
 .inline-editor__content :deep(.tiptap ul),
 .inline-editor__content :deep(.tiptap ol) { padding-left: 18px; margin: 4px 0; }
 .inline-editor__content :deep(.tiptap blockquote) {
-  border-left: 3px solid #0ecb81; padding-left: 12px; color: #474d56; font-style: italic; margin: 4px 0;
+  border-left: 3px solid var(--color-success); padding-left: 12px; color: var(--text-secondary); font-style: italic; margin: 4px 0;
 }
-.inline-editor__content :deep(.tiptap a) { color: #0ecb81; text-decoration: underline; }
+.inline-editor__content :deep(.tiptap a) { color: var(--color-success); text-decoration: underline; }
 .inline-editor__content :deep(.tiptap mark) {
   background: rgba(240, 185, 11, 0.25); border-radius: 2px; padding: 0 2px;
 }

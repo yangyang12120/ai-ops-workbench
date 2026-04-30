@@ -1,11 +1,11 @@
-<script setup>
+﻿<script setup>
 /**
  * AiCockpit.vue
  * AI 提问舱 — 右侧滑出面板，支持 SSE 流式打字机输出
  * 触发条件：FilesView 中勾选文件后自动/手动打开
  */
 import { ref, watch, nextTick, onBeforeUnmount, computed } from 'vue'
-import { useWorkspaceStore } from '../stores/workspace.js'
+import { useWorkspaceStore } from '../../stores/workspace.js'
 import { marked } from 'marked'
 
 const store = useWorkspaceStore()
@@ -126,7 +126,7 @@ onBeforeUnmount(() => {
               </div>
               <div>
                 <p class="text-sm font-semibold text-white">AI 提问舱</p>
-                <p class="text-[11px]" style="color: rgba(148,163,184,0.5);">
+                <p class="text-[12px] text-secondary">
                   <span class="text-yellow-400">{{ selectedFiles.length }}</span> 个文件已就绪
                 </p>
               </div>
@@ -187,12 +187,12 @@ onBeforeUnmount(() => {
             <!-- 空态 -->
             <div v-if="!store.aiStreamText && !store.aiStreaming" class="ai-cockpit__empty">
               <div class="ai-cockpit__empty-icon">
-                <svg class="w-8 h-8" style="color: rgba(240,185,11,0.3);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg class="w-8 h-8 brand-border" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1"
                     d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z"/>
                 </svg>
               </div>
-              <p v-if="selectedFiles.length > 0" style="color: rgba(148,163,184,0.4);" class="text-xs">{{ selectedFiles.length }} 个文件已就绪，输入问题或使用快捷指令</p>
+              <p v-if="selectedFiles.length > 0" class="text-xs text-tertiary">{{ selectedFiles.length }} 个文件已就绪，输入问题或使用快捷指令</p>
               <p v-else class="ai-cockpit__empty-hint">💡 勾选左侧文件后，AI 可直接读取内容并回答问题</p>
             </div>
 
@@ -308,8 +308,8 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   background: rgba(12, 12, 20, 0.96);
-  border-left: 1px solid rgba(240, 185, 11, 0.12);
-  box-shadow: -8px 0 40px rgba(0, 0, 0, 0.5), 0 0 80px rgba(240, 185, 11, 0.04);
+  border-left: 1px solid var(--brand-glow);
+  box-shadow: -8px 0 40px rgba(0, 0, 0, 0.5), 0 0 80px var(--brand-glow);
   backdrop-filter: blur(32px) saturate(180%);
   -webkit-backdrop-filter: blur(32px) saturate(180%);
   pointer-events: auto;
@@ -321,7 +321,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   padding: 16px 20px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid var(--border-subtle);
   flex-shrink: 0;
 }
 
@@ -332,18 +332,18 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, rgba(240, 185, 11, 0.15), rgba(212, 162, 10, 0.08));
-  border: 1px solid rgba(240, 185, 11, 0.2);
-  box-shadow: 0 0 24px rgba(240, 185, 11, 0.12);
+  background: linear-gradient(135deg, var(--brand-glow), rgba(212, 162, 10, 0.08));
+  border: 1px solid var(--brand-border);
+  box-shadow: 0 0 24px var(--brand-glow);
 }
 
 .cockpit-btn {
   width: 30px;
   height: 30px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
   background: rgba(0, 0, 0, 0.2);
-  color: rgba(148, 163, 184, 0.5);
+  color: var(--text-secondary);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -381,10 +381,10 @@ onBeforeUnmount(() => {
   gap: 5px;
   padding: 4px 10px;
   border-radius: 8px;
-  font-size: 11px;
-  color: rgba(148, 163, 184, 0.7);
+  font-size: 12px;
+  color: var(--text-secondary);
   background: rgba(0, 0, 0, 0.2);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
   max-width: 180px;
 }
 .cockpit-file-tag span {
@@ -399,7 +399,7 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 .cockpit-file-tag--more {
-  color: rgba(148, 163, 184, 0.4);
+  color: var(--text-tertiary);
 }
 
 /* ── 输出区域 ── */
@@ -425,16 +425,16 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(240, 185, 11, 0.04);
-  border: 1px solid rgba(240, 185, 11, 0.08);
+  background: var(--brand-glow);
+  border: 1px solid var(--brand-glow);
 }
 
 .ai-cockpit__empty-hint {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   color: #fcd535;
-  background: rgba(240, 185, 11, 0.06);
-  border: 1px solid rgba(240, 185, 11, 0.12);
+  background: var(--brand-glow);
+  border: 1px solid var(--brand-glow);
   border-radius: 10px;
   padding: 12px 20px;
   text-align: center;
@@ -447,7 +447,7 @@ onBeforeUnmount(() => {
 
 /* ── Markdown 渲染样式（暗色主题适配） ── */
 .ai-cockpit__markdown {
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.75;
   color: rgba(226, 232, 240, 0.9);
   word-break: break-word;
@@ -501,9 +501,9 @@ onBeforeUnmount(() => {
   font-size: 0.88em;
   padding: 2px 6px;
   border-radius: 5px;
-  background: rgba(240, 185, 11, 0.08);
+  background: var(--brand-glow);
   color: #fcd535;
-  border: 1px solid rgba(240, 185, 11, 0.12);
+  border: 1px solid var(--brand-glow);
 }
 
 .ai-cockpit__markdown pre {
@@ -511,7 +511,7 @@ onBeforeUnmount(() => {
   padding: 14px 16px;
   border-radius: 10px;
   background: rgba(0, 0, 0, 0.35);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
   overflow-x: auto;
   scrollbar-width: thin;
   scrollbar-color: rgba(255,255,255,0.08) transparent;
@@ -522,7 +522,7 @@ onBeforeUnmount(() => {
   background: none;
   border: none;
   color: rgba(226, 232, 240, 0.85);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.6;
 }
 
@@ -538,14 +538,14 @@ onBeforeUnmount(() => {
 }
 
 .ai-cockpit__markdown li::marker {
-  color: rgba(240, 185, 11, 0.6);
+  color: var(--brand-dim);
 }
 
 .ai-cockpit__markdown blockquote {
   margin: 12px 0;
   padding: 8px 14px;
-  border-left: 3px solid rgba(240, 185, 11, 0.4);
-  background: rgba(240, 185, 11, 0.04);
+  border-left: 3px solid var(--brand-border);
+  background: var(--brand-glow);
   border-radius: 0 8px 8px 0;
   color: rgba(226, 232, 240, 0.75);
 }
@@ -565,7 +565,7 @@ onBeforeUnmount(() => {
   width: 100%;
   border-collapse: collapse;
   margin: 12px 0;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .ai-cockpit__markdown th,
@@ -576,7 +576,7 @@ onBeforeUnmount(() => {
 }
 
 .ai-cockpit__markdown th {
-  background: rgba(240, 185, 11, 0.08);
+  background: var(--brand-glow);
   color: #fcd535;
   font-weight: 600;
 }
@@ -588,7 +588,7 @@ onBeforeUnmount(() => {
 /* 打字机光标 */
 .ai-cockpit__cursor {
   display: inline;
-  color: #F0B90B;
+  color: var(--brand);
   animation: blink-cursor 0.8s ease-in-out infinite;
   font-weight: 400;
 }
@@ -628,11 +628,11 @@ onBeforeUnmount(() => {
   gap: 7px;
   padding: 10px 14px;
   border-radius: 12px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
-  color: rgba(148, 163, 184, 0.7);
+  color: var(--text-secondary);
   background: rgba(0, 0, 0, 0.15);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
   cursor: pointer;
   transition: all 0.2s ease;
   text-align: left;
@@ -640,9 +640,9 @@ onBeforeUnmount(() => {
 .cockpit-quick-btn:hover,
 .cockpit-quick-btn.accent-scene-gold:hover {
   color: #fcd535;
-  background: rgba(240, 185, 11, 0.08);
-  border-color: rgba(240, 185, 11, 0.2);
-  box-shadow: 0 0 16px rgba(240, 185, 11, 0.06);
+  background: var(--brand-glow);
+  border-color: var(--brand-border);
+  box-shadow: 0 0 16px var(--brand-glow);
   transform: translateY(-1px);
 }
 
@@ -669,7 +669,7 @@ onBeforeUnmount(() => {
   width: 100%;
   padding: 11px 14px;
   border-radius: 12px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   color: #e2e8f0;
   background: linear-gradient(135deg, rgba(16, 185, 129, 0.08), rgba(5, 150, 105, 0.04));
@@ -688,7 +688,7 @@ onBeforeUnmount(() => {
   transform: translateY(0);
 }
 .cockpit-excel-btn__icon {
-  font-size: 15px;
+  font-size: 16px;
 }
 .cockpit-excel-btn__text {
   flex: 1;
@@ -716,13 +716,13 @@ onBeforeUnmount(() => {
   padding: 12px 14px;
   border-radius: 16px;
   background: rgba(0, 0, 0, 0.25);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
   box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.2);
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 .ai-cockpit__input-wrap:focus-within {
-  border-color: rgba(240, 185, 11, 0.3);
-  box-shadow: 0 0 24px rgba(240, 185, 11, 0.08);
+  border-color: var(--brand-border);
+  box-shadow: 0 0 24px var(--brand-glow);
 }
 
 .ai-cockpit__input {
@@ -731,7 +731,7 @@ onBeforeUnmount(() => {
   border: none;
   outline: none;
   color: #e2e8f0;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.5;
   resize: none;
   font-family: inherit;
@@ -739,7 +739,7 @@ onBeforeUnmount(() => {
   overflow-y: auto;
 }
 .ai-cockpit__input::placeholder {
-  color: rgba(148, 163, 184, 0.3);
+  color: var(--text-tertiary);
 }
 .ai-cockpit__input:disabled {
   opacity: 0.5;
@@ -749,9 +749,9 @@ onBeforeUnmount(() => {
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.04);
-  color: rgba(148, 163, 184, 0.4);
+  color: var(--text-tertiary);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -760,13 +760,13 @@ onBeforeUnmount(() => {
   transition: all 0.2s ease;
 }
 .ai-cockpit__send--active {
-  background: linear-gradient(135deg, #F0B90B, #D4A20A);
-  border-color: #F0B90B;
+  background: linear-gradient(135deg, var(--brand), #D4A20A);
+  border-color: var(--brand);
   color: #fff;
-  box-shadow: 0 0 24px rgba(240, 185, 11, 0.4);
+  box-shadow: 0 0 24px var(--brand-dim);
 }
 .ai-cockpit__send--active:hover {
-  box-shadow: 0 0 32px rgba(240, 185, 11, 0.5);
+  box-shadow: 0 0 32px var(--brand-dim);
   transform: scale(1.05);
 }
 .ai-cockpit__send:disabled {

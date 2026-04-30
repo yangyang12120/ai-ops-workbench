@@ -113,12 +113,26 @@ export const useAppStore = defineStore('app', () => {
   }
 
   // ── 拉取服务器状态 ──────────────────────────
+  // 标记：本轮轮询周期内是否曾经处于登录状态（用于检测被踢出）
+  let wasEverAuthenticated = false
+
   async function fetchState() {
     try {
       const res = await fetch('/api/state')
       if (res.ok) {
         const data = await res.json()
         serverState.value = data
+
+        // 检测被其他 IP 顶掉：之前已登录，但现在后端说没登录
+        const currentlyLoggedIn = data?.data?.loggedIn === true
+        if (wasEverAuthenticated && !currentlyLoggedIn) {
+          window.dispatchEvent(new CustomEvent('app:force-login'))
+          return
+        }
+        if (currentlyLoggedIn) {
+          wasEverAuthenticated = true
+        }
+
         // 同步场景偏好到 workspace store（仅当后端场景与前端不同时）
         const serverScene = data?.activeScene ?? data?.uiPreferences?.sceneId
         if (serverScene) {

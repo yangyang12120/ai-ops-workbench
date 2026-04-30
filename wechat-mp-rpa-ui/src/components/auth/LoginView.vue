@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="lv">
     <!-- 左侧品牌区 -->
     <div class="lv__hero">
@@ -12,7 +12,7 @@
         <div class="lv__logo lv__anim lv__anim--0">
           <svg width="36" height="36" viewBox="0 0 36 36" fill="none">
             <rect width="36" height="36" rx="10" fill="rgba(14,203,129,0.18)" />
-            <path d="M9 18.5L15 24L27 12" stroke="#0ecb81" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M9 18.5L15 24L27 12" stroke="var(--color-success)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
           <span>Content Ops</span>
         </div>
@@ -64,26 +64,6 @@
 
         <!-- 表单 -->
         <form @submit.prevent="handleLogin" class="lv__form">
-          <div class="lv__field">
-            <label>选择工作板块</label>
-            <div class="lv__scene-grid">
-              <button
-                v-for="scene in scenes"
-                :key="scene.key"
-                type="button"
-                class="lv__scene-card"
-                :class="{ 'lv__scene-card--active': selectedScene === scene.key }"
-                @click="selectedScene = scene.key"
-              >
-                <span class="lv__scene-icon">{{ scene.icon }}</span>
-                <span class="lv__scene-main">
-                  <strong>{{ scene.title }}</strong>
-                  <small>{{ scene.desc }}</small>
-                </span>
-              </button>
-            </div>
-          </div>
-
           <div class="lv__field">
             <label>用户名</label>
             <div class="lv__input-wrap">
@@ -171,26 +151,9 @@
 import { ref, onMounted } from 'vue'
 
 const STORAGE_KEY = 'xy_login_remember'
-const SCENE_KEY = 'xy_login_scene'
-
-const scenes = [
-  {
-    key: 'investment',
-    title: '新媒体运营',
-    desc: '发布流水线、封面、LRC 转写',
-    icon: '▶',
-  },
-  {
-    key: 'operation',
-    title: '舆情公关',
-    desc: '任务看板、在线文档、SOP',
-    icon: '◎',
-  },
-]
 
 const username = ref('')
 const password = ref('')
-const selectedScene = ref(localStorage.getItem(SCENE_KEY) || 'investment')
 const rememberMe = ref(false)
 const showPwd = ref(false)
 const loading = ref(false)
@@ -223,27 +186,11 @@ async function handleLogin() {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({
-        username: normalizedUsername,
-        password: normalizedPassword,
-        sceneId: selectedScene.value,
-      }),
+      body: JSON.stringify({ username: normalizedUsername, password: normalizedPassword }),
     })
-    const raw = await res.text()
-    let data = {}
-    try {
-      data = raw ? JSON.parse(raw) : {}
-    } catch {
-      data = { error: raw?.slice(0, 120) }
-    }
-    if (!res.ok) {
-      errorMsg.value = data.error || `登录接口异常（HTTP ${res.status}）`
-      return
-    }
+    const data = await res.json()
     if (data.ok) {
       // 记住密码处理
-      localStorage.setItem(SCENE_KEY, selectedScene.value)
       if (rememberMe.value) {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({ u: normalizedUsername, p: normalizedPassword }))
       } else {
@@ -254,8 +201,8 @@ async function handleLogin() {
     } else {
       errorMsg.value = data.error || '登录失败'
     }
-  } catch (error) {
-    errorMsg.value = `登录接口无法连接：${error?.message || '请稍后重试'}`
+  } catch {
+    errorMsg.value = '网络错误，请稍后重试'
   } finally {
     loading.value = false
   }
@@ -369,7 +316,7 @@ async function handleLogin() {
 .lv__orb--3 {
   top: 45%; left: 35%;
   width: 200px; height: 200px;
-  background: radial-gradient(circle, rgba(240,185,11,0.08) 0%, transparent 65%);
+  background: radial-gradient(circle, var(--brand-glow) 0%, transparent 65%);
   animation-delay: -5.5s;
 }
 @keyframes orbFloat {
@@ -393,7 +340,7 @@ async function handleLogin() {
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 700;
   color: #fff;
   letter-spacing: -0.2px;
@@ -401,7 +348,7 @@ async function handleLogin() {
 
 /* 主标题 */
 .lv__hero-text h1 {
-  font-size: 36px;
+  font-size: 38px;
   font-weight: 800;
   color: #fff;
   margin: 0 0 14px;
@@ -410,10 +357,10 @@ async function handleLogin() {
 }
 .lv__hero-text h1 em {
   font-style: normal;
-  color: #0ecb81;
+  color: var(--color-success);
 }
 .lv__hero-text p {
-  font-size: 14px;
+  font-size: 15px;
   color: rgba(255,255,255,0.55);
   line-height: 1.75;
   margin: 0;
@@ -441,7 +388,7 @@ async function handleLogin() {
   border-color: rgba(14,203,129,0.2);
 }
 .lv__feature-icon {
-  font-size: 18px;
+  font-size: 19px;
   flex-shrink: 0;
   width: 34px;
   height: 34px;
@@ -457,12 +404,12 @@ async function handleLogin() {
   gap: 2px;
 }
 .lv__feature strong {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
   color: rgba(255,255,255,0.92);
 }
 .lv__feature span {
-  font-size: 11px;
+  font-size: 12px;
   color: rgba(255,255,255,0.45);
 }
 
@@ -471,7 +418,7 @@ async function handleLogin() {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: rgba(255,255,255,0.45);
 }
@@ -480,7 +427,7 @@ async function handleLogin() {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #0ecb81;
+  background: var(--color-success);
   box-shadow: 0 0 8px rgba(14,203,129,0.7);
   animation: blink 2.2s ease-in-out infinite;
 }
@@ -491,7 +438,7 @@ async function handleLogin() {
 
 /* ── 右侧登录区 ──────────────────────────────────────── */
 .lv__panel {
-  background: #f4f6f9;
+  background: linear-gradient(160deg, #f0f5f1 0%, #e8f0ec 35%, #f2f6f4 70%, #eef3f0 100%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -505,9 +452,9 @@ async function handleLogin() {
   content: '';
   position: absolute;
   top: -80px; right: -80px;
-  width: 300px; height: 300px;
+  width: 340px; height: 340px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(14,203,129,0.09) 0%, transparent 65%);
+  background: radial-gradient(circle, rgba(14,203,129,0.12) 0%, transparent 65%);
   pointer-events: none;
   animation: orbFloat 10s ease-in-out infinite;
   animation-delay: -2s;
@@ -516,9 +463,9 @@ async function handleLogin() {
   content: '';
   position: absolute;
   bottom: -60px; left: -60px;
-  width: 240px; height: 240px;
+  width: 280px; height: 280px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(14,203,129,0.06) 0%, transparent 65%);
+  background: radial-gradient(circle, rgba(14,203,129,0.08) 0%, transparent 65%);
   pointer-events: none;
   animation: orbFloat 12s ease-in-out infinite;
   animation-delay: -7s;
@@ -529,13 +476,24 @@ async function handleLogin() {
   z-index: 1;
   width: 100%;
   max-width: 380px;
-  background: #fff;
-  border: 1px solid rgba(0,0,0,0.09);
+  background: rgba(255,255,255,0.82);
+  border: 1px solid rgba(14,203,129,0.10);
   border-radius: 24px;
   padding: 36px 32px;
   box-shadow:
-    0 2px 8px rgba(0,0,0,0.05),
-    0 12px 40px rgba(0,0,0,0.07);
+    0 2px 8px rgba(0,0,0,0.04),
+    0 12px 40px rgba(0,0,0,0.06),
+    0 0 80px rgba(14,203,129,0.06);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: box-shadow 0.3s ease, border-color 0.3s ease;
+}
+.lv__form-wrap:hover {
+  border-color: rgba(14,203,129,0.18);
+  box-shadow:
+    0 2px 8px rgba(0,0,0,0.04),
+    0 16px 48px rgba(0,0,0,0.07),
+    0 0 100px rgba(14,203,129,0.10);
 }
 
 /* 表单标题 */
@@ -544,14 +502,14 @@ async function handleLogin() {
   text-align: center;
 }
 .lv__form-head h2 {
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 800;
-  color: #1e2329;
+  color: var(--text-primary);
   margin: 0 0 6px;
   letter-spacing: -0.3px;
 }
 .lv__form-head p {
-  font-size: 13px;
+  font-size: 14px;
   color: #848e9c;
   margin: 0;
 }
@@ -568,65 +526,10 @@ async function handleLogin() {
   gap: 6px;
 }
 .lv__field label {
-  font-size: 12px;
-  font-weight: 700;
-  color: #474d56;
-  letter-spacing: 0.03em;
-}
-.lv__scene-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-.lv__scene-card {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 78px;
-  padding: 12px;
-  border-radius: 16px;
-  border: 1.5px solid rgba(0,0,0,0.08);
-  background: #f8fafb;
-  color: #1e2329;
-  text-align: left;
-  cursor: pointer;
-  transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
-}
-.lv__scene-card:hover {
-  transform: translateY(-1px);
-  border-color: rgba(14,203,129,0.28);
-}
-.lv__scene-card--active {
-  background: linear-gradient(135deg, rgba(14,203,129,0.12), rgba(240,185,11,0.08));
-  border-color: rgba(14,203,129,0.45);
-  box-shadow: 0 10px 28px rgba(14,203,129,0.12);
-}
-.lv__scene-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 12px;
-  display: grid;
-  place-items: center;
-  flex: none;
-  color: #0ab874;
-  background: rgba(14,203,129,0.12);
-  font-size: 16px;
-  font-weight: 900;
-}
-.lv__scene-main {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-.lv__scene-main strong {
   font-size: 13px;
-  line-height: 1.2;
-}
-.lv__scene-main small {
-  color: #848e9c;
-  font-size: 11px;
-  line-height: 1.35;
+  font-weight: 700;
+  color: var(--text-secondary);
+  letter-spacing: 0.03em;
 }
 .lv__input-wrap {
   position: relative;
@@ -647,8 +550,8 @@ async function handleLogin() {
   padding: 11px 12px 11px 38px;
   border: 1.5px solid rgba(0,0,0,0.10);
   border-radius: 12px;
-  font-size: 14px;
-  color: #1e2329;
+  font-size: 15px;
+  color: var(--text-primary);
   background: #f8fafb;
   outline: none;
   box-sizing: border-box;
@@ -657,7 +560,7 @@ async function handleLogin() {
 }
 .lv__input-wrap input::placeholder { color: #aab0bc; }
 .lv__input-wrap input:focus {
-  border-color: #0ecb81;
+  border-color: var(--color-success);
   background: #fff;
   box-shadow: 0 0 0 3px rgba(14,203,129,0.12);
 }
@@ -677,7 +580,7 @@ async function handleLogin() {
   transition: color 0.15s ease;
   border-radius: 6px;
 }
-.lv__eye:hover { color: #474d56; background: rgba(0,0,0,0.04); }
+.lv__eye:hover { color: var(--text-secondary); background: rgba(0,0,0,0.04); }
 .lv__eye svg { width: 16px; height: 16px; }
 
 /* ── 记住密码 ─────────────────────────────────────────── */
@@ -723,8 +626,8 @@ async function handleLogin() {
 }
 /* 选中态 */
 .lv__checkbox-wrap input[type="checkbox"]:checked ~ .lv__checkbox-box {
-  background: #0ecb81;
-  border-color: #0ecb81;
+  background: var(--color-success);
+  border-color: var(--color-success);
   box-shadow: 0 0 0 3px rgba(14,203,129,0.15);
 }
 .lv__checkbox-wrap input[type="checkbox"]:checked ~ .lv__checkbox-box svg {
@@ -732,11 +635,11 @@ async function handleLogin() {
   transform: scale(1);
 }
 .lv__checkbox-wrap:hover .lv__checkbox-box {
-  border-color: #0ecb81;
+  border-color: var(--color-success);
 }
 .lv__checkbox-label {
-  font-size: 13px;
-  color: #474d56;
+  font-size: 14px;
+  color: var(--text-secondary);
   font-weight: 500;
 }
 
@@ -749,8 +652,8 @@ async function handleLogin() {
   border-radius: 10px;
   background: rgba(246,70,93,0.07);
   border: 1px solid rgba(246,70,93,0.2);
-  color: #f6465d;
-  font-size: 13px;
+  color: var(--color-error);
+  font-size: 14px;
 }
 .lv__error svg { width: 15px; height: 15px; flex-shrink: 0; }
 
@@ -762,9 +665,9 @@ async function handleLogin() {
   border-radius: 12px;
   border: none;
   cursor: pointer;
-  background: linear-gradient(135deg, #0ecb81 0%, #0ab874 100%);
+  background: linear-gradient(135deg, var(--color-success) 0%, #0ab874 100%);
   color: #fff;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 700;
   letter-spacing: 0.08em;
   box-shadow: 0 3px 12px rgba(14,203,129,0.28);
@@ -809,13 +712,13 @@ async function handleLogin() {
 /* 底部说明 */
 .lv__footer {
   text-align: center;
-  font-size: 11px;
+  font-size: 12px;
   color: #b7bdc6;
   margin: 20px 0 0;
 }
 
 /* ── 响应式 ──────────────────────────────────────────── */
-@media (max-width: 900px) {
+@media (max-width: 1023px) {
   .lv {
     grid-template-columns: 1fr;
   }
@@ -823,14 +726,15 @@ async function handleLogin() {
     padding: 36px 24px;
     min-height: auto;
   }
-  .lv__hero-text h1 { font-size: 28px; }
+  .lv__hero-text h1 { font-size: 30px; }
   .lv__features { display: none; }
   .lv__panel { padding: 32px 20px; }
   .lv__anim { animation-name: fadeInUp; }
 }
-@media (max-width: 480px) {
+@media (max-width: 767px) {
   .lv__hero { padding: 28px 20px; }
-  .lv__form-wrap { padding: 28px 20px; }
-  .lv__scene-grid { grid-template-columns: 1fr; }
+  .lv__form-wrap { padding: 24px 18px; }
+  .lv__hero-text h1 { font-size: 26px; }
+  .lv__hero-inner { gap: 20px; }
 }
 </style>
