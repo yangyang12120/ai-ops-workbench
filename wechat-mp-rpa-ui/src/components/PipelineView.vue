@@ -215,6 +215,22 @@
             </div>
           </section>
 
+          <section class="light-panel">
+            <div class="light-panel__title">
+              <span>标题模板库</span>
+              <small>点击套用</small>
+            </div>
+            <div class="headline-grid">
+              <button
+                v-for="tpl in headlineTemplates"
+                :key="tpl.key"
+                class="headline-chip"
+                type="button"
+                @click="applyHeadlineTemplate(tpl)"
+              >{{ tpl.label }}</button>
+            </div>
+          </section>
+
           <section class="light-panel light-panel--checklist">
             <div class="light-panel__title">
               <span>发布检查</span>
@@ -326,7 +342,9 @@
               <button class="btn-primary text-xs" :disabled="!lrcQueue.length || lrcRunning" @click="runLrcQueue">
                 {{ lrcRunning ? '队列处理中…' : '开始生成 LRC' }}
               </button>
-              <button class="btn-secondary text-xs" :disabled="!lrcStats.done" @click="downloadAllLrc">下载全部</button>
+              <button class="btn-secondary text-xs" :disabled="!lrcStats.done" @click="downloadAllLrc('lrc')">下载 LRC</button>
+              <button class="btn-secondary text-xs" :disabled="!lrcStats.done" @click="downloadAllLrc('srt')">下载 SRT</button>
+              <button class="btn-secondary text-xs" :disabled="!lrcStats.done" @click="downloadAllLrc('vtt')">下载 VTT</button>
               <button class="btn-ghost text-xs" :disabled="lrcRunning && !lrcQueue.length" @click="clearLrcQueue">清空</button>
             </div>
           </div>
@@ -343,7 +361,9 @@
             </div>
             <div class="lrc-task__side">
               <span class="lrc-task__status" :class="`is-${task.status}`">{{ task.statusLabel }}</span>
-              <button class="btn-ghost-sm" :disabled="!task.lrc" @click="downloadLrc(task)">下载</button>
+              <button class="btn-ghost-sm" :disabled="!task.lrc" @click="downloadLrc(task, 'lrc')">LRC</button>
+              <button class="btn-ghost-sm" :disabled="!task.lrc" @click="downloadLrc(task, 'srt')">SRT</button>
+              <button class="btn-ghost-sm" :disabled="!task.lrc" @click="downloadLrc(task, 'vtt')">VTT</button>
             </div>
           </article>
           <p v-if="!lrcQueue.length" class="lrc-queue__empty">选择文件后会在这里看到逐个处理的进度。</p>
@@ -471,6 +491,15 @@ const scriptTemplates = [
 ]
 
 const statusMap = { pending: '待处理', running: '进行中', done: '已完成', failed: '失败' }
+
+const headlineTemplates = [
+  { key: 'why', label: '为什么{主题}正在变重要？', pattern: '为什么{theme}正在变重要？' },
+  { key: 'mistakes', label: '{主题}最容易踩的 3 个坑', pattern: '{theme}最容易踩的 3 个坑' },
+  { key: 'guide', label: '一篇讲清{主题}怎么做', pattern: '一篇讲清{theme}怎么做' },
+  { key: 'compare', label: '{主题}前后变化对比', pattern: '{theme}前后变化对比' },
+  { key: 'checklist', label: '{主题}执行清单', pattern: '{theme}执行清单' },
+  { key: 'case', label: '从一个案例看懂{主题}', pattern: '从一个案例看懂{theme}' },
+]
 
 const batchStats = computed(() => [
   { label: '待处理', value: store.batchPendingCount },
@@ -626,6 +655,7 @@ function onLrcFiles(event) {
     statusLabel: '等待处理',
     message: '',
     lrc: '',
+    segments: [],
     lrcFilename: `${lrcBaseName(file.name)}.lrc`,
   }))
 }
@@ -648,6 +678,7 @@ async function runLrcQueue() {
       task.statusLabel = '已完成'
       task.message = `${data.model || 'AI'} · ${(data.segments || []).length || 1} 段时间轴`
       task.lrc = data.lrc
+      task.segments = Array.isArray(data.segments) ? data.segments : []
       task.lrcFilename = data.lrcFilename || `${lrcBaseName(task.name)}.lrc`
     } catch (error) {
       task.status = 'failed'
@@ -670,14 +701,72 @@ function downloadBlob(filename, content) {
   URL.revokeObjectURL(url)
 }
 
-function downloadLrc(task) {
-  if (!task?.lrc) return
-  downloadBlob(task.lrcFilename || `${lrcBaseName(task.name)}.lrc`, task.lrc)
+function secondsToSrtTime(value = 0) {
+  const totalMs = Math.max(0, Math.round(Number(value || 0) * 1000))
+  const ms = totalMs % 1000
+  const totalSeconds = Math.floor(totalMs / 1000)
+  const seconds = totalSeconds % 60
+  const totalMinutes = Math.floor(totalSeconds / 60)
+  const minutes = totalMinutes % 60
+  const hours = Math.floor(totalMinutes / 60)
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')},${String(ms).padStart(3, '0')}`
 }
 
-function downloadAllLrc() {
+function secondsToVttTime(value = 0) {
+  return secondsToSrtTime(value).replace(',', '.')
+}
+
+function parseLrcSegments(lrc = '') {
+  return String(lrc).split('\n').map((line) => {
+    const match = line.match(/^\[(\d{2}):(\d{2}(?:\.\d{1,3})?)\](.*)$/)
+    if (!match) return null
+    return { start: Number(match[1]) * 60 + Number(match[2]), text: match[3].trim() }
+  }).filter(Boolean)
+}
+
+function normalizeSegments(task) {
+  const source = Array.isArray(task?.segments) && task.segments.length ? task.segments : parseLrcSegments(task?.lrc)
+  return source.map((segment, index) => ({
+    start: Number(segment.start || 0),
+    end: Number(segment.end || segment.start + 3 || (index + 1) * 3),
+    text: String(segment.text || '').trim(),
+  })).filter((segment) => segment.text)
+}
+
+function buildSrt(task) {
+  return normalizeSegments(task).map((segment, index) => [
+    String(index + 1),
+    `${secondsToSrtTime(segment.start)} --> ${secondsToSrtTime(segment.end)}`,
+    segment.text,
+  ].join('\n')).join('\n\n')
+}
+
+function buildVtt(task) {
+  const body = normalizeSegments(task).map((segment) => [
+    `${secondsToVttTime(segment.start)} --> ${secondsToVttTime(segment.end)}`,
+    segment.text,
+  ].join('\n')).join('\n\n')
+  return `WEBVTT\n\n${body}\n`
+}
+
+function taskSubtitleContent(task, format = 'lrc') {
+  if (format === 'srt') return buildSrt(task)
+  if (format === 'vtt') return buildVtt(task)
+  return task?.lrc || ''
+}
+
+function taskSubtitleFilename(task, format = 'lrc') {
+  return `${lrcBaseName(task?.name || task?.lrcFilename || 'media')}.${format}`
+}
+
+function downloadLrc(task, format = 'lrc') {
+  if (!task?.lrc) return
+  downloadBlob(taskSubtitleFilename(task, format), taskSubtitleContent(task, format))
+}
+
+function downloadAllLrc(format = 'lrc') {
   lrcQueue.value.filter((task) => task.lrc).forEach((task, index) => {
-    setTimeout(() => downloadLrc(task), index * 180)
+    setTimeout(() => downloadLrc(task, format), index * 180)
   })
 }
 
@@ -712,6 +801,11 @@ function applyScriptTemplate(tpl) {
   if (!store.publishForm.title) store.publishForm.title = `${theme}｜${tpl.title}`
   if (!store.publishForm.digest) store.publishForm.digest = `${tpl.desc}，适合快速生成短视频口播草稿。`
   store.publishForm.contentType = 'markdown'
+}
+
+function applyHeadlineTemplate(tpl) {
+  const theme = store.composeForm.theme || store.packageResult.theme || '你的主题'
+  store.publishForm.title = tpl.pattern.replace('{theme}', theme)
 }
 
 function formatTime(ts) {
@@ -806,6 +900,27 @@ function formatTime(ts) {
 .script-grid {
   display: grid;
   gap: 8px;
+}
+.headline-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.headline-chip {
+  padding: 7px 10px;
+  border: 1px solid rgba(255,255,255,0.07);
+  border-radius: 999px;
+  color: rgba(226,232,240,0.86);
+  background: rgba(255,255,255,0.04);
+  font-size: 11px;
+  font-weight: 800;
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+.headline-chip:hover {
+  transform: translateY(-1px);
+  color: #111827;
+  background: #F0B90B;
+  border-color: rgba(240,185,11,0.45);
 }
 .script-card {
   padding: 12px;

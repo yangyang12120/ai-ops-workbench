@@ -78,6 +78,23 @@ onMounted(() => store.fetchFiles())
     </div>
 
     <!-- 加载态 -->
+    <div class="file-tag-bar">
+      <button
+        class="file-smart-tag"
+        :class="{ 'file-smart-tag--active': !store.fileTagFilter }"
+        @click="store.setFileTagFilter('')"
+      >全部标签</button>
+      <button
+        v-for="(count, tag) in store.fileTagStats"
+        :key="tag"
+        class="file-smart-tag"
+        :class="{ 'file-smart-tag--active': store.fileTagFilter === tag }"
+        @click="store.setFileTagFilter(tag)"
+      >
+        {{ tag }} {{ count }}
+      </button>
+    </div>
+
     <div v-if="store.filesLoading" class="flex items-center justify-center py-8">
       <svg class="w-5 h-5 animate-spin text-yellow-400" fill="none" viewBox="0 0 24 24">
         <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
@@ -131,6 +148,9 @@ onMounted(() => store.fetchFiles())
             @click.stop
           >{{ file.name }}</a>
           <p v-else class="file-name truncate">{{ file.name }}</p>
+          <div class="file-row-tags">
+            <span v-for="tag in store.getFileTags(file)" :key="tag">{{ tag }}</span>
+          </div>
           <p class="file-meta">{{ formatSize(file.size) }} · {{ formatTime(file.mtime) }}</p>
         </div>
 
@@ -184,6 +204,47 @@ onMounted(() => store.fetchFiles())
   color: #fcd535;
   background: rgba(240, 185, 11, 0.12);
   border-color: rgba(240, 185, 11, 0.25);
+}
+
+.file-tag-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -4px 0 12px;
+}
+
+.file-smart-tag {
+  padding: 3px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 999px;
+  color: rgba(148, 163, 184, 0.62);
+  background: rgba(255, 255, 255, 0.035);
+  font-size: 10px;
+  font-weight: 700;
+  transition: all 0.15s ease;
+}
+
+.file-smart-tag:hover,
+.file-smart-tag--active {
+  color: #0f172a;
+  background: #f0b90b;
+  border-color: rgba(240, 185, 11, 0.45);
+}
+
+.file-row-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.file-row-tags span {
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: rgba(148, 163, 184, 0.68);
+  background: rgba(255, 255, 255, 0.045);
+  font-size: 9px;
+  font-weight: 700;
 }
 
 /* Checkbox */
