@@ -166,6 +166,74 @@
       </div>
 
       <!-- 批量队列 -->
+      <GlassCard class="!p-6" id="lightOpsKit">
+        <div class="light-kit__head">
+          <div>
+            <p class="kicker">Light Ops Kit</p>
+            <h2 class="section-title mb-1">轻量运营工具箱</h2>
+            <p class="section-copy">借鉴内容日历和批量运营工具，但只保留秒级可用的小功能，不默认触发重模型任务。</p>
+          </div>
+          <span class="meta-pill">0 heavy jobs</span>
+        </div>
+
+        <div class="light-kit">
+          <section class="light-panel light-panel--calendar">
+            <div class="light-panel__title">
+              <span>内容日历</span>
+              <small>本地排期草稿</small>
+            </div>
+            <div class="calendar-strip">
+              <article
+                v-for="slot in contentCalendar"
+                :key="slot.key"
+                class="calendar-slot"
+                :class="{ 'calendar-slot--today': slot.isToday }"
+              >
+                <strong>{{ slot.day }}</strong>
+                <span>{{ slot.weekday }}</span>
+                <p>{{ slot.action }}</p>
+              </article>
+            </div>
+          </section>
+
+          <section class="light-panel">
+            <div class="light-panel__title">
+              <span>短视频脚本</span>
+              <small>模板化生成</small>
+            </div>
+            <div class="script-grid">
+              <button
+                v-for="tpl in scriptTemplates"
+                :key="tpl.key"
+                class="script-card"
+                type="button"
+                @click="applyScriptTemplate(tpl)"
+              >
+                <strong>{{ tpl.title }}</strong>
+                <span>{{ tpl.desc }}</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="light-panel light-panel--checklist">
+            <div class="light-panel__title">
+              <span>发布检查</span>
+              <small>{{ publishChecklistDone }}/{{ publishChecklist.length }} 已完成</small>
+            </div>
+            <ul class="publish-checklist">
+              <li
+                v-for="item in publishChecklist"
+                :key="item.key"
+                :class="{ 'is-done': item.done }"
+              >
+                <span />
+                {{ item.label }}
+              </li>
+            </ul>
+          </section>
+        </div>
+      </GlassCard>
+
       <GlassCard class="!p-6" id="batchSection">
         <p class="kicker">Batch Queue</p>
         <h2 class="section-title mb-1">多主题批量生成队列</h2>
@@ -396,6 +464,12 @@ const lrcQueue = ref([])
 const lrcRunning = ref(false)
 let lrcTaskSeq = 0
 
+const scriptTemplates = [
+  { key: 'hook', title: '30 秒口播', desc: '开头钩子 + 3 个要点 + 行动引导', intro: '先用一句反常识观点抓住注意力。' },
+  { key: 'list', title: '清单型短视频', desc: '教程、避坑、复盘都能用', intro: '把主题拆成 3 到 5 个可执行步骤。' },
+  { key: 'story', title: '案例故事', desc: '问题、转折、结果、启发', intro: '从一个具体场景切入，减少空泛表达。' },
+]
+
 const statusMap = { pending: '待处理', running: '进行中', done: '已完成', failed: '失败' }
 
 const batchStats = computed(() => [
@@ -410,6 +484,32 @@ const lrcStats = computed(() => {
   const failed = lrcQueue.value.filter((item) => item.status === 'failed').length
   return { total, pending, done, failed }
 })
+
+const contentCalendar = computed(() => {
+  const actions = ['选题定稿', '脚本打磨', '封面制作', '发布复盘', '素材归档']
+  const base = new Date()
+  return Array.from({ length: 5 }, (_, index) => {
+    const date = new Date(base)
+    date.setDate(base.getDate() + index)
+    return {
+      key: date.toISOString().slice(0, 10),
+      day: `${date.getMonth() + 1}/${date.getDate()}`,
+      weekday: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][date.getDay()],
+      action: actions[index % actions.length],
+      isToday: index === 0,
+    }
+  })
+})
+
+const publishChecklist = computed(() => [
+  { key: 'title', label: '标题已填写', done: Boolean(store.publishForm.title?.trim()) },
+  { key: 'digest', label: '摘要已填写', done: Boolean(store.publishForm.digest?.trim()) },
+  { key: 'content', label: '正文已准备', done: (store.publishForm.content?.trim()?.length || 0) > 80 },
+  { key: 'cover', label: '封面已准备', done: Boolean(store.coverPreviewSrc || store.geminiPrompt?.trim()) },
+  { key: 'lrc', label: '字幕/LRC 可选', done: lrcStats.value.done > 0 },
+])
+
+const publishChecklistDone = computed(() => publishChecklist.value.filter((item) => item.done).length)
 
 function onContentFile(e) {
   const file = e.target.files?.[0]
@@ -596,6 +696,24 @@ function applyTemplate(tpl) {
   if (tpl.notes) store.composeForm.notes = tpl.notes
 }
 
+function applyScriptTemplate(tpl) {
+  const theme = store.composeForm.theme || store.publishForm.title || '当前选题'
+  const draft = [
+    `# ${theme} - ${tpl.title}`,
+    '',
+    `开场：${tpl.intro}`,
+    '',
+    '1. 痛点：用户现在最关心什么？',
+    '2. 关键信息：用一句话说清楚核心判断。',
+    '3. 操作建议：给出一个马上能做的动作。',
+    '4. 结尾：引导收藏、评论或私信领取资料。',
+  ].join('\n')
+  store.publishForm.content = draft
+  if (!store.publishForm.title) store.publishForm.title = `${theme}｜${tpl.title}`
+  if (!store.publishForm.digest) store.publishForm.digest = `${tpl.desc}，适合快速生成短视频口播草稿。`
+  store.publishForm.contentType = 'markdown'
+}
+
 function formatTime(ts) {
   if (!ts) return '-'
   try { return new Date(ts).toLocaleString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) }
@@ -613,6 +731,131 @@ function formatTime(ts) {
 .pipeline__sidebar { display: flex; flex-direction: column; gap: 16px; }
 .pipeline__main   { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .pipeline__right  { display: flex; flex-direction: column; gap: 16px; }
+
+.light-kit__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.light-kit {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr 0.9fr;
+  gap: 12px;
+}
+.light-panel {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid rgba(255,255,255,0.07);
+  border-radius: 16px;
+  background:
+    linear-gradient(135deg, rgba(255,255,255,0.055), rgba(255,255,255,0.018)),
+    rgba(15,23,42,0.32);
+}
+.light-panel__title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.light-panel__title span {
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+}
+.light-panel__title small {
+  color: rgba(148,163,184,0.58);
+  font-size: 11px;
+}
+.calendar-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+.calendar-slot {
+  min-height: 104px;
+  padding: 12px 10px;
+  border-radius: 14px;
+  background: rgba(255,255,255,0.035);
+  border: 1px solid rgba(255,255,255,0.055);
+}
+.calendar-slot--today {
+  background: linear-gradient(180deg, rgba(240,185,11,0.18), rgba(240,185,11,0.05));
+  border-color: rgba(240,185,11,0.28);
+}
+.calendar-slot strong {
+  display: block;
+  color: #fff;
+  font-size: 18px;
+  line-height: 1;
+}
+.calendar-slot span {
+  display: block;
+  margin-top: 6px;
+  color: rgba(148,163,184,0.64);
+  font-size: 11px;
+}
+.calendar-slot p {
+  margin-top: 14px;
+  color: #F0B90B;
+  font-size: 12px;
+  font-weight: 800;
+}
+.script-grid {
+  display: grid;
+  gap: 8px;
+}
+.script-card {
+  padding: 12px;
+  border: 1px solid rgba(255,255,255,0.07);
+  border-radius: 14px;
+  background: rgba(255,255,255,0.035);
+  text-align: left;
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+.script-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(240,185,11,0.28);
+  background: rgba(240,185,11,0.08);
+}
+.script-card strong {
+  display: block;
+  color: #fff;
+  font-size: 13px;
+}
+.script-card span {
+  display: block;
+  margin-top: 4px;
+  color: rgba(148,163,184,0.62);
+  font-size: 11px;
+}
+.publish-checklist {
+  display: grid;
+  gap: 8px;
+}
+.publish-checklist li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: rgba(148,163,184,0.72);
+  font-size: 12px;
+}
+.publish-checklist li span {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(148,163,184,0.22);
+  box-shadow: 0 0 0 4px rgba(148,163,184,0.05);
+}
+.publish-checklist li.is-done {
+  color: #c7f9df;
+}
+.publish-checklist li.is-done span {
+  background: #34d399;
+  box-shadow: 0 0 0 4px rgba(52,211,153,0.12);
+}
 
 .lrc-studio__head {
   display: flex;
@@ -797,14 +1040,19 @@ function formatTime(ts) {
 @media (max-width: 1200px) {
   .pipeline { grid-template-columns: 1fr; }
   .pipeline__sidebar, .pipeline__right { display: none; }
+  .light-kit { grid-template-columns: 1fr; }
   .lrc-studio { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 680px) {
   .lrc-studio__head,
+  .light-kit__head,
   .lrc-task {
     align-items: stretch;
     flex-direction: column;
+  }
+  .calendar-strip {
+    grid-template-columns: 1fr;
   }
   .lrc-task__side {
     justify-content: space-between;
