@@ -33,7 +33,7 @@
       <!-- 新媒体：Dashboard -->
       <DashboardView v-if="ws.activeScene === 'investment' && ws.isDashboard" />
       <!-- 新媒体：Pipeline (旧 WorkspaceViewA) -->
-      <PipelineView v-else-if="ws.isPipeline" />
+      <PipelineView v-else-if="ws.isPipeline || ws.activePage === 'lrc-studio'" />
       <!-- Cover -->
       <CoverView v-else-if="ws.activePage === 'cover'" />
       <!-- Files（个人库 — 两个场景共用） -->

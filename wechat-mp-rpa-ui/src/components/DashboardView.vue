@@ -99,6 +99,15 @@ function formatSize(bytes) {
         <p class="text-sm font-semibold text-primary">开始写作</p>
         <p class="text-[11px] mt-0.5 text-secondary">选题 → 生成 → 发布</p>
       </button>
+      <button class="dashboard__shortcut glass-card dashboard__shortcut--lrc" @click="ws.setPage('lrc-studio')">
+        <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2" style="background: rgba(34,211,238,0.1);">
+          <svg class="w-5 h-5" style="color: #22d3ee;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 9l10.5-3m0 0v10.5M19.5 6L9 9m0 0v8.25A2.25 2.25 0 016.75 19.5h0A2.25 2.25 0 014.5 17.25h0A2.25 2.25 0 016.75 15h.75A1.5 1.5 0 009 13.5V9z"/>
+          </svg>
+        </div>
+        <p class="text-sm font-semibold text-primary">LRC 转写</p>
+        <p class="text-[11px] mt-0.5 text-secondary">视频/音频批量生成歌词</p>
+      </button>
       <button class="dashboard__shortcut glass-card" @click="ws.setPage('cover')">
         <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2" style="background: rgba(59,130,246,0.1);">
           <svg class="w-5 h-5" style="color: #60a5fa;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -255,6 +264,24 @@ function formatSize(bytes) {
 .dashboard__shortcut:hover {
   transform: translateY(-2px);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+}
+.dashboard__shortcut--lrc {
+  position: relative;
+  overflow: hidden;
+  border-color: rgba(34, 211, 238, 0.18) !important;
+}
+.dashboard__shortcut--lrc::after {
+  content: "NEW";
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: #082f49;
+  background: linear-gradient(135deg, #67e8f9, #fcd34d);
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
 }
 
 /* ── 双栏网格 ── */
