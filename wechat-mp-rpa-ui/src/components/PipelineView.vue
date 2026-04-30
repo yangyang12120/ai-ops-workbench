@@ -209,6 +209,79 @@
         </div>
       </GlassCard>
 
+      <!-- 视频/音频转 LRC -->
+      <GlassCard class="!p-6" id="lrcStudio">
+        <div class="lrc-studio__head">
+          <div>
+            <p class="kicker">Media Lyrics</p>
+            <h2 class="section-title mb-1">视频/音频转 LRC</h2>
+            <p class="section-copy">批量文件由前端逐一排队，后端每次只处理一个文件，降低内存和 CPU 峰值。</p>
+          </div>
+          <span class="meta-pill">{{ lrcStats.done }}/{{ lrcStats.total }} 已完成</span>
+        </div>
+
+        <div class="lrc-studio">
+          <label
+            class="lrc-studio__drop"
+            :class="{ 'is-busy': lrcRunning }"
+          >
+            <input
+              ref="lrcFileInput"
+              type="file"
+              accept="audio/*,video/*"
+              multiple
+              hidden
+              :disabled="lrcRunning"
+              @change="onLrcFiles"
+            />
+            <span class="lrc-studio__mark">LRC</span>
+            <strong>{{ lrcQueue.length ? `${lrcQueue.length} 个文件已入队` : '选择音频或视频文件' }}</strong>
+            <small>支持多选；视频会在服务端抽离音频后生成时间轴歌词。</small>
+          </label>
+
+          <div class="lrc-studio__ops">
+            <div class="lrc-studio__stats">
+              <article>
+                <span>等待</span>
+                <strong>{{ lrcStats.pending }}</strong>
+              </article>
+              <article>
+                <span>成功</span>
+                <strong>{{ lrcStats.done }}</strong>
+              </article>
+              <article>
+                <span>失败</span>
+                <strong>{{ lrcStats.failed }}</strong>
+              </article>
+            </div>
+            <div class="lrc-studio__actions">
+              <button class="btn-primary text-xs" :disabled="!lrcQueue.length || lrcRunning" @click="runLrcQueue">
+                {{ lrcRunning ? '队列处理中…' : '开始生成 LRC' }}
+              </button>
+              <button class="btn-secondary text-xs" :disabled="!lrcStats.done" @click="downloadAllLrc">下载全部</button>
+              <button class="btn-ghost text-xs" :disabled="lrcRunning && !lrcQueue.length" @click="clearLrcQueue">清空</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="lrc-queue">
+          <article v-for="task in lrcQueue" :key="task.id" class="lrc-task">
+            <div class="lrc-task__main">
+              <span class="lrc-task__type">{{ task.kind }}</span>
+              <div class="min-w-0">
+                <strong>{{ task.name }}</strong>
+                <p>{{ task.message || `${formatBytes(task.size)} · ${task.statusLabel}` }}</p>
+              </div>
+            </div>
+            <div class="lrc-task__side">
+              <span class="lrc-task__status" :class="`is-${task.status}`">{{ task.statusLabel }}</span>
+              <button class="btn-ghost-sm" :disabled="!task.lrc" @click="downloadLrc(task)">下载</button>
+            </div>
+          </article>
+          <p v-if="!lrcQueue.length" class="lrc-queue__empty">选择文件后会在这里看到逐个处理的进度。</p>
+        </div>
+      </GlassCard>
+
       <!-- 排版发布 -->
       <GlassCard class="!p-6" id="publishStudio">
         <p class="kicker">Publish</p>
@@ -318,6 +391,10 @@ const publishBusy = ref(false)
 const loginLoading = ref(false)
 const geminiLoginLoading = ref(false)
 const batchThemesText = ref('')
+const lrcFileInput = ref(null)
+const lrcQueue = ref([])
+const lrcRunning = ref(false)
+let lrcTaskSeq = 0
 
 const statusMap = { pending: '待处理', running: '进行中', done: '已完成', failed: '失败' }
 
@@ -326,6 +403,13 @@ const batchStats = computed(() => [
   { label: '进行中', value: store.batchRunningCount },
   { label: '已完成', value: store.batchDoneCount },
 ])
+const lrcStats = computed(() => {
+  const total = lrcQueue.value.length
+  const pending = lrcQueue.value.filter((item) => item.status === 'pending').length
+  const done = lrcQueue.value.filter((item) => item.status === 'done').length
+  const failed = lrcQueue.value.filter((item) => item.status === 'failed').length
+  return { total, pending, done, failed }
+})
 
 function onContentFile(e) {
   const file = e.target.files?.[0]
@@ -410,6 +494,99 @@ async function runBatch() {
 function stopBatch() { store.batchStopRequested = true }
 function clearBatch() { store.batchQueue.splice(0) }
 
+function mediaKind(file) {
+  if (file.type.startsWith('video/')) return 'VIDEO'
+  if (file.type.startsWith('audio/')) return 'AUDIO'
+  const ext = file.name.split('.').pop()?.toLowerCase()
+  return ['mp4', 'mov', 'mkv', 'avi', 'webm', 'wmv', 'm4v'].includes(ext) ? 'VIDEO' : 'AUDIO'
+}
+
+function formatBytes(bytes = 0) {
+  if (!bytes) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB']
+  const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
+  return `${(bytes / (1024 ** index)).toFixed(index ? 1 : 0)} ${units[index]}`
+}
+
+function lrcBaseName(name = 'media') {
+  return (name.replace(/\.[^.]+$/, '') || 'media').replace(/[\\/:*?"<>|]/g, '_')
+}
+
+function onLrcFiles(event) {
+  const files = Array.from(event.target.files || [])
+  event.target.value = ''
+  if (!files.length) return
+  lrcQueue.value = files.map((file) => ({
+    id: ++lrcTaskSeq,
+    file,
+    name: file.name,
+    size: file.size,
+    kind: mediaKind(file),
+    status: 'pending',
+    statusLabel: '等待处理',
+    message: '',
+    lrc: '',
+    lrcFilename: `${lrcBaseName(file.name)}.lrc`,
+  }))
+}
+
+async function runLrcQueue() {
+  if (lrcRunning.value || !lrcQueue.value.length) return
+  lrcRunning.value = true
+  for (const task of lrcQueue.value) {
+    if (task.status === 'done') continue
+    task.status = 'running'
+    task.statusLabel = '识别中'
+    task.message = task.kind === 'VIDEO' ? '正在抽离音频并生成 LRC' : '正在生成 LRC'
+    const formData = new FormData()
+    formData.append('file', task.file)
+    try {
+      const res = await fetch('/api/v1/media/lrc', { method: 'POST', body: formData })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.ok) throw new Error(data.error || data.message || `HTTP ${res.status}`)
+      task.status = 'done'
+      task.statusLabel = '已完成'
+      task.message = `${data.model || 'AI'} · ${(data.segments || []).length || 1} 段时间轴`
+      task.lrc = data.lrc
+      task.lrcFilename = data.lrcFilename || `${lrcBaseName(task.name)}.lrc`
+    } catch (error) {
+      task.status = 'failed'
+      task.statusLabel = '失败'
+      task.message = error?.message || '生成失败'
+    }
+  }
+  lrcRunning.value = false
+}
+
+function downloadBlob(filename, content) {
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+}
+
+function downloadLrc(task) {
+  if (!task?.lrc) return
+  downloadBlob(task.lrcFilename || `${lrcBaseName(task.name)}.lrc`, task.lrc)
+}
+
+function downloadAllLrc() {
+  lrcQueue.value.filter((task) => task.lrc).forEach((task, index) => {
+    setTimeout(() => downloadLrc(task), index * 180)
+  })
+}
+
+function clearLrcQueue() {
+  if (lrcRunning.value) return
+  lrcQueue.value = []
+  if (lrcFileInput.value) lrcFileInput.value.value = ''
+}
+
 function applyTemplate(tpl) {
   store.activeTemplateId = tpl.id
   if (tpl.audience) store.composeForm.audience = tpl.audience
@@ -437,8 +614,203 @@ function formatTime(ts) {
 .pipeline__main   { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .pipeline__right  { display: flex; flex-direction: column; gap: 16px; }
 
+.lrc-studio__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.lrc-studio {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(280px, 0.9fr);
+  gap: 14px;
+}
+.lrc-studio__drop {
+  min-height: 150px;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 8px;
+  padding: 22px;
+  border: 1px dashed rgba(240,185,11,0.28);
+  border-radius: 8px;
+  background:
+    linear-gradient(135deg, rgba(240,185,11,0.08), rgba(255,255,255,0.03)),
+    rgba(15,23,42,0.38);
+  cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+.lrc-studio__drop:hover {
+  border-color: rgba(240,185,11,0.55);
+  background:
+    linear-gradient(135deg, rgba(240,185,11,0.12), rgba(255,255,255,0.04)),
+    rgba(15,23,42,0.45);
+}
+.lrc-studio__drop.is-busy {
+  cursor: wait;
+  opacity: 0.72;
+}
+.lrc-studio__mark {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  color: #111827;
+  background: #F0B90B;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0;
+}
+.lrc-studio__drop strong {
+  color: #fff;
+  font-size: 15px;
+}
+.lrc-studio__drop small {
+  max-width: 360px;
+  color: rgba(148,163,184,0.72);
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.lrc-studio__ops {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.lrc-studio__stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.lrc-studio__stats article {
+  min-height: 70px;
+  padding: 12px;
+  border-radius: 8px;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.07);
+}
+.lrc-studio__stats span {
+  display: block;
+  color: rgba(148,163,184,0.62);
+  font-size: 11px;
+}
+.lrc-studio__stats strong {
+  display: block;
+  margin-top: 8px;
+  color: #fff;
+  font-size: 24px;
+  line-height: 1;
+}
+.lrc-studio__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lrc-queue {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+.lrc-task {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 8px;
+  background: rgba(255,255,255,0.035);
+  border: 1px solid rgba(255,255,255,0.06);
+}
+.lrc-task__main {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.lrc-task__type {
+  flex: none;
+  width: 48px;
+  padding: 4px 0;
+  border-radius: 6px;
+  color: #F0B90B;
+  background: rgba(240,185,11,0.1);
+  border: 1px solid rgba(240,185,11,0.18);
+  font-size: 10px;
+  font-weight: 900;
+  text-align: center;
+}
+.lrc-task strong {
+  display: block;
+  max-width: 520px;
+  overflow: hidden;
+  color: #fff;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lrc-task p {
+  margin: 2px 0 0;
+  color: rgba(148,163,184,0.58);
+  font-size: 12px;
+}
+.lrc-task__side {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lrc-task__status {
+  min-width: 62px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  color: rgba(148,163,184,0.8);
+  background: rgba(148,163,184,0.1);
+  font-size: 11px;
+  font-weight: 800;
+  text-align: center;
+}
+.lrc-task__status.is-running {
+  color: #F0B90B;
+  background: rgba(240,185,11,0.12);
+}
+.lrc-task__status.is-done {
+  color: #34d399;
+  background: rgba(52,211,153,0.12);
+}
+.lrc-task__status.is-failed {
+  color: #fb7185;
+  background: rgba(251,113,133,0.12);
+}
+.lrc-queue__empty {
+  padding: 18px;
+  border-radius: 8px;
+  color: rgba(148,163,184,0.5);
+  background: rgba(255,255,255,0.03);
+  border: 1px solid rgba(255,255,255,0.05);
+  text-align: center;
+  font-size: 12px;
+}
+
 @media (max-width: 1200px) {
   .pipeline { grid-template-columns: 1fr; }
   .pipeline__sidebar, .pipeline__right { display: none; }
+  .lrc-studio { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 680px) {
+  .lrc-studio__head,
+  .lrc-task {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .lrc-task__side {
+    justify-content: space-between;
+  }
+  .lrc-studio__stats {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

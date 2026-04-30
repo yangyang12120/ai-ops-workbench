@@ -3,6 +3,9 @@ import ExcelJS from "exceljs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
+import os from "node:os";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import mammoth from "mammoth";
 import multer from "multer";
 import dotenv from "dotenv";
@@ -50,6 +53,8 @@ const FEISHU_SHARE_HOME_URL = process.env.FEISHU_SHARE_HOME_URL || "https://your
 
 const app = express();
 const upload = multer({ dest: uploadsDir, limits: { fileSize: 15 * 1024 * 1024 } });
+const mediaUpload = multer({ dest: uploadsDir, limits: { fileSize: 500 * 1024 * 1024 } });
+const execFileAsync = promisify(execFile);
 
 const state = {
   activeTask: null,
@@ -2468,6 +2473,159 @@ async function handleAiExtractStream(req, res) {
 }
 
 app.post("/api/v1/ai/extract", handleAiExtractStream);
+
+const AUDIO_EXTS = new Set([".mp3", ".m4a", ".wav", ".aac", ".flac", ".ogg", ".oga", ".webm", ".mp4"]);
+const VIDEO_EXTS = new Set([".mp4", ".mov", ".mkv", ".avi", ".webm", ".wmv", ".flv", ".m4v"]);
+
+function mediaKindFromUpload(file) {
+  const mime = ensureString(file?.mimetype).toLowerCase();
+  const ext = path.extname(decodePossiblyMojibakeFilename(file?.originalname || "")).toLowerCase();
+  if (mime.startsWith("video/") || VIDEO_EXTS.has(ext)) return "video";
+  if (mime.startsWith("audio/") || AUDIO_EXTS.has(ext)) return "audio";
+  return "unknown";
+}
+
+function formatLrcTimestamp(seconds = 0) {
+  const safeSeconds = Math.max(0, Number(seconds) || 0);
+  const minutes = Math.floor(safeSeconds / 60);
+  const rest = safeSeconds - minutes * 60;
+  return `[${String(minutes).padStart(2, "0")}:${rest.toFixed(2).padStart(5, "0")}]`;
+}
+
+function buildLrcFromTranscription(result = {}, title = "") {
+  const lines = [
+    "[by:Content-Ops-AI]",
+    `[ti:${decodePossiblyMojibakeFilename(title || "media-transcription")}]`,
+    "",
+  ];
+  const segments = Array.isArray(result.segments) ? result.segments : [];
+  if (segments.length) {
+    for (const segment of segments) {
+      const text = normalizeImportedText(segment?.text || "").trim();
+      if (!text) continue;
+      lines.push(`${formatLrcTimestamp(segment.start)}${text}`);
+    }
+  } else {
+    const text = normalizeImportedText(result.text || "").trim();
+    if (text) lines.push(`${formatLrcTimestamp(0)}${text}`);
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+async function extractAudioFromVideo(inputPath, originalName) {
+  const ffmpegBin = process.env.FFMPEG_PATH || "ffmpeg";
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "media-lrc-"));
+  const outputPath = path.join(tempDir, `${sanitizeName(path.parse(originalName).name) || "audio"}.mp3`);
+  try {
+    await execFileAsync(ffmpegBin, [
+      "-y",
+      "-i", inputPath,
+      "-vn",
+      "-ac", "1",
+      "-ar", "16000",
+      "-b:a", "96k",
+      outputPath,
+    ], { windowsHide: true, timeout: 15 * 60 * 1000 });
+    return { audioPath: outputPath, cleanupDir: tempDir };
+  } catch (error) {
+    await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
+    throw new Error(`视频抽音频失败，请确认服务器已安装 ffmpeg 或配置 FFMPEG_PATH。${error.message}`);
+  }
+}
+
+async function transcribeAudioToLrc(audioPath, originalName, mimeType = "audio/mpeg") {
+  if (!OPENAI_API_KEY) {
+    throw new Error("OPENAI_API_KEY not configured");
+  }
+  const baseUrl = OPENAI_BASE_URL || "https://api.openai.com/v1";
+  const audioModel = process.env.OPENAI_AUDIO_MODEL || "whisper-1";
+  const audioBuffer = await fs.readFile(audioPath);
+  const form = new FormData();
+  form.append("file", new Blob([audioBuffer], { type: mimeType || "audio/mpeg" }), originalName || "audio.mp3");
+  form.append("model", audioModel);
+  form.append("response_format", "verbose_json");
+  form.append("timestamp_granularities[]", "segment");
+
+  let transcriptionRes = await fetch(`${baseUrl}/audio/transcriptions`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${OPENAI_API_KEY}` },
+    body: form,
+    signal: AbortSignal.timeout(Number(process.env.AUDIO_TRANSCRIBE_TIMEOUT_MS || 20 * 60 * 1000)),
+  });
+
+  if (!transcriptionRes.ok) {
+    const firstError = await transcriptionRes.text().catch(() => "");
+    const retryForm = new FormData();
+    retryForm.append("file", new Blob([audioBuffer], { type: mimeType || "audio/mpeg" }), originalName || "audio.mp3");
+    retryForm.append("model", audioModel);
+    retryForm.append("response_format", "verbose_json");
+    transcriptionRes = await fetch(`${baseUrl}/audio/transcriptions`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${OPENAI_API_KEY}` },
+      body: retryForm,
+      signal: AbortSignal.timeout(Number(process.env.AUDIO_TRANSCRIBE_TIMEOUT_MS || 20 * 60 * 1000)),
+    });
+    if (!transcriptionRes.ok) {
+      const retryError = await transcriptionRes.text().catch(() => "");
+      throw new Error(`音频识别接口失败：${transcriptionRes.status} ${retryError || firstError}`);
+    }
+  }
+
+  const data = await transcriptionRes.json();
+  return {
+    model: audioModel,
+    lrc: buildLrcFromTranscription(data, originalName),
+    text: normalizeImportedText(data.text || ""),
+    segments: Array.isArray(data.segments) ? data.segments : [],
+  };
+}
+
+app.post("/api/v1/media/lrc", mediaUpload.single("file"), async (req, res) => {
+  const file = req.file;
+  if (!file) {
+    return res.status(400).json({ ok: false, status: "error", error: "No media file uploaded" });
+  }
+
+  const originalName = decodePossiblyMojibakeFilename(file.originalname || file.filename || "media");
+  const kind = mediaKindFromUpload(file);
+  let inputPath = file.path;
+  let extracted = null;
+
+  try {
+    if (kind === "unknown") {
+      throw new Error("仅支持常见音频/视频文件");
+    }
+    if (kind === "video") {
+      extracted = await extractAudioFromVideo(file.path, originalName);
+      inputPath = extracted.audioPath;
+    }
+    const result = await transcribeAudioToLrc(inputPath, originalName, kind === "video" ? "audio/mpeg" : file.mimetype);
+    const baseName = sanitizeName(path.parse(originalName).name) || "media";
+    return res.json({
+      ok: true,
+      status: "success",
+      filename: originalName,
+      lrcFilename: `${baseName}.lrc`,
+      sourceType: kind,
+      model: result.model,
+      text: result.text,
+      lrc: result.lrc,
+      segments: result.segments,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      ok: false,
+      status: "error",
+      filename: originalName,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  } finally {
+    await fs.rm(file.path, { force: true }).catch(() => {});
+    if (extracted?.cleanupDir) {
+      await fs.rm(extracted.cleanupDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+});
 
 app.post("/api/ai/chat", async (req, res) => {
   // ── SSE 响应头 ──
