@@ -41,8 +41,10 @@ if (location.pathname === '/login') {
     app.directive('ripple', vRipple)
 
     const ws = useWorkspaceStore()
-    if (serverActiveScene) {
-      ws.initSceneFromServer(serverActiveScene)
+    // 优先使用后端场景，否则从 localStorage 读取登录时选择的场景
+    const sceneToUse = serverActiveScene || localStorage.getItem('xy_login_scene')
+    if (sceneToUse) {
+      ws.initSceneFromServer(sceneToUse)
     }
 
     watchEffect(() => {

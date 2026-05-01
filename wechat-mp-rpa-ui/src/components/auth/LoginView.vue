@@ -62,6 +62,55 @@
           <p>登录后继续使用内容运营工作台</p>
         </div>
 
+        <!-- 场景选择器 -->
+        <div class="lv__scene-group">
+          <label class="lv__scene-label">选择板块</label>
+          <div class="lv__scene-options">
+            <button
+              type="button"
+              class="lv__scene-card"
+              :class="{ 'lv__scene-card--active': selectedScene === 'investment' }"
+              @click="selectedScene = 'investment'"
+            >
+              <span class="lv__scene-icon lv__scene-icon--gold">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z"/>
+                </svg>
+              </span>
+              <span class="lv__scene-info">
+                <strong>新媒体运营</strong>
+                <span>内容创作 · 封面引擎 · 发布流水线</span>
+              </span>
+              <span class="lv__scene-check">
+                <svg v-if="selectedScene === 'investment'" viewBox="0 0 16 16" fill="none">
+                  <path d="M3 8l3.5 3.5L13 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </span>
+            </button>
+            <button
+              type="button"
+              class="lv__scene-card"
+              :class="{ 'lv__scene-card--active': selectedScene === 'operation' }"
+              @click="selectedScene = 'operation'"
+            >
+              <span class="lv__scene-icon lv__scene-icon--green">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/>
+                </svg>
+              </span>
+              <span class="lv__scene-info">
+                <strong>舆情公关</strong>
+                <span>危机雷达 · SOP 引擎 · 舆情监测</span>
+              </span>
+              <span class="lv__scene-check">
+                <svg v-if="selectedScene === 'operation'" viewBox="0 0 16 16" fill="none">
+                  <path d="M3 8l3.5 3.5L13 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </span>
+            </button>
+          </div>
+        </div>
+
         <!-- 表单 -->
         <form @submit.prevent="handleLogin" class="lv__form">
           <div class="lv__field">
@@ -151,6 +200,7 @@
 import { ref, onMounted } from 'vue'
 
 const STORAGE_KEY = 'xy_login_remember'
+const SCENE_KEY = 'xy_login_scene'
 
 const username = ref('')
 const password = ref('')
@@ -158,8 +208,9 @@ const rememberMe = ref(false)
 const showPwd = ref(false)
 const loading = ref(false)
 const errorMsg = ref('')
+const selectedScene = ref('operation')
 
-// 页面加载时读取记住的凭据
+// 页面加载时读取记住的凭据和上次选择的场景
 onMounted(() => {
   try {
     const saved = localStorage.getItem(STORAGE_KEY)
@@ -168,6 +219,10 @@ onMounted(() => {
       username.value = u || ''
       password.value = p || ''
       rememberMe.value = true
+    }
+    const savedScene = localStorage.getItem(SCENE_KEY)
+    if (savedScene === 'investment' || savedScene === 'operation') {
+      selectedScene.value = savedScene
     }
   } catch {}
 })
@@ -196,6 +251,15 @@ async function handleLogin() {
       } else {
         localStorage.removeItem(STORAGE_KEY)
       }
+      // 保存场景偏好到 localStorage
+      localStorage.setItem(SCENE_KEY, selectedScene.value)
+      // 同步场景偏好到后端
+      fetch('/api/v1/ui-preferences', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sceneId: selectedScene.value }),
+        credentials: 'include',
+      }).catch(() => {})
       const params = new URLSearchParams(location.search)
       location.href = params.get('redirect') || '/'
     } else {
@@ -498,7 +562,7 @@ async function handleLogin() {
 
 /* 表单标题 */
 .lv__form-head {
-  margin-bottom: 28px;
+  margin-bottom: 20px;
   text-align: center;
 }
 .lv__form-head h2 {
@@ -512,6 +576,106 @@ async function handleLogin() {
   font-size: 14px;
   color: #848e9c;
   margin: 0;
+}
+
+/* ── 场景选择器 ──────────────────────────────────────── */
+.lv__scene-group {
+  margin-bottom: 20px;
+}
+.lv__scene-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  letter-spacing: 0.03em;
+  margin-bottom: 8px;
+}
+.lv__scene-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lv__scene-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(0, 0, 0, 0.08);
+  background: #f8fafb;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  text-align: left;
+  font-family: inherit;
+}
+.lv__scene-card:hover {
+  border-color: rgba(0, 0, 0, 0.15);
+  background: #fff;
+  transform: translateY(-1px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+.lv__scene-card--active {
+  border-color: var(--color-success);
+  background: rgba(14, 203, 129, 0.06);
+  box-shadow: 0 0 0 3px rgba(14, 203, 129, 0.1);
+}
+.lv__scene-card--active:hover {
+  border-color: var(--color-success);
+  background: rgba(14, 203, 129, 0.08);
+}
+.lv__scene-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.lv__scene-icon--gold {
+  background: rgba(240, 185, 11, 0.12);
+  color: #c9a400;
+}
+.lv__scene-icon--green {
+  background: rgba(14, 203, 129, 0.12);
+  color: #0ab874;
+}
+.lv__scene-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lv__scene-info strong {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.lv__scene-info span {
+  font-size: 12px;
+  color: #848e9c;
+}
+.lv__scene-check {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(0, 0, 0, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: all 0.2s ease;
+}
+.lv__scene-check svg {
+  width: 12px;
+  height: 12px;
+  color: white;
+}
+.lv__scene-card--active .lv__scene-check {
+  background: var(--color-success);
+  border-color: var(--color-success);
+  box-shadow: 0 0 8px rgba(14, 203, 129, 0.3);
 }
 
 /* 表单字段 */

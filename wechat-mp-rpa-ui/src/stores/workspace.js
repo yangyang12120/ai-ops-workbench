@@ -148,6 +148,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (sceneSwitching) return
     if (SCENES[activeSceneFromServer] && activeScene.value !== activeSceneFromServer) {
       activeScene.value = activeSceneFromServer
+      // 同步重置页面到新场景的默认页，避免场景与页面不匹配
+      const defaultPage = SCENES[activeSceneFromServer].nav?.[0]?.key
+      if (defaultPage) activePage.value = defaultPage
     }
   }
 
