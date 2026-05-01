@@ -13,6 +13,10 @@ const previewOpen = ref(false)
 const previewFiles = ref([])
 const previewIndex = ref(0)
 
+const viewerOpen = ref(false)
+const viewerUrl = ref('')
+const viewerTitle = ref('')
+
 const uploading = ref(false)
 const uploadResult = ref(null)
 const fileInputRef = ref(null)
@@ -53,6 +57,13 @@ function openFilePreview(file) {
   previewFiles.value = [{ name: file.name, url: file.url, type: typeMap[file.type] || 'other' }]
   previewIndex.value = 0
   previewOpen.value = true
+}
+
+function openFileViewer(file) {
+  const url = file.viewUrl || `/api/v1/files/view?url=${encodeURIComponent(file.url || file.id)}`
+  viewerUrl.value = url
+  viewerTitle.value = file.name || '文件查看'
+  viewerOpen.value = true
 }
 
 function openAiCockpit() {
@@ -170,7 +181,7 @@ watch(
         </div>
       </div>
 
-      <FileListPanel @preview="openFilePreview" />
+      <FileListPanel @preview="openFilePreview" @view="openFileViewer" />
     </GlassCard>
 
     <ImmersivePreview
@@ -179,6 +190,30 @@ watch(
       :current-index="previewIndex"
       @close="previewOpen = false"
     />
+
+    <!-- 文档在线查看器 -->
+    <Teleport to="body">
+      <Transition name="preview-fade">
+        <div v-if="viewerOpen" class="preview-overlay" @click.self="viewerOpen = false">
+          <div class="preview-toolbar">
+            <div class="flex items-center gap-2">
+              <span class="preview-toolbar__filename">{{ viewerTitle }}</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <a :href="viewerUrl" target="_blank" class="preview-toolbar__btn" title="新窗口打开">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
+              </a>
+              <button class="preview-toolbar__btn" @click="viewerOpen = false" title="关闭">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="preview-content">
+            <iframe :src="viewerUrl" class="preview-pdf" frameborder="0" />
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
 
     <AiCockpit />
 

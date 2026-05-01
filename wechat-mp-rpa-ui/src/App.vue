@@ -55,6 +55,8 @@
       <SopKanban v-else-if="ws.activePage === 'kanban'" />
       <!-- 舆情公关：培训文档库（复用 FilesView） -->
       <FilesView v-else-if="ws.activePage === 'training-vault'" />
+      <!-- 舆情公关：媒体转写 -->
+      <MediaTranscriber v-else-if="ws.activePage === 'media-transcribe'" />
     </div>
   </Transition>
 
@@ -95,6 +97,7 @@ const PrManagementWorkbench = defineAsyncComponent(() => import('./components/sc
 const SopEngine = defineAsyncComponent(() => import('./components/scene-operation/SopEngine.vue'))
 const SopKanban = defineAsyncComponent(() => import('./components/scene-operation/SopKanban.vue'))
 const DashboardOperation = defineAsyncComponent(() => import('./components/scene-operation/DashboardOperation.vue'))
+const MediaTranscriber = defineAsyncComponent(() => import('./components/scene-operation/MediaTranscriber.vue'))
 
 const store = useAppStore()
 const ws = useWorkspaceStore()

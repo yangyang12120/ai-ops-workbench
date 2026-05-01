@@ -34,6 +34,8 @@ import DocEditorFeishuBindModal from './DocEditorFeishuBindModal.vue'
 import DocEditorImportOverview from './DocEditorImportOverview.vue'
 import DocEditorSidebar from './DocEditorSidebar.vue'
 import DocEditorWorkspaceHero from './DocEditorWorkspaceHero.vue'
+import FeishuWebhookPanel from './FeishuWebhookPanel.vue'
+import FeishuWikiManager from './FeishuWikiManager.vue'
 
 // ── 文档列表数据 ──────────────────────────────────────────────
 const docs = ref([])
@@ -54,6 +56,9 @@ const newDocTitle = ref('')
 const showBindModal = ref(false)
 const feishuDocUrl = ref('')
 const binding = ref(false) // 绑定中 loading 状态
+
+// ── 工具面板切换 ────────────────────────────────────────────────
+const activeToolPanel = ref('') // '' | 'webhook' | 'wiki'
 
 // 知识库批量绑定状态
 const wikiParsing = ref(false)        // 正在解析知识库链接
@@ -971,6 +976,21 @@ watch(showBindModal, async (open) => {
   stopFeishuShareSessionPolling()
 })
 
+// ── Wiki 批量绑定完成回调 ──
+function onWikiDocsBound(boundDocs) {
+  if (Array.isArray(boundDocs)) {
+    for (const doc of boundDocs) {
+      if (doc && !docs.value.find(d => d.id === doc.id)) {
+        docs.value.unshift(doc)
+      }
+    }
+    if (boundDocs.length && boundDocs[0]?.id) {
+      selectDoc(boundDocs[0].id)
+    }
+  }
+  activeToolPanel.value = ''
+}
+
 onBeforeUnmount(() => {
   if (saveTimer) clearTimeout(saveTimer)
   if (sseSource) sseSource.close()
@@ -1000,6 +1020,24 @@ onBeforeUnmount(() => {
       @delete-doc="deleteDoc"
     />
 
+    <!-- ═══ 工具面板（Webhook / Wiki 管理） ═══ -->
+    <Transition name="shared-axis-x">
+      <div v-if="activeToolPanel" class="doc-editor__tool-panel">
+        <div class="doc-editor__tool-panel-header">
+          <button class="doc-editor__tool-panel-close" @click="activeToolPanel = ''">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+          </button>
+          <span class="text-xs font-semibold text-secondary">
+            {{ activeToolPanel === 'webhook' ? 'Webhook 配置' : '知识库导入' }}
+          </span>
+        </div>
+        <div class="doc-editor__tool-panel-body">
+          <FeishuWebhookPanel v-if="activeToolPanel === 'webhook'" />
+          <FeishuWikiManager v-else-if="activeToolPanel === 'wiki'" @bound="onWikiDocsBound" />
+        </div>
+      </div>
+    </Transition>
+
         <main class="doc-editor__main">
       <DocEditorWorkspaceHero
         :active-doc="activeDoc"
@@ -1011,6 +1049,8 @@ onBeforeUnmount(() => {
         @open-bind="showBindModal = true"
         @open-new-doc="showNewDocModal = true"
         @sync="syncFromFeishu()"
+        @open-webhook="activeToolPanel = 'webhook'"
+        @open-wiki="activeToolPanel = 'wiki'"
       />
 
       <template v-if="activeDoc">
@@ -1234,6 +1274,46 @@ onBeforeUnmount(() => {
   display: flex;
   height: 100%;
   gap: 0;
+}
+
+/* ── 工具面板（Webhook / Wiki） ─────────────── */
+.doc-editor__tool-panel {
+  width: 380px;
+  min-width: 380px;
+  border-right: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+  overflow-y: auto;
+}
+.doc-editor__tool-panel-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.doc-editor__tool-panel-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s ease;
+}
+.doc-editor__tool-panel-close:hover {
+  background: var(--state-layer-hover);
+  color: var(--text-primary);
+}
+.doc-editor__tool-panel-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
 }
 
 /* ── 左侧文档列表 ────────────────────────────── */

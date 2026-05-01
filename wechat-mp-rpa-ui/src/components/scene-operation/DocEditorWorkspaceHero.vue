@@ -8,7 +8,7 @@ const props = defineProps({
   syncing: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['open-bind', 'open-new-doc', 'sync'])
+const emit = defineEmits(['open-bind', 'open-new-doc', 'sync', 'open-webhook', 'open-wiki'])
 </script>
 
 <template>
@@ -23,6 +23,12 @@ const emit = defineEmits(['open-bind', 'open-new-doc', 'sync'])
         </button>
         <button class="doc-editor__action-btn" type="button" @click="emit('open-new-doc')">
           新建本地文档
+        </button>
+        <button class="doc-editor__action-btn" type="button" @click="emit('open-wiki')">
+          知识库批量导入
+        </button>
+        <button class="doc-editor__action-btn" type="button" @click="emit('open-webhook')">
+          Webhook 配置
         </button>
       </div>
     </div>
