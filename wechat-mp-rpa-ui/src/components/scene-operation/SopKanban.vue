@@ -58,14 +58,8 @@ const latestSyncAt = ref('')
 const showImportPanel = ref(false)
 const importSopId = ref('')
 const addingCol = ref('')
-const viewMode = ref('board')
 
 const newCard = reactive({ title: '', owner: '待分配', priority: 'mid', area: 'operations', tag: '手动任务' })
-const VIEW_MODES = [
-  { key: 'board', label: '看板' },
-  { key: 'calendar', label: '日历' },
-  { key: 'table', label: '表格' },
-]
 
 const stats = computed(() => {
   const counts = Object.fromEntries(COLUMNS.map((item) => [item.key, 0]))
@@ -77,24 +71,6 @@ const stats = computed(() => {
 const pendingCards = computed(() => cards.value.filter((card) => card.col !== 'done'))
 const filteredCards = computed(() => cards.value.filter((card) => (filterArea.value === 'all' || card.area === filterArea.value) && (filterPriority.value === 'all' || card.priority === filterPriority.value)))
 const areaSummary = computed(() => Object.entries(AREA_META).filter(([key]) => !['manual', 'sop'].includes(key)).map(([key, label]) => ({ key, label, count: pendingCards.value.filter((card) => card.area === key).length })))
-const calendarDays = computed(() => {
-  const today = new Date()
-  return Array.from({ length: 7 }, (_, index) => {
-    const date = new Date(today)
-    date.setDate(today.getDate() + index)
-    return {
-      key: date.toISOString().slice(0, 10),
-      day: date.toLocaleDateString('zh-CN', { weekday: 'short' }),
-      date: date.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' }),
-      isToday: index === 0,
-    }
-  })
-})
-const sortedTableCards = computed(() => [...filteredCards.value].sort((a, b) => {
-  const priorityDelta = (PRIORITY_META[b.priority]?.weight || 0) - (PRIORITY_META[a.priority]?.weight || 0)
-  if (priorityDelta) return priorityDelta
-  return String(a.title).localeCompare(String(b.title), 'zh-CN')
-}))
 
 const boardAnalysis = computed(() => {
   const snapshot = businessPayload.value?.snapshot || {}
@@ -142,10 +118,6 @@ const boardAnalysis = computed(() => {
 })
 
 function colFilteredCards(col) { return filteredCards.value.filter((card) => card.col === col) }
-function calendarCardsForDay(dayIndex) {
-  const active = sortedTableCards.value.filter((card) => card.col !== 'done')
-  return active.filter((_, index) => index % calendarDays.value.length === dayIndex).slice(0, 6)
-}
 function nextCardId() { cardIdSeq += 1; return cardIdSeq }
 function normalizePriority(priority) { return priority === 'critical' ? 'urgent' : priority === 'medium' ? 'mid' : (PRIORITY_META[priority] ? priority : 'mid') }
 function normalizeCard(card, fallback = {}) {
@@ -322,18 +294,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="sk__view-tabs glass-inset">
-      <button
-        v-for="mode in VIEW_MODES"
-        :key="mode.key"
-        :class="{ active: viewMode === mode.key }"
-        @click="viewMode = mode.key"
-      >
-        {{ mode.label }}
-      </button>
-    </div>
-
-    <div v-if="viewMode === 'board'" class="sk__board">
+    <div class="sk__board">
       <section
         v-for="column in COLUMNS"
         :key="column.key"
@@ -398,53 +359,6 @@ onBeforeUnmount(() => {
       </section>
     </div>
 
-    <div v-else-if="viewMode === 'calendar'" class="sk__calendar glass-card">
-      <section
-        v-for="(day, dayIndex) in calendarDays"
-        :key="day.key"
-        class="sk__day"
-        :class="{ 'sk__day--today': day.isToday }"
-      >
-        <div class="sk__day-head">
-          <strong>{{ day.day }}</strong>
-          <span>{{ day.date }}</span>
-        </div>
-        <button
-          v-for="card in calendarCardsForDay(dayIndex)"
-          :key="card.id"
-          class="sk__calendar-card"
-          :style="{ '--priority-color': PRIORITY_META[card.priority]?.color || '#64748b' }"
-          @click="expandedCardId = card.id; viewMode = 'board'"
-        >
-          <span>{{ PRIORITY_META[card.priority]?.label || card.priority }}</span>
-          <strong>{{ card.title }}</strong>
-          <small>{{ card.areaLabel }} · {{ card.owner }}</small>
-        </button>
-        <p v-if="!calendarCardsForDay(dayIndex).length" class="sk__day-empty">暂无任务</p>
-      </section>
-    </div>
-
-    <div v-else class="sk__table glass-card">
-      <div class="sk__table-head">
-        <span>优先级</span>
-        <span>任务</span>
-        <span>版块</span>
-        <span>负责人</span>
-        <span>状态</span>
-        <span>操作</span>
-      </div>
-      <div v-for="card in sortedTableCards" :key="card.id" class="sk__table-row">
-        <span class="sk__table-priority" :style="{ color: PRIORITY_META[card.priority]?.color }">{{ PRIORITY_META[card.priority]?.label }}</span>
-        <strong>{{ card.title }}</strong>
-        <span>{{ card.areaLabel }}</span>
-        <input class="sk__table-input" :value="card.owner" @input="changeOwner(card, $event.target.value)" />
-        <select class="sk__table-input" v-model="card.col">
-          <option v-for="column in COLUMNS" :key="column.key" :value="column.key">{{ column.label }}</option>
-        </select>
-        <button class="sk__table-delete" @click="deleteCard(card.id)">删除</button>
-      </div>
-    </div>
-
     <Teleport to="body">
       <div v-if="showImportPanel" class="sk__mask" @click.self="closeImport">
         <div class="sk__modal glass-card-strong">
@@ -507,35 +421,6 @@ onBeforeUnmount(() => {
 .sk__meta,
 .sk__chips,
 .sk__inline { gap: 8px; flex-wrap: wrap; }
-
-.sk__view-tabs {
-  display: inline-flex;
-  align-self: flex-start;
-  gap: 6px;
-  padding: 6px !important;
-  border-radius: 999px !important;
-}
-.sk__view-tabs button {
-  min-width: 72px;
-  padding: 8px 14px;
-  border: 0;
-  border-radius: 999px;
-  color: var(--text-secondary, #5e6673);
-  background: transparent;
-  font-size: 12px;
-  font-weight: 800;
-  cursor: pointer;
-  transition: all 0.18s ease;
-}
-.sk__view-tabs button:hover {
-  color: var(--text-primary, #1e2329);
-  background: rgba(14, 203, 129, 0.08);
-}
-.sk__view-tabs button.active {
-  color: #fff;
-  background: linear-gradient(135deg, var(--color-success), #0ab874);
-  box-shadow: 0 8px 18px rgba(14, 203, 129, 0.22);
-}
 
 /* ── 按钮 ────────────────────────────────────────────── */
 .sk__btn,
@@ -718,143 +603,6 @@ onBeforeUnmount(() => {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
   align-items: start;
-}
-
-.sk__calendar {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 10px;
-  padding: 14px !important;
-}
-.sk__day {
-  min-height: 220px;
-  padding: 12px;
-  border: 1px solid rgba(15,23,42,.08);
-  border-radius: 18px;
-  background: linear-gradient(180deg, rgba(255,255,255,.88), rgba(247,249,251,.76));
-}
-.sk__day--today {
-  border-color: rgba(14,203,129,.32);
-  background: linear-gradient(180deg, rgba(14,203,129,.14), rgba(255,255,255,.78));
-}
-.sk__day-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-.sk__day-head strong {
-  color: var(--text-primary, #1e2329);
-  font-size: 15px;
-  font-weight: 900;
-}
-.sk__day-head span {
-  color: var(--text-tertiary, #848e9c);
-  font-size: 11px;
-  font-weight: 800;
-}
-.sk__calendar-card {
-  width: 100%;
-  display: block;
-  margin-top: 8px;
-  padding: 9px;
-  border: 1px solid color-mix(in srgb, var(--priority-color) 20%, transparent);
-  border-left: 4px solid var(--priority-color);
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--priority-color) 8%, white);
-  text-align: left;
-  cursor: pointer;
-  transition: transform .16s ease, box-shadow .16s ease;
-}
-.sk__calendar-card:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 8px 20px rgba(15,23,42,.08);
-}
-.sk__calendar-card span {
-  color: var(--priority-color);
-  font-size: 10px;
-  font-weight: 900;
-}
-.sk__calendar-card strong {
-  display: block;
-  margin-top: 3px;
-  color: var(--text-primary, #1e2329);
-  font-size: 12px;
-  line-height: 1.35;
-}
-.sk__calendar-card small {
-  display: block;
-  margin-top: 4px;
-  color: var(--text-secondary, #5e6673);
-  font-size: 10px;
-}
-.sk__day-empty {
-  margin: 28px 0 0;
-  color: var(--text-tertiary, #848e9c);
-  font-size: 12px;
-  text-align: center;
-}
-
-.sk__table {
-  padding: 12px !important;
-  overflow-x: auto;
-}
-.sk__table-head,
-.sk__table-row {
-  display: grid;
-  grid-template-columns: 88px minmax(240px, 1.6fr) 120px 140px 130px 76px;
-  gap: 10px;
-  align-items: center;
-  min-width: 880px;
-}
-.sk__table-head {
-  padding: 10px 12px;
-  color: var(--text-tertiary, #848e9c);
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-}
-.sk__table-row {
-  margin-top: 8px;
-  padding: 10px 12px;
-  border: 1px solid rgba(15,23,42,.07);
-  border-radius: 14px;
-  background: rgba(255,255,255,.86);
-  box-shadow: 0 1px 4px rgba(15,23,42,.04);
-}
-.sk__table-row strong {
-  color: var(--text-primary, #1e2329);
-  font-size: 13px;
-}
-.sk__table-row span {
-  color: var(--text-secondary, #5e6673);
-  font-size: 12px;
-}
-.sk__table-priority {
-  font-weight: 900;
-}
-.sk__table-input {
-  width: 100%;
-  min-width: 0;
-  padding: 7px 9px;
-  border: 1px solid rgba(15,23,42,.1);
-  border-radius: 10px;
-  color: var(--text-primary, #1e2329);
-  background: rgba(15,23,42,.035);
-  font-size: 12px;
-  outline: none;
-}
-.sk__table-delete {
-  padding: 7px 10px;
-  border: 0;
-  border-radius: 999px;
-  color: #dc2626;
-  background: rgba(220,38,38,.08);
-  font-size: 12px;
-  font-weight: 800;
-  cursor: pointer;
 }
 
 .sk__col {
@@ -1112,14 +860,12 @@ onBeforeUnmount(() => {
 /* ── 响应式 ──────────────────────────────────────────── */
 @media (max-width: 1023px) {
   .sk__analysis-grid,
-  .sk__board,
-  .sk__calendar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sk__board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sk__header { flex-wrap: wrap; gap: 8px; }
 }
 @media (max-width: 767px) {
   .sk__analysis-grid,
-  .sk__board,
-  .sk__calendar { grid-template-columns: 1fr; }
+  .sk__board { grid-template-columns: 1fr; }
   .sk__header,
   .sk__filters { flex-direction: column; align-items: flex-start; }
   .sk__col { min-height: 200px; }

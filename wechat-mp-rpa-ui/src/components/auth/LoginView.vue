@@ -267,11 +267,7 @@ async function handleLogin() {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        username: normalizedUsername,
-        password: normalizedPassword,
-        sceneId: selectedScene.value,
-      }),
+      body: JSON.stringify({ username: normalizedUsername, password: normalizedPassword }),
     })
     const data = await res.json()
     if (data.ok) {
@@ -280,12 +276,11 @@ async function handleLogin() {
       } else {
         localStorage.removeItem(STORAGE_KEY)
       }
-      const nextScene = data.sceneId || selectedScene.value
-      localStorage.setItem(SCENE_KEY, nextScene)
+      localStorage.setItem(SCENE_KEY, selectedScene.value)
       fetch('/api/v1/ui-preferences', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sceneId: nextScene }),
+        body: JSON.stringify({ sceneId: selectedScene.value }),
         credentials: 'include',
       }).catch(() => {})
       const params = new URLSearchParams(location.search)

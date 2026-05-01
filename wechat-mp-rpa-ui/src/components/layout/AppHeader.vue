@@ -18,11 +18,11 @@ bindWindowScroll()
     <div class="app-header__inner">
       <!-- 左：汉堡菜单（移动端）+ 品牌 -->
       <div class="flex items-center gap-3">
-        <!-- 汉堡菜单按钮 — 仅移动端显示 -->
+        <!-- 汉堡菜单按钮 — 移动端/平板切换抽屉，桌面端收起侧边栏 -->
         <button
-          class="app-header__hamburger state-layer lg:hidden"
+          class="app-header__hamburger state-layer"
           @click="$emit('toggle-sidebar')"
-          aria-label="打开导航菜单"
+          aria-label="切换导航菜单"
         >
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/>
@@ -59,10 +59,10 @@ bindWindowScroll()
   right: 0;
   z-index: 100;
   height: 56px;
-  background: rgba(10, 10, 15, 0.6);
+  background: rgba(12, 26, 46, 0.7);
   backdrop-filter: blur(24px) saturate(200%);
   -webkit-backdrop-filter: blur(24px) saturate(200%);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid rgba(240, 185, 11, 0.08);
   /* 阴影由 useScrollElevation 动态控制 */
   transition: box-shadow var(--duration-standard, 0.25s) var(--ease-standard, ease);
 }
@@ -102,15 +102,15 @@ bindWindowScroll()
   border-radius: 10px;
   color: var(--text-secondary);
   background: transparent;
-  border: 1px solid var(--border-default);
+  border: 1px solid rgba(240, 185, 11, 0.12);
   cursor: pointer;
   transition: all 0.2s ease;
   flex-shrink: 0;
 }
 .app-header__hamburger:hover {
-  color: var(--text-primary);
-  background: var(--bg-surface);
-  border-color: var(--border-hover);
+  color: var(--brand);
+  background: rgba(240, 185, 11, 0.08);
+  border-color: rgba(240, 185, 11, 0.2);
 }
 .app-header__hamburger:active {
   transform: scale(0.94);
@@ -186,14 +186,14 @@ bindWindowScroll()
   font-size: 14px;
   color: var(--text-secondary);
   background: transparent;
-  border: 1px solid var(--border-default);
+  border: 1px solid rgba(240, 185, 11, 0.1);
   cursor: pointer;
   transition: all 0.2s ease;
 }
 .app-header__logout:hover {
-  color: var(--text-primary);
-  background: var(--bg-surface);
-  border-color: var(--border-hover);
+  color: var(--brand);
+  background: rgba(240, 185, 11, 0.06);
+  border-color: rgba(240, 185, 11, 0.18);
 }
 
 .app-header__subtitle {

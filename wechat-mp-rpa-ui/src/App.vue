@@ -20,6 +20,7 @@
   <AppSidebar
     v-if="isAuthenticated"
     v-model:mobile-open="mobileSidebarOpen"
+    :collapsed="sidebarCollapsed"
     @open-ai-panel="aiPanelOpen = true"
   />
 
@@ -40,8 +41,6 @@
       <FilesView v-else-if="ws.activePage === 'files'" />
       <!-- 舆情公关：工作看板（独立组件） -->
       <DashboardOperation v-else-if="ws.activeScene === 'operation' && ws.isDashboard" />
-      <!-- 舆情公关：运营日历（工作看板内的日历视图直达入口） -->
-      <DashboardOperation v-else-if="ws.activeScene === 'operation' && ws.activePage === 'ops-calendar'" />
       <!-- 舆情公关：危机雷达 -->
       <SopKanban v-else-if="ws.activePage === 'crisis-radar'" />
       <!-- 舆情公关：在线文档 -->
@@ -113,9 +112,16 @@ const aiPanelOpen = ref(false)
 /** 移动端侧边栏打开状态 */
 const mobileSidebarOpen = ref(false)
 
-/** 切换移动端侧边栏 */
+/** 桌面端侧边栏收起状态 */
+const sidebarCollapsed = ref(false)
+
+/** 切换移动端侧边栏 / 桌面端收起展开 */
 function toggleSidebar() {
-  mobileSidebarOpen.value = !mobileSidebarOpen.value
+  if (isMobile.value) {
+    mobileSidebarOpen.value = !mobileSidebarOpen.value
+  } else {
+    sidebarCollapsed.value = !sidebarCollapsed.value
+  }
 }
 
 // 移动端切换页面后自动关闭侧边栏

@@ -16,6 +16,7 @@ const { isMobile, isTablet, isDesktop } = useBreakpoint()
 /** Props: 移动端抽屉是否打开（由 App.vue 控制） */
 const props = defineProps({
   mobileOpen: { type: Boolean, default: false },
+  collapsed: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['update:mobileOpen', 'open-ai-panel'])
@@ -118,6 +119,7 @@ function onTabletMouseLeave() {
       'app-sidebar--tablet': isTablet,
       'app-sidebar--tablet-expanded': isTablet && tabletExpanded,
       'app-sidebar--desktop': isDesktop,
+      'app-sidebar--collapsed': !isMobile && collapsed,
     }"
     role="navigation"
     :aria-label="`${ws.sceneConfig?.label || '新媒体运营'}导航`"
@@ -125,8 +127,8 @@ function onTabletMouseLeave() {
     @mouseenter="onTabletMouseEnter"
     @mouseleave="onTabletMouseLeave"
   >
-    <!-- 场景在登录页选择，进入系统后锁定，避免跨板块串场。 -->
-    <div v-if="false" class="scene-switcher">
+    <!-- 场景切换器 -->
+    <div class="scene-switcher">
       <button
         v-for="scene in [ws.SCENES.investment, ws.SCENES.operation]"
         :key="scene.key"
@@ -250,14 +252,19 @@ function onTabletMouseLeave() {
   z-index: 50;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   padding: 16px 12px;
-  background: rgba(0, 0, 0, 0.25);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  background: rgba(10, 10, 20, 0.75);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
   border-right: 1px solid rgba(255, 255, 255, 0.06);
   transition: width 0.3s cubic-bezier(0.16, 1, 0.3, 1),
               transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ── 投资场景（深蓝+金色）── */
+body.scene-investment .app-sidebar {
+  background: linear-gradient(180deg, rgba(12, 18, 40, 0.88) 0%, rgba(16, 24, 52, 0.82) 100%);
+  border-right-color: rgba(240, 185, 11, 0.08);
 }
 
 /* ── 场景切换器 ── */
@@ -320,6 +327,8 @@ function onTabletMouseLeave() {
   gap: 4px;
   overflow-y: auto;
   overflow-x: hidden;
+  flex: 1;
+  justify-content: center;
 }
 
 .app-sidebar__item {
@@ -555,6 +564,36 @@ function onTabletMouseLeave() {
     width: 200px;
     transform: translateX(0);
     padding: 16px 12px;
+  }
+
+  /* 桌面端收起模式 — 图标折叠 */
+  .app-sidebar--collapsed {
+    width: 56px;
+    padding: 12px 6px;
+    overflow: hidden;
+  }
+  .app-sidebar--collapsed .scene-switcher__label,
+  .app-sidebar--collapsed .app-sidebar__label,
+  .app-sidebar--collapsed .app-sidebar__ai-label,
+  .app-sidebar--collapsed .app-sidebar__ai-arrow,
+  .app-sidebar--collapsed .app-sidebar__status-text,
+  .app-sidebar--collapsed .app-sidebar__version {
+    display: none;
+  }
+  .app-sidebar--collapsed .app-sidebar__item,
+  .app-sidebar--collapsed .app-sidebar__ai-entry {
+    justify-content: center;
+    padding: 10px 0;
+    gap: 0;
+  }
+  .app-sidebar--collapsed .scene-switcher {
+    flex-direction: column;
+    gap: 4px;
+    padding: 3px;
+  }
+  .app-sidebar--collapsed .scene-switcher__btn {
+    padding: 7px;
+    justify-content: center;
   }
 }
 
