@@ -248,8 +248,14 @@ async function loadFeishuLoginPreview(previewPath = feishuLoginPreviewPath.value
     feishuLoginPreviewUrl.value = ''
     return false
   }
+  const apiPreviewPath = feishuLoginTaskId.value
+    ? `/api/feishu/share-login/${encodeURIComponent(feishuLoginTaskId.value)}/preview`
+    : ''
+  const normalizedPreviewPath = apiPreviewPath && previewPath.startsWith('/logs/')
+    ? apiPreviewPath
+    : previewPath
   const cacheBust = `t=${Date.now()}`
-  const url = previewPath.includes('?') ? `${previewPath}&${cacheBust}` : `${previewPath}?${cacheBust}`
+  const url = normalizedPreviewPath.includes('?') ? `${normalizedPreviewPath}&${cacheBust}` : `${normalizedPreviewPath}?${cacheBust}`
   try {
     const res = await authorizedFetch(url)
     if (!res.ok) throw new Error(`二维码预览请求失败（HTTP ${res.status}）`)
@@ -266,7 +272,11 @@ async function loadFeishuLoginPreview(previewPath = feishuLoginPreviewPath.value
     const summary = await fetchFeishuLoginTaskSummary()
     const screenshots = Array.isArray(summary?.screenshots) ? summary.screenshots : []
     const fallbackPath = allowFallback
-      ? (screenshots.find((item) => item?.url && item.url !== previewPath)?.url || '')
+      ? (
+        apiPreviewPath && normalizedPreviewPath !== apiPreviewPath
+          ? apiPreviewPath
+          : (screenshots.find((item) => item?.url && item.url !== previewPath)?.url || '')
+      )
       : ''
     if (fallbackPath) {
       feishuLoginPreviewPath.value = fallbackPath
@@ -363,7 +373,7 @@ function setFeishuLoginPreview(taskId, previewUrl = '') {
     feishuLoginImageError.value = ''
     return
   }
-  const fallback = `/logs/${encodeURIComponent(feishuLoginTaskId.value)}/feishu-share-login-start.png`
+  const fallback = `/api/feishu/share-login/${encodeURIComponent(feishuLoginTaskId.value)}/preview`
   feishuLoginPreviewPath.value = previewUrl || fallback
 }
 

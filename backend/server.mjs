@@ -1054,6 +1054,43 @@ app.get("/api/history/:id", async (req, res) => {
   res.json(summary);
 });
 
+app.get("/api/feishu/share-login/:id/preview", async (req, res) => {
+  try {
+    const runName = path.basename(String(req.params.id || "").trim());
+    if (!runName) {
+      res.status(400).json({ ok: false, error: "task id is required" });
+      return;
+    }
+
+    const requestedName = path.basename(String(req.query.file || "").trim());
+    const candidates = [
+      requestedName,
+      "feishu-share-login-start.png",
+      "feishu-share-login-ready.png",
+      "feishu-share-login-timeout.png",
+    ].filter(Boolean);
+
+    const runDir = path.join(logsDir, runName);
+    for (const fileName of candidates) {
+      const targetPath = path.join(runDir, fileName);
+      const normalized = path.resolve(targetPath);
+      if (!normalized.startsWith(path.resolve(runDir) + path.sep)) {
+        continue;
+      }
+      if (await fileExists(normalized)) {
+        res.setHeader("Content-Type", "image/png");
+        res.setHeader("Cache-Control", "no-store");
+        res.sendFile(normalized);
+        return;
+      }
+    }
+
+    res.status(404).json({ ok: false, error: "Feishu login preview image not found yet" });
+  } catch (error) {
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
 app.get("/api/topic-templates", async (req, res) => {
   res.json({
     ok: true,
