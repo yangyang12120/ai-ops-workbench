@@ -1,8 +1,8 @@
 # 服务器运维统一发布规范
 
-日期：2026-05-02  
-项目：内容运营工作台 / neirong-yunying  
-域名：www.xiaoyingying.top  
+日期：2026-05-02
+项目：内容运营工作台 / neirong-yunying
+域名：www.xiaoyingying.top
 Git 仓库：git@github.com:yangyang12120/neirong-yunying.git
 
 这份文档是给服务器端两个运维 AI 共同执行的唯一口径。以后不要再按各自报告里的旧命令、旧目录、旧构建习惯发布。
