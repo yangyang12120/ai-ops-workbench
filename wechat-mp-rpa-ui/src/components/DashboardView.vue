@@ -64,18 +64,6 @@ function formatSize(bytes) {
 
 <template>
   <div class="dashboard anim-fade-up">
-    <section class="dashboard__command">
-      <div>
-        <p class="kicker">Morning Desk</p>
-        <h1>新媒体运营工作台</h1>
-        <p>把选题、脚本、字幕、封面和素材检查放在同一条生产线上，今天先把内容跑顺。</p>
-      </div>
-      <div class="dashboard__command-actions">
-        <button @click="ws.setPage('pipeline')">进入创作流</button>
-        <button @click="ws.setPage('media-transcribe')">批量转写</button>
-      </div>
-    </section>
-
     <!-- ═══ 欢迎区 ═══ -->
     <div class="dashboard__hero glass-card hover-lift card-accent-left card-gradient-overlay">
       <div class="dashboard__hero-content">
@@ -121,15 +109,6 @@ function formatSize(bytes) {
         </div>
         <p class="text-sm font-semibold text-primary">开始写作</p>
         <p class="text-[12px] mt-0.5 text-secondary">选题 → 生成 → 发布</p>
-      </button>
-      <button class="dashboard__shortcut glass-card hover-lift" @click="ws.setPage('media-transcribe')">
-        <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2" style="background: var(--color-info-dim);">
-          <svg class="w-5 h-5" style="color: var(--color-info);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/>
-          </svg>
-        </div>
-        <p class="text-sm font-semibold text-primary">媒体转写</p>
-        <p class="text-[12px] mt-0.5 text-secondary">视频/音频 → LRC</p>
       </button>
       <button class="dashboard__shortcut glass-card hover-lift" @click="ws.setPage('cover')">
         <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2" style="background: var(--color-info-dim);">
@@ -236,60 +215,6 @@ function formatSize(bytes) {
   gap: 16px;
 }
 
-.dashboard__command {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 30px 32px;
-  border: 1px solid rgba(154, 104, 21, 0.14);
-  border-radius: 30px;
-  background:
-    radial-gradient(circle at 12% 0%, rgba(250, 176, 5, 0.22), transparent 34%),
-    radial-gradient(circle at 88% 20%, rgba(20, 184, 166, 0.16), transparent 30%),
-    linear-gradient(135deg, rgba(255,255,255,0.94), rgba(255,249,236,0.86));
-  box-shadow: 0 22px 54px rgba(92, 68, 25, 0.09);
-}
-.dashboard__command h1 {
-  margin: 4px 0 8px;
-  color: var(--text-primary);
-  font-size: clamp(28px, 4vw, 52px);
-  font-weight: 950;
-  letter-spacing: -0.06em;
-  line-height: 0.98;
-}
-.dashboard__command p:last-child {
-  max-width: 620px;
-  color: var(--text-secondary);
-  font-size: 15px;
-  line-height: 1.75;
-}
-.dashboard__command-actions {
-  display: flex;
-  gap: 10px;
-  flex-shrink: 0;
-}
-.dashboard__command-actions button {
-  border: 1px solid rgba(154, 104, 21, 0.16);
-  border-radius: 999px;
-  padding: 10px 16px;
-  color: #8a5b00;
-  background: rgba(255,255,255,0.72);
-  font-size: 13px;
-  font-weight: 850;
-  cursor: pointer;
-  transition: all 0.18s ease;
-}
-.dashboard__command-actions button:first-child {
-  color: #fff;
-  background: linear-gradient(135deg, #d98b00, #0f9f6e);
-  border-color: transparent;
-  box-shadow: 0 14px 26px rgba(217, 139, 0, 0.16);
-}
-.dashboard__command-actions button:hover {
-  transform: translateY(-2px);
-}
-
 /* ── 语义化颜色工具类 ── */
 .text-primary { color: var(--text-primary); }
 .text-secondary { color: var(--text-secondary); }
@@ -368,10 +293,6 @@ function formatSize(bytes) {
   .dashboard__grid {
     grid-template-columns: 1fr;
   }
-  .dashboard__command {
-    align-items: flex-start;
-    flex-direction: column;
-  }
 }
 
 /* ── 移动端 (<768px) ── */
@@ -396,14 +317,6 @@ function formatSize(bytes) {
   }
   .dashboard__shortcut {
     padding: 14px 8px !important;
-  }
-  .dashboard__command {
-    padding: 22px;
-    border-radius: 24px;
-  }
-  .dashboard__command-actions {
-    width: 100%;
-    flex-direction: column;
   }
 }
 

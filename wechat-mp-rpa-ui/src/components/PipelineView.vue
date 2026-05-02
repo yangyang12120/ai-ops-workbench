@@ -1,19 +1,5 @@
 ﻿<template>
   <div class="pipeline anim-fade-up">
-    <section class="pipeline__hero">
-      <div>
-        <p class="kicker">Content Factory</p>
-        <h1>发布流水线</h1>
-        <p>从选题到标题、正文、AI 痕迹检查、字幕和封面，一次走完整条内容生产线。</p>
-      </div>
-      <div class="pipeline__hero-steps">
-        <span>选题</span>
-        <span>标题</span>
-        <span>检测</span>
-        <span>发布</span>
-      </div>
-    </section>
-
     <!-- ═══ 左栏：系统状态 + 配置 ═══ -->
     <aside class="pipeline__sidebar anim-stagger">
       <GlassCard class="!p-5 hover-lift card-accent-top">
@@ -29,19 +15,16 @@
 
         <div class="grid grid-cols-2 gap-2 mb-3">
           <StatusBadge label="当前任务" :value="store.taskLabelText(store.activeTask)" :sub="store.activeTask?.message ?? '等待操作'" :status="store.isRunning ? 'running' : 'idle'" />
-          <StatusBadge label="浏览器通道" :value="store.browserChannel" sub="RPA & Gemini Web" :status="store.browserChannel !== '-' ? 'ok' : 'idle'" />
+          <StatusBadge label="浏览器通道" :value="store.browserChannel" sub="RPA 自动化" :status="store.browserChannel !== '-' ? 'ok' : 'idle'" />
           <StatusBadge label="平台会话" :value="store.sessionStatus" :status="store.sessionStatus === '已就绪' ? 'ok' : 'idle'" />
           <StatusBadge label="文字模型" :value="store.openaiStatus" :sub="store.openaiModelBadge" :status="store.openaiStatus === '已配置' ? 'ok' : 'idle'" />
-          <StatusBadge label="图片 API" :value="store.geminiStatus" sub="图片接口模式" :status="store.geminiStatus === '已配置' ? 'ok' : 'idle'" />
-          <StatusBadge label="Gemini Web" :value="store.geminiWebStatus" sub="会员网页登录态" :status="store.geminiWebStatus === '已登录' ? 'ok' : 'idle'" />
+          <StatusBadge label="GPT 图像" :value="store.gptImageStatus" :sub="store.providerLabel" :status="store.gptImageStatus === '已配置' ? 'ok' : 'idle'" />
+          <StatusBadge label="服务端配置" :value="store.serverConfigStatus" sub="Key 仅保存在后端" :status="store.serverConfigStatus === '已就绪' ? 'ok' : 'idle'" />
         </div>
 
         <div class="flex gap-2">
           <button class="btn-ghost flex-1 text-xs py-2" :disabled="loginLoading" @click="doLogin">
             {{ loginLoading ? '连接中…' : '平台登录' }}
-          </button>
-          <button class="btn-primary flex-1 text-xs py-2" :disabled="geminiLoginLoading" @click="doGeminiLogin">
-            {{ geminiLoginLoading ? '连接中…' : 'Gemini 预登录' }}
           </button>
         </div>
       </GlassCard>
@@ -49,8 +32,9 @@
       <!-- 通道说明 -->
       <GlassCard class="!p-5 hover-lift">
         <div class="glass-inset p-3 rounded-xl" style="border-color: var(--brand-border);">
-          <strong class="text-white text-xs">当前图片通道</strong>
-          <p class="text-xs mt-0.5 text-secondary">{{ store.providerLabel }}</p>
+          <strong class="text-primary text-xs">当前 AI 通道</strong>
+          <p class="text-xs mt-0.5 text-secondary">文本使用 {{ store.openaiModelBadge }}，封面使用 {{ store.providerLabel }}。</p>
+          <p class="text-xs mt-2 text-tertiary">页面不再保存 API Key，统一读取服务器 `.env`，避免多电脑状态不一致。</p>
         </div>
       </GlassCard>
     </aside>
@@ -100,19 +84,22 @@
           </label>
 
           <!-- API 配置 -->
-          <div class="grid grid-cols-3 gap-3 pt-3" style="border-top: 1px solid var(--border-subtle);">
-            <label>
-              <span class="field-label">文字接口地址</span>
-              <input v-model="store.settings.openaiBaseUrl" type="text" class="glass-input" @change="store.saveSettings()" />
-            </label>
-            <label>
-              <span class="field-label">文字接口 Key</span>
-              <input v-model="store.settings.openaiApiKey" type="password" class="glass-input" placeholder="文本模型 Key" @change="store.saveSettings()" />
-            </label>
-            <label>
-              <span class="field-label">文字模型</span>
-              <input v-model="store.settings.openaiModel" type="text" class="glass-input" @change="store.saveSettings()" />
-            </label>
+          <div class="pipeline-config-grid pt-3" style="border-top: 1px solid var(--border-subtle);">
+            <div class="pipeline-config-card">
+              <span>文字端点</span>
+              <strong>{{ store.serverState?.openaiBaseUrl || store.settings.openaiBaseUrl }}</strong>
+              <small>由服务端 `.env` 统一控制</small>
+            </div>
+            <div class="pipeline-config-card">
+              <span>文字模型</span>
+              <strong>{{ store.openaiModelBadge }}</strong>
+              <small>固定使用 GPT-5.4</small>
+            </div>
+            <div class="pipeline-config-card">
+              <span>图像模型</span>
+              <strong>{{ store.providerLabel }}</strong>
+              <small>不再走 Gemini Web</small>
+            </div>
           </div>
 
           <div class="flex justify-end">
@@ -180,27 +167,6 @@
           </div>
         </GlassCard>
       </div>
-
-      <GlassCard class="!p-5 hover-lift title-lab card-accent-top card-accent-warning">
-        <div class="flex items-center justify-between gap-4 mb-3">
-          <div>
-            <p class="kicker">Headline Lab</p>
-            <h2 class="section-title text-base">标题模板库</h2>
-            <p class="section-copy mt-1">把当前主题一键套进运营标题，不调用模型，秒级生成。</p>
-          </div>
-          <button class="btn-ghost-sm" @click="jumpToMediaTranscriber">去做 LRC</button>
-        </div>
-        <div class="title-template-grid">
-          <article v-for="tpl in titleTemplates" :key="tpl.key" class="title-template-card">
-            <div>
-              <span>{{ tpl.scene }}</span>
-              <h3>{{ buildTitle(tpl) }}</h3>
-              <p>{{ tpl.hint }}</p>
-            </div>
-            <button @click="applyTitleTemplate(tpl)">套用标题</button>
-          </article>
-        </div>
-      </GlassCard>
 
       <!-- 批量队列 -->
       <GlassCard class="!p-6 hover-lift card-accent-top card-accent-warning" id="batchSection">
@@ -305,12 +271,6 @@
 
     <!-- ═══ 右栏：运行追踪 ═══ -->
     <aside class="pipeline__right anim-stagger">
-      <AiDetectionPanel
-        :title="store.publishForm.title"
-        :digest="store.publishForm.digest"
-        :content="store.publishForm.content"
-      />
-
       <GlassCard class="!p-5 hover-lift card-accent-top card-accent-info" id="opsStudio">
         <div class="flex items-center justify-between mb-3">
           <div>
@@ -355,26 +315,15 @@
 import { ref, computed } from 'vue'
 import GlassCard from './ui/GlassCard.vue'
 import StatusBadge from './ui/StatusBadge.vue'
-import AiDetectionPanel from './AiDetectionPanel.vue'
 import { useAppStore } from '../stores/app.js'
-import { useWorkspaceStore } from '../stores/workspace.js'
 
 const store = useAppStore()
-const workspaceStore = useWorkspaceStore()
 const composeBusy = ref(false)
 const publishBusy = ref(false)
 const loginLoading = ref(false)
-const geminiLoginLoading = ref(false)
 const batchThemesText = ref('')
 
 const statusMap = { pending: '待处理', running: '进行中', done: '已完成', failed: '失败' }
-const titleTemplates = [
-  { key: 'why', scene: '解释型', pattern: '为什么「{theme}」现在值得关注？', hint: '适合观点拆解、政策/行业变化解读。' },
-  { key: 'list', scene: '清单型', pattern: '关于「{theme}」，先看这 5 个关键信号', hint: '适合短视频口播和图文开头。' },
-  { key: 'risk', scene: '提醒型', pattern: '「{theme}」背后的机会和风险，一次说清', hint: '适合稳健、专业的运营内容。' },
-  { key: 'case', scene: '案例型', pattern: '从一个真实案例，看懂「{theme}」', hint: '适合故事化表达和转化型内容。' },
-  { key: 'action', scene: '行动型', pattern: '如果你正在关注「{theme}」，今天先做这 3 件事', hint: '适合结尾导行动、评论和私域转化。' },
-]
 
 const batchStats = computed(() => [
   { label: '待处理', value: store.batchPendingCount },
@@ -395,12 +344,6 @@ async function doLogin() {
   try { await fetch('/api/wechat-login', { method: 'POST' }) }
   finally { loginLoading.value = false }
 }
-async function doGeminiLogin() {
-  geminiLoginLoading.value = true
-  try { await fetch('/api/gemini-web-login', { method: 'POST' }) }
-  finally { geminiLoginLoading.value = false }
-}
-
 async function doCompose() {
   composeBusy.value = true
   try {
@@ -409,9 +352,9 @@ async function doCompose() {
       tone: store.composeForm.tone, length: store.composeForm.length,
       angle: store.composeForm.angle, notes: store.composeForm.notes,
       autoGenerateCover: store.composeForm.autoGenerateCover,
-      openaiBaseUrl: store.settings.openaiBaseUrl, openaiApiKey: store.settings.openaiApiKey,
-      openaiModel: store.settings.openaiModel, imageProvider: store.settings.imageProvider,
-      geminiApiKey: store.settings.geminiApiKey, geminiModel: store.settings.geminiModel,
+      openaiBaseUrl: store.settings.openaiBaseUrl,
+      openaiModel: store.settings.openaiModel || 'gpt-5.4',
+      imageProvider: 'gpt',
       geminiAspectRatio: store.settings.geminiAspectRatio,
     }
     const res = await fetch('/api/compose', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -452,7 +395,14 @@ async function runBatch() {
     if (store.batchStopRequested) break
     item.status = 'running'
     try {
-      const body = { theme: item.theme, openaiBaseUrl: store.settings.openaiBaseUrl, openaiApiKey: store.settings.openaiApiKey, openaiModel: store.settings.openaiModel, imageProvider: store.settings.imageProvider, geminiApiKey: store.settings.geminiApiKey, geminiModel: store.settings.geminiModel, geminiAspectRatio: store.settings.geminiAspectRatio, autoGenerateCover: store.composeForm.autoGenerateCover }
+      const body = {
+        theme: item.theme,
+        openaiBaseUrl: store.settings.openaiBaseUrl,
+        openaiModel: store.settings.openaiModel || 'gpt-5.4',
+        imageProvider: 'gpt',
+        geminiAspectRatio: store.settings.geminiAspectRatio,
+        autoGenerateCover: store.composeForm.autoGenerateCover,
+      }
       const res = await fetch('/api/compose', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       const data = await res.json()
       item.status = data.ok ? 'done' : 'failed'
@@ -474,23 +424,6 @@ function applyTemplate(tpl) {
   if (tpl.notes) store.composeForm.notes = tpl.notes
 }
 
-function getCurrentTheme() {
-  return store.composeForm.theme?.trim() || store.publishForm.title?.trim() || '你的选题'
-}
-
-function buildTitle(tpl) {
-  return tpl.pattern.replace('{theme}', getCurrentTheme())
-}
-
-function applyTitleTemplate(tpl) {
-  store.publishForm.title = buildTitle(tpl)
-  if (!store.composeForm.theme?.trim()) store.composeForm.theme = getCurrentTheme()
-}
-
-function jumpToMediaTranscriber() {
-  workspaceStore.setPage('media-transcribe')
-}
-
 function formatTime(ts) {
   if (!ts) return '-'
   try { return new Date(ts).toLocaleString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) }
@@ -505,114 +438,46 @@ function formatTime(ts) {
   gap: 16px;
   align-items: start;
 }
-.pipeline__hero {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 26px 30px;
-  border: 1px solid rgba(154, 104, 21, 0.14);
-  border-radius: 30px;
-  background:
-    radial-gradient(circle at 8% 0%, rgba(250, 176, 5, 0.2), transparent 34%),
-    radial-gradient(circle at 92% 22%, rgba(20, 184, 166, 0.14), transparent 30%),
-    linear-gradient(135deg, rgba(255,255,255,0.95), rgba(255,249,236,0.88));
-  box-shadow: 0 22px 54px rgba(92, 68, 25, 0.09);
-}
-.pipeline__hero h1 {
-  margin: 4px 0 8px;
-  color: var(--text-primary);
-  font-size: clamp(26px, 3vw, 44px);
-  font-weight: 950;
-  letter-spacing: -0.05em;
-}
-.pipeline__hero p:last-child {
-  max-width: 720px;
-  color: var(--text-secondary);
-  font-size: 14px;
-  line-height: 1.7;
-}
-.pipeline__hero-steps {
-  display: grid;
-  grid-template-columns: repeat(4, auto);
-  gap: 8px;
-  flex-shrink: 0;
-}
-.pipeline__hero-steps span {
-  padding: 8px 11px;
-  border-radius: 999px;
-  color: #8a5b00;
-  background: rgba(250, 176, 5, 0.12);
-  border: 1px solid rgba(250, 176, 5, 0.2);
-  font-size: 12px;
-  font-weight: 850;
-}
 .pipeline__sidebar { display: flex; flex-direction: column; gap: 16px; }
 .pipeline__main   { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .pipeline__right  { display: flex; flex-direction: column; gap: 16px; }
 
-.title-lab {
-  background:
-    radial-gradient(circle at 10% 0%, rgba(250, 176, 5, 0.16), transparent 32%),
-    linear-gradient(180deg, rgba(255,255,255,0.94), rgba(255,248,236,0.88)) !important;
-}
-.title-template-grid {
+.pipeline-config-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
 }
-.title-template-card {
+
+.pipeline-config-card {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  min-height: 148px;
+  gap: 5px;
+  min-width: 0;
   padding: 14px;
   border: 1px solid var(--border-subtle);
   border-radius: 18px;
-  background: rgba(0, 0, 0, 0.16);
-  transition: all 0.18s ease;
+  background: linear-gradient(135deg, rgba(255,255,255,0.92), rgba(255,251,242,0.72));
 }
-.title-template-card:hover {
-  transform: translateY(-2px);
-  border-color: var(--brand-border);
-  background: var(--brand-dim);
-}
-.title-template-card span {
-  display: inline-flex;
-  width: fit-content;
-  margin-bottom: 8px;
-  border-radius: 999px;
-  padding: 3px 8px;
-  color: var(--brand);
-  background: var(--brand-dim);
-  border: 1px solid var(--brand-border);
+
+.pipeline-config-card span {
+  color: var(--text-tertiary);
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 850;
+  letter-spacing: 0.08em;
 }
-.title-template-card h3 {
+
+.pipeline-config-card strong {
+  overflow: hidden;
   color: var(--text-primary);
   font-size: 14px;
-  font-weight: 800;
-  line-height: 1.45;
+  font-weight: 900;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.title-template-card p {
-  margin-top: 8px;
-  color: var(--text-tertiary);
+
+.pipeline-config-card small {
+  color: var(--text-secondary);
   font-size: 12px;
-  line-height: 1.45;
-}
-.title-template-card button {
-  width: 100%;
-  margin-top: 12px;
-  border: 1px solid var(--brand-border);
-  border-radius: 999px;
-  padding: 7px 10px;
-  color: var(--brand);
-  background: var(--brand-dim);
-  font-size: 12px;
-  font-weight: 800;
-  cursor: pointer;
 }
 
 /* ── 平板端 (768-1023px) ── */
@@ -620,18 +485,11 @@ function formatTime(ts) {
   .pipeline {
     grid-template-columns: 1fr;
   }
-  .pipeline__hero {
-    align-items: flex-start;
-    flex-direction: column;
-  }
   .pipeline__sidebar,
   .pipeline__right {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 16px;
-  }
-  .title-template-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   /* 侧栏内的 GlassCard 横排展示 */
   .pipeline__sidebar > *,
@@ -646,17 +504,6 @@ function formatTime(ts) {
     grid-template-columns: 1fr;
     gap: 12px;
   }
-  .pipeline__hero {
-    padding: 22px;
-    border-radius: 24px;
-  }
-  .pipeline__hero-steps {
-    width: 100%;
-    grid-template-columns: repeat(2, 1fr);
-  }
-  .pipeline__hero-steps span {
-    text-align: center;
-  }
   .pipeline__sidebar,
   .pipeline__right {
     display: flex;
@@ -670,7 +517,7 @@ function formatTime(ts) {
   .pipeline__main .grid.grid-cols-3 {
     grid-template-columns: 1fr;
   }
-  .title-template-grid {
+  .pipeline-config-grid {
     grid-template-columns: 1fr;
   }
   /* 按钮组换行 */

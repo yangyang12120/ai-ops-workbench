@@ -822,29 +822,131 @@ function buildComposeRequest(body) {
 }
 
 async function generateCoverViaProvider(options, runDir) {
-  if (options.provider === "web") {
-    const { context, page } = await launchGeminiContext({
-      userDataDir: geminiWebSessionDir,
-      headless: false,
-    });
+  return generateGptImage({
+    prompt: options.prompt,
+    size: options.size || imageSizeFromAspectRatio(options.aspectRatio || "9:16"),
+    quality: options.quality || "high",
+    outputDir: generatedDir,
+  });
+}
 
+function imageSizeFromAspectRatio(aspectRatio = "9:16") {
+  const map = {
+    "9:16": "1024x1536",
+    "3:4": "1024x1536",
+    "1:1": "1024x1024",
+    "16:9": "1536x1024",
+  };
+  return map[String(aspectRatio || "").trim()] || "1024x1536";
+}
+
+function detectImageExtensionFromBuffer(buffer) {
+  if (buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "png";
+  if (buffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return "jpg";
+  if (buffer.subarray(0, 4).toString("ascii") === "RIFF" && buffer.subarray(8, 12).toString("ascii") === "WEBP") return "webp";
+  if (buffer.subarray(0, 3).toString("ascii") === "GIF") return "gif";
+  return "png";
+}
+
+function extractImageBase64FromResponsesPayload(payload) {
+  if (!payload || typeof payload !== "object") return "";
+  const response = payload.response;
+  if (response && Array.isArray(response.output)) {
+    for (const item of response.output) {
+      if (item?.type === "image_generation_call" && item.result) return item.result;
+    }
+  }
+  if (payload.result) return payload.result;
+  return "";
+}
+
+function extractResponsesErrorMessage(payload) {
+  if (!payload || typeof payload !== "object") return "";
+  if (payload.error?.message) return payload.error.message;
+  if (payload.response?.error?.message) return payload.response.error.message;
+  return "";
+}
+
+async function generateGptImage(options = {}) {
+  const prompt = ensureString(options.prompt).trim();
+  if (!prompt) throw new Error("prompt is required");
+  if (!OPENAI_API_KEY) throw new Error("OPENAI_API_KEY not configured");
+
+  const baseUrl = ensureString(OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
+  const responsesUrl = baseUrl.endsWith("/v1") ? `${baseUrl}/responses` : `${baseUrl}/v1/responses`;
+  const routeModel = process.env.OPENAI_IMAGE_ROUTE_MODEL || OPENAI_MODEL || "gpt-5.4";
+  const imageModel = process.env.OPENAI_IMAGE_MODEL || "gpt-image-2";
+  const size = ensureString(options.size, "1024x1536");
+  const quality = ensureString(options.quality, "high");
+  const outputDir = options.outputDir || generatedDir;
+
+  const upstream = await fetch(responsesUrl, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${OPENAI_API_KEY}`,
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+    },
+    body: JSON.stringify({
+      model: routeModel,
+      input: prompt,
+      tools: [{ type: "image_generation", model: imageModel, size, quality, output_format: "png" }],
+      tool_choice: { type: "image_generation" },
+      stream: true,
+    }),
+  });
+
+  if (!upstream.ok) {
+    const detail = await upstream.text().catch(() => "");
+    throw new Error(`GPT image request failed (${upstream.status}): ${detail.slice(0, 500)}`);
+  }
+
+  const text = await upstream.text();
+  let currentEvent = "";
+  let latestPartial = "";
+  let latestFinal = "";
+  let eventError = "";
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (line.startsWith("event: ")) {
+      currentEvent = line.slice(7);
+      continue;
+    }
+    if (!line.startsWith("data: ")) continue;
+    let payload = null;
     try {
-      return await generateGeminiWebImage(page, runDir, {
-        prompt: options.prompt,
-        outputDir: generatedDir,
-      });
-    } finally {
-      await context.close();
+      payload = JSON.parse(line.slice(6));
+    } catch {
+      continue;
+    }
+    if (currentEvent === "response.image_generation_call.partial_image" && payload.partial_image_b64) {
+      latestPartial = payload.partial_image_b64;
+      continue;
+    }
+    if (["response.image_generation_call.completed", "response.completed", "response.failed"].includes(currentEvent)) {
+      const image = extractImageBase64FromResponsesPayload(payload);
+      if (image) latestFinal = image;
+      const message = extractResponsesErrorMessage(payload);
+      if (message) eventError = message;
+    }
+    if (currentEvent === "error") {
+      const message = extractResponsesErrorMessage(payload);
+      if (message) eventError = message;
     }
   }
 
-  return generateGeminiImage({
-    apiKey: options.apiKey || undefined,
-    model: options.model || undefined,
-    prompt: options.prompt,
-    aspectRatio: options.aspectRatio || "9:16",
-    outputDir: generatedDir,
-  });
+  const selectedImage = latestFinal || latestPartial;
+  if (!selectedImage) throw new Error(eventError || "GPT image response completed without image data");
+
+  const imageBytes = Buffer.from(selectedImage, "base64");
+  const extension = detectImageExtensionFromBuffer(imageBytes);
+  const safeBase = sanitizeName(prompt.slice(0, 32)) || "gpt-image";
+  const filename = `${Date.now()}-${safeBase}-${crypto.randomUUID().slice(0, 8)}.${extension}`;
+  const filePath = path.join(outputDir, filename);
+  await fs.mkdir(outputDir, { recursive: true });
+  await fs.writeFile(filePath, imageBytes);
+  return { filename, path: filePath, prompt, provider: "gpt-image", model: imageModel, routeModel, size, quality };
 }
 
 async function createRuntimeInfo(token) {
@@ -882,6 +984,9 @@ async function createRuntimeInfo(token) {
     openaiConfigured: Boolean(process.env.OPENAI_API_KEY),
     openaiModel: process.env.OPENAI_MODEL || "gpt-5.4-mini",
     openaiBaseUrl: process.env.OPENAI_BASE_URL || "",
+    gptImageConfigured: Boolean(OPENAI_API_KEY),
+    gptImageModel: process.env.OPENAI_IMAGE_MODEL || "gpt-image-2",
+    gptImageRouteModel: process.env.OPENAI_IMAGE_ROUTE_MODEL || OPENAI_MODEL || "gpt-5.4",
     feishuWebhook: {
       publicUrl: buildAbsoluteUrl(FEISHU_WEBHOOK_PUBLIC_BASE_URL, FEISHU_WEBHOOK_PATH),
       validationMode: getFeishuWebhookValidationMode(),
@@ -1294,7 +1399,7 @@ app.post("/api/feishu/share-login", async (req, res) => {
   }
 });
 
-app.post("/api/gemini-image", async (req, res) => {
+async function handleGptImageRequest(req, res) {
   try {
     const prompt = String(req.body?.prompt ?? "").trim();
     if (!prompt) {
@@ -1302,55 +1407,18 @@ app.post("/api/gemini-image", async (req, res) => {
       return;
     }
 
-    const provider = (req.body?.provider?.trim() || "api").toLowerCase();
-    const taskKind = provider === "web" ? "gemini-image-web" : "gemini-image-api";
-    const task = await runAutomation(taskKind, async (runDir) => {
-      if (provider === "web") {
-        const { context, page } = await launchGeminiContext({
-          userDataDir: geminiWebSessionDir,
-          headless: false,
-        });
-
-        const result = {
-          command: "gemini-image-web",
-          runDir,
-          ok: false,
-        };
-
-        try {
-          const image = await generateGeminiWebImage(page, runDir, {
-            prompt,
-            outputDir: generatedDir,
-          });
-          result.ok = true;
-          result.image = image;
-          await writeRunMeta(runDir, result);
-          return image;
-        } catch (error) {
-          result.error = {
-            message: error instanceof Error ? error.message : String(error),
-            stack: error instanceof Error ? error.stack : null,
-          };
-          await writeRunMeta(runDir, result);
-          throw error;
-        } finally {
-          await context.close();
-        }
-      }
-
+    const task = await runAutomation("gpt-image", async (runDir) => {
       const result = {
-        command: "gemini-image-api",
+        command: "gpt-image",
         runDir,
         ok: false,
       };
 
       try {
-        const image = await generateGeminiImage({
-          apiKey: req.body?.apiKey?.trim() || undefined,
-          model: req.body?.model?.trim() || undefined,
+        const image = await generateGptImage({
           prompt,
-          aspectRatio: req.body?.aspectRatio?.trim() || "9:16",
-          imageSize: req.body?.imageSize?.trim() || undefined,
+          size: req.body?.size?.trim() || imageSizeFromAspectRatio(req.body?.aspectRatio?.trim() || "9:16"),
+          quality: req.body?.quality?.trim() || "high",
           outputDir: generatedDir,
         });
         result.ok = true;
@@ -1381,7 +1449,10 @@ app.post("/api/gemini-image", async (req, res) => {
       error: error instanceof Error ? error.message : String(error),
     });
   }
-});
+}
+
+app.post("/api/gpt-image", handleGptImageRequest);
+app.post("/api/gemini-image", handleGptImageRequest);
 
 app.post("/api/compose-article", async (req, res) => {
   try {

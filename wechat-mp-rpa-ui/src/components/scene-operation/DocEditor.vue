@@ -248,9 +248,8 @@ async function loadFeishuLoginPreview(previewPath = feishuLoginPreviewPath.value
     feishuLoginPreviewUrl.value = ''
     return false
   }
-  const apiPreviewPath = buildFeishuLoginPreviewApiPath(previewPath)
   const cacheBust = `t=${Date.now()}`
-  const url = apiPreviewPath.includes('?') ? `${apiPreviewPath}&${cacheBust}` : `${apiPreviewPath}?${cacheBust}`
+  const url = previewPath.includes('?') ? `${previewPath}&${cacheBust}` : `${previewPath}?${cacheBust}`
   try {
     const res = await authorizedFetch(url)
     if (!res.ok) throw new Error(`二维码预览请求失败（HTTP ${res.status}）`)
@@ -267,7 +266,7 @@ async function loadFeishuLoginPreview(previewPath = feishuLoginPreviewPath.value
     const summary = await fetchFeishuLoginTaskSummary()
     const screenshots = Array.isArray(summary?.screenshots) ? summary.screenshots : []
     const fallbackPath = allowFallback
-      ? (screenshots.find((item) => item?.url && item.url !== previewPath && buildFeishuLoginPreviewApiPath(item.url) !== apiPreviewPath)?.url || '')
+      ? (screenshots.find((item) => item?.url && item.url !== previewPath)?.url || '')
       : ''
     if (fallbackPath) {
       feishuLoginPreviewPath.value = fallbackPath
@@ -283,15 +282,6 @@ async function loadFeishuLoginPreview(previewPath = feishuLoginPreviewPath.value
     feishuLoginImageError.value = error?.message || '二维码截图暂时无法读取'
     return false
   }
-}
-
-function buildFeishuLoginPreviewApiPath(previewPath = feishuLoginPreviewPath.value) {
-  const taskId = feishuLoginTaskId.value
-  if (!taskId) return previewPath
-  const path = String(previewPath || '')
-  const match = path.match(/\/logs\/[^/]+\/([^?#/]+)(?:[?#].*)?$/)
-  const file = match?.[1] || 'feishu-share-login-start.png'
-  return `/api/feishu/share-login/${encodeURIComponent(taskId)}/preview?file=${encodeURIComponent(file)}`
 }
 
 function upsertDocMeta(docMeta) {
@@ -373,7 +363,7 @@ function setFeishuLoginPreview(taskId, previewUrl = '') {
     feishuLoginImageError.value = ''
     return
   }
-  const fallback = `/api/feishu/share-login/${encodeURIComponent(feishuLoginTaskId.value)}/preview?file=feishu-share-login-start.png`
+  const fallback = `/logs/${encodeURIComponent(feishuLoginTaskId.value)}/feishu-share-login-start.png`
   feishuLoginPreviewPath.value = previewUrl || fallback
 }
 

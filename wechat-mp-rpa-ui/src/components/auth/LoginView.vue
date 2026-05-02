@@ -220,7 +220,6 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { tokenStorage } from '../../services/http.js'
 
 const STORAGE_KEY = 'xy_login_remember'
 const SCENE_KEY = 'xy_login_scene'
@@ -268,33 +267,24 @@ async function handleLogin() {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({
-        username: normalizedUsername,
-        password: normalizedPassword,
-        sceneId: selectedScene.value,
-      }),
+      body: JSON.stringify({ username: normalizedUsername, password: normalizedPassword }),
     })
     const data = await res.json()
     if (data.ok) {
-      if (data.token) tokenStorage.set(data.token)
       if (rememberMe.value) {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({ u: normalizedUsername, p: normalizedPassword }))
       } else {
         localStorage.removeItem(STORAGE_KEY)
       }
-      const nextScene = data.sceneId || selectedScene.value
-      localStorage.setItem(SCENE_KEY, nextScene)
+      localStorage.setItem(SCENE_KEY, selectedScene.value)
       fetch('/api/v1/ui-preferences', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sceneId: nextScene }),
+        body: JSON.stringify({ sceneId: selectedScene.value }),
         credentials: 'include',
       }).catch(() => {})
       const params = new URLSearchParams(location.search)
-      const target = new URL(params.get('redirect') || '/', location.origin)
-      target.searchParams.set('scene', nextScene)
-      location.href = `${target.pathname}${target.search}${target.hash}`
+      location.href = params.get('redirect') || '/'
     } else {
       errorMsg.value = data.error || '登录失败'
     }
@@ -318,7 +308,7 @@ async function handleLogin() {
 /* ═══════════════════════════════════════════════════════
    场景主题色系统
    operation (舆情公关) = 绿色
-   investment (新媒体运营) = 深蓝 + 金色
+   investment (新媒体运营) = 暖白 + 琥珀 + 青绿
 ═══════════════════════════════════════════════════════ */
 
 /* ── 舆情公关 (绿色) ── */
@@ -343,31 +333,31 @@ async function handleLogin() {
 .lv--operation .lv__submit { background: linear-gradient(135deg, #0ECB81 0%, #0ab874 100%); box-shadow: 0 3px 12px rgba(14,203,129,0.28); }
 .lv--operation .lv__submit:hover:not(:disabled) { box-shadow: 0 6px 20px rgba(14,203,129,0.36); }
 
-/* ── 新媒体运营 (深蓝 + 金色) ── */
+/* ── 新媒体运营 (晨间运营台：暖白 + 琥珀 + 青绿) ── */
 .lv--investment .lv__hero {
-  background: linear-gradient(140deg, #0c1a2e 0%, #111d35 40%, #162544 100%);
+  background: linear-gradient(140deg, #78350f 0%, #92400e 40%, #a16207 100%);
 }
-.lv--investment .lv__orb--1 { background: radial-gradient(circle, rgba(240,185,11,0.18) 0%, transparent 65%); }
-.lv--investment .lv__orb--2 { background: radial-gradient(circle, rgba(59,130,246,0.15) 0%, transparent 65%); }
-.lv--investment .lv__orb--3 { background: radial-gradient(circle, rgba(240,185,11,0.12) 0%, transparent 65%); }
-.lv--investment .lv__hero-text h1 em { color: #F0B90B; }
-.lv--investment .lv__feature-icon { background: rgba(240,185,11,0.12); }
-.lv--investment .lv__feature:hover { border-color: rgba(240,185,11,0.2); }
-.lv--investment .lv__dot { background: #F0B90B; box-shadow: 0 0 8px rgba(240,185,11,0.7); }
-.lv--investment .lv__panel { background: linear-gradient(160deg, #f5f3ee 0%, #ede9e0 35%, #f2f0ea 70%, #efece6 100%); }
-.lv--investment .lv__panel::before { background: radial-gradient(circle, rgba(240,185,11,0.10) 0%, transparent 65%); }
-.lv--investment .lv__panel::after { background: radial-gradient(circle, rgba(59,130,246,0.06) 0%, transparent 65%); }
-.lv--investment .lv__form-wrap { border-color: rgba(240,185,11,0.12); box-shadow: 0 2px 8px rgba(0,0,0,0.04), 0 12px 40px rgba(0,0,0,0.06), 0 0 80px rgba(240,185,11,0.06); }
-.lv--investment .lv__form-wrap:hover { border-color: rgba(240,185,11,0.22); box-shadow: 0 2px 8px rgba(0,0,0,0.04), 0 16px 48px rgba(0,0,0,0.07), 0 0 100px rgba(240,185,11,0.10); }
-.lv--investment .lv__input-wrap input:focus { border-color: #F0B90B; box-shadow: 0 0 0 3px rgba(240,185,11,0.12); }
-.lv--investment .lv__checkbox-wrap input[type="checkbox"]:checked ~ .lv__checkbox-box { background: #F0B90B; border-color: #F0B90B; box-shadow: 0 0 0 3px rgba(240,185,11,0.15); }
-.lv--investment .lv__checkbox-wrap:hover .lv__checkbox-box { border-color: #F0B90B; }
-.lv--investment .lv__submit { background: linear-gradient(135deg, #F0B90B 0%, #D4A20A 100%); color: #1a1a1a; box-shadow: 0 3px 12px rgba(240,185,11,0.28); }
-.lv--investment .lv__submit:hover:not(:disabled) { box-shadow: 0 6px 20px rgba(240,185,11,0.36); }
+.lv--investment .lv__orb--1 { background: radial-gradient(circle, rgba(217,119,6,0.20) 0%, transparent 65%); }
+.lv--investment .lv__orb--2 { background: radial-gradient(circle, rgba(13,148,136,0.15) 0%, transparent 65%); }
+.lv--investment .lv__orb--3 { background: radial-gradient(circle, rgba(245,158,11,0.15) 0%, transparent 65%); }
+.lv--investment .lv__hero-text h1 em { color: #F59E0B; }
+.lv--investment .lv__feature-icon { background: rgba(217,119,6,0.12); }
+.lv--investment .lv__feature:hover { border-color: rgba(217,119,6,0.2); }
+.lv--investment .lv__dot { background: #D97706; box-shadow: 0 0 8px rgba(217,119,6,0.7); }
+.lv--investment .lv__panel { background: linear-gradient(160deg, #FFFBF5 0%, #FEF7ED 35%, #FFFBF5 70%, #FEF7ED 100%); }
+.lv--investment .lv__panel::before { background: radial-gradient(circle, rgba(217,119,6,0.08) 0%, transparent 65%); }
+.lv--investment .lv__panel::after { background: radial-gradient(circle, rgba(13,148,136,0.05) 0%, transparent 65%); }
+.lv--investment .lv__form-wrap { border-color: rgba(217,119,6,0.10); box-shadow: 0 2px 8px rgba(0,0,0,0.03), 0 12px 40px rgba(0,0,0,0.04), 0 0 80px rgba(217,119,6,0.04); }
+.lv--investment .lv__form-wrap:hover { border-color: rgba(217,119,6,0.18); box-shadow: 0 2px 8px rgba(0,0,0,0.03), 0 16px 48px rgba(0,0,0,0.05), 0 0 100px rgba(217,119,6,0.06); }
+.lv--investment .lv__input-wrap input:focus { border-color: #D97706; box-shadow: 0 0 0 3px rgba(217,119,6,0.10); }
+.lv--investment .lv__checkbox-wrap input[type="checkbox"]:checked ~ .lv__checkbox-box { background: #D97706; border-color: #D97706; box-shadow: 0 0 0 3px rgba(217,119,6,0.12); }
+.lv--investment .lv__checkbox-wrap:hover .lv__checkbox-box { border-color: #D97706; }
+.lv--investment .lv__submit { background: linear-gradient(135deg, #D97706 0%, #B45309 100%); color: #fff; box-shadow: 0 3px 12px rgba(217,119,6,0.20); }
+.lv--investment .lv__submit:hover:not(:disabled) { box-shadow: 0 6px 20px rgba(217,119,6,0.28); }
 
-/* ── 场景切换标签器（投资场景选中态金色） ── */
-.lv--investment .lv__scene-tab--active { color: #c9a400; }
-.lv--investment .lv__scene-slider { background: #F0B90B; box-shadow: 0 2px 8px rgba(240,185,11,0.3); }
+/* ── 场景切换标签器（投资场景选中态琥珀） ── */
+.lv--investment .lv__scene-tab--active { color: #92400E; }
+.lv--investment .lv__scene-slider { background: #D97706; box-shadow: 0 2px 8px rgba(217,119,6,0.25); }
 
 /* ═══════════════════════════════════════════════════════
    入场动画系统

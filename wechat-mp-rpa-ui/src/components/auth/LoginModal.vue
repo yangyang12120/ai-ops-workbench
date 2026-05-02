@@ -110,7 +110,6 @@
 <script setup>
 import { ref } from 'vue'
 import { tokenStorage } from '../../services/http.js'
-import { useWorkspaceStore } from '../../stores/workspace.js'
 
 defineProps({ show: Boolean })
 const emit = defineEmits(['success'])
@@ -120,7 +119,6 @@ const password = ref('')
 const showPwd = ref(false)
 const loading = ref(false)
 const errorMsg = ref('')
-const ws = useWorkspaceStore()
 
 async function handleLogin() {
   const normalizedUsername = username.value.trim()
@@ -137,11 +135,7 @@ async function handleLogin() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({
-        username: normalizedUsername,
-        password: normalizedPassword,
-        sceneId: ws.activeScene,
-      }),
+      body: JSON.stringify({ username: normalizedUsername, password: normalizedPassword }),
     })
     const data = await res.json()
     if (data.ok) {

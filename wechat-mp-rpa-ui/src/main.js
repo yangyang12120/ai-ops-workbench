@@ -15,8 +15,6 @@ if (location.pathname === '/login') {
   ;(async () => {
     let needsLogin = true
     let serverActiveScene = null
-    const sceneFromUrl = new URLSearchParams(location.search).get('scene')
-    const urlScene = sceneFromUrl === 'operation' || sceneFromUrl === 'investment' ? sceneFromUrl : null
 
     try {
       const res = await fetch('/api/state', {
@@ -44,15 +42,9 @@ if (location.pathname === '/login') {
 
     const ws = useWorkspaceStore()
     // 优先使用后端场景，否则从 localStorage 读取登录时选择的场景
-    const sceneToUse = urlScene || serverActiveScene || localStorage.getItem('xy_login_scene')
+    const sceneToUse = serverActiveScene || localStorage.getItem('xy_login_scene')
     if (sceneToUse) {
       ws.initSceneFromServer(sceneToUse)
-    }
-
-    if (urlScene) {
-      const cleanUrl = new URL(location.href)
-      cleanUrl.searchParams.delete('scene')
-      history.replaceState(null, '', `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`)
     }
 
     watchEffect(() => {

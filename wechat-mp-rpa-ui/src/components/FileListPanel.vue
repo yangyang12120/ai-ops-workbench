@@ -60,7 +60,7 @@ onMounted(() => store.fetchFiles())
 
 <template>
   <div class="file-list-panel">
-    <!-- 类型过滤 -->
+    <!-- 过滤标签 -->
     <div class="flex items-center gap-1.5 mb-3 flex-wrap">
       <button
         class="file-filter-tag"
@@ -77,22 +77,6 @@ onMounted(() => store.fetchFiles())
         <span v-html="typeIcons[type] || typeIcons.other" class="inline-block" style="width:14px;height:14px;vertical-align:-2px;" />
         {{ typeLabels[type] || type }} {{ count }}
       </button>
-    </div>
-
-    <!-- 智能标签过滤 -->
-    <div class="asset-tag-filter">
-      <button
-        class="asset-tag-filter__chip"
-        :class="{ 'asset-tag-filter__chip--active': !store.fileTagFilter }"
-        @click="store.setFileTagFilter('')"
-      >全部标签</button>
-      <button
-        v-for="(count, tag) in store.fileTagStats"
-        :key="tag"
-        class="asset-tag-filter__chip"
-        :class="{ 'asset-tag-filter__chip--active': store.fileTagFilter === tag }"
-        @click="store.setFileTagFilter(tag)"
-      >{{ tag }} {{ count }}</button>
     </div>
 
     <!-- 加载态 -->
@@ -122,7 +106,7 @@ onMounted(() => store.fetchFiles())
     <!-- 文件列表 -->
     <VirtualScroller
       :items="store.filteredFiles"
-      :item-height="82"
+      :item-height="58"
       :overscan="4"
       container-class="max-h-[420px] overflow-y-auto pr-1 space-y-1"
     >
@@ -151,9 +135,6 @@ onMounted(() => store.fetchFiles())
             >{{ file.name }}</a>
             <p v-else class="file-name truncate">{{ file.name }}</p>
             <p class="file-meta">{{ formatSize(file.size) }} · {{ formatTime(file.mtime) }}</p>
-            <div class="file-tags">
-              <span v-for="tag in store.getFileTags(file)" :key="tag" class="file-tag">{{ tag }}</span>
-            </div>
           </div>
 
           <!-- 操作按钮 -->
@@ -215,39 +196,6 @@ onMounted(() => store.fetchFiles())
   color: var(--brand);
   background: var(--brand-glow);
   border-color: var(--brand-border);
-}
-
-.asset-tag-filter {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: -4px 0 12px;
-  padding: 8px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 14px;
-  background:
-    radial-gradient(circle at 12% 20%, rgba(34, 211, 238, 0.1), transparent 34%),
-    rgba(0, 0, 0, 0.12);
-}
-.asset-tag-filter__chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border: 1px solid rgba(148, 163, 184, 0.16);
-  border-radius: 999px;
-  padding: 4px 9px;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-tertiary);
-  background: rgba(15, 23, 42, 0.35);
-  cursor: pointer;
-  transition: all 0.18s ease;
-}
-.asset-tag-filter__chip:hover,
-.asset-tag-filter__chip--active {
-  color: var(--brand);
-  border-color: var(--brand-border);
-  background: var(--brand-dim);
 }
 
 /* Checkbox */
@@ -348,22 +296,6 @@ onMounted(() => store.fetchFiles())
 .file-meta {
   font-size: 12px;
   color: var(--text-secondary);
-}
-.file-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 5px;
-}
-.file-tag {
-  padding: 1px 6px;
-  border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.16);
-  color: var(--text-tertiary);
-  background: rgba(15, 23, 42, 0.32);
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1.5;
 }
 .file-text-primary { color: var(--text-primary); }
 .file-text-secondary { color: var(--text-secondary); }
