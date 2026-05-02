@@ -1,5 +1,19 @@
 ﻿<template>
   <div class="pipeline anim-fade-up">
+    <section class="pipeline__hero">
+      <div>
+        <p class="kicker">Content Factory</p>
+        <h1>发布流水线</h1>
+        <p>从选题到标题、正文、AI 痕迹检查、字幕和封面，一次走完整条内容生产线。</p>
+      </div>
+      <div class="pipeline__hero-steps">
+        <span>选题</span>
+        <span>标题</span>
+        <span>检测</span>
+        <span>发布</span>
+      </div>
+    </section>
+
     <!-- ═══ 左栏：系统状态 + 配置 ═══ -->
     <aside class="pipeline__sidebar anim-stagger">
       <GlassCard class="!p-5 hover-lift card-accent-top">
@@ -291,6 +305,12 @@
 
     <!-- ═══ 右栏：运行追踪 ═══ -->
     <aside class="pipeline__right anim-stagger">
+      <AiDetectionPanel
+        :title="store.publishForm.title"
+        :digest="store.publishForm.digest"
+        :content="store.publishForm.content"
+      />
+
       <GlassCard class="!p-5 hover-lift card-accent-top card-accent-info" id="opsStudio">
         <div class="flex items-center justify-between mb-3">
           <div>
@@ -335,6 +355,7 @@
 import { ref, computed } from 'vue'
 import GlassCard from './ui/GlassCard.vue'
 import StatusBadge from './ui/StatusBadge.vue'
+import AiDetectionPanel from './AiDetectionPanel.vue'
 import { useAppStore } from '../stores/app.js'
 import { useWorkspaceStore } from '../stores/workspace.js'
 
@@ -484,14 +505,57 @@ function formatTime(ts) {
   gap: 16px;
   align-items: start;
 }
+.pipeline__hero {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 26px 30px;
+  border: 1px solid rgba(154, 104, 21, 0.14);
+  border-radius: 30px;
+  background:
+    radial-gradient(circle at 8% 0%, rgba(250, 176, 5, 0.2), transparent 34%),
+    radial-gradient(circle at 92% 22%, rgba(20, 184, 166, 0.14), transparent 30%),
+    linear-gradient(135deg, rgba(255,255,255,0.95), rgba(255,249,236,0.88));
+  box-shadow: 0 22px 54px rgba(92, 68, 25, 0.09);
+}
+.pipeline__hero h1 {
+  margin: 4px 0 8px;
+  color: var(--text-primary);
+  font-size: clamp(26px, 3vw, 44px);
+  font-weight: 950;
+  letter-spacing: -0.05em;
+}
+.pipeline__hero p:last-child {
+  max-width: 720px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.7;
+}
+.pipeline__hero-steps {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  gap: 8px;
+  flex-shrink: 0;
+}
+.pipeline__hero-steps span {
+  padding: 8px 11px;
+  border-radius: 999px;
+  color: #8a5b00;
+  background: rgba(250, 176, 5, 0.12);
+  border: 1px solid rgba(250, 176, 5, 0.2);
+  font-size: 12px;
+  font-weight: 850;
+}
 .pipeline__sidebar { display: flex; flex-direction: column; gap: 16px; }
 .pipeline__main   { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .pipeline__right  { display: flex; flex-direction: column; gap: 16px; }
 
 .title-lab {
   background:
-    radial-gradient(circle at 10% 0%, rgba(250, 204, 21, 0.12), transparent 32%),
-    rgba(15, 23, 42, 0.62) !important;
+    radial-gradient(circle at 10% 0%, rgba(250, 176, 5, 0.16), transparent 32%),
+    linear-gradient(180deg, rgba(255,255,255,0.94), rgba(255,248,236,0.88)) !important;
 }
 .title-template-grid {
   display: grid;
@@ -527,7 +591,7 @@ function formatTime(ts) {
   font-weight: 800;
 }
 .title-template-card h3 {
-  color: #fff;
+  color: var(--text-primary);
   font-size: 14px;
   font-weight: 800;
   line-height: 1.45;
@@ -556,6 +620,10 @@ function formatTime(ts) {
   .pipeline {
     grid-template-columns: 1fr;
   }
+  .pipeline__hero {
+    align-items: flex-start;
+    flex-direction: column;
+  }
   .pipeline__sidebar,
   .pipeline__right {
     display: grid;
@@ -577,6 +645,17 @@ function formatTime(ts) {
   .pipeline {
     grid-template-columns: 1fr;
     gap: 12px;
+  }
+  .pipeline__hero {
+    padding: 22px;
+    border-radius: 24px;
+  }
+  .pipeline__hero-steps {
+    width: 100%;
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .pipeline__hero-steps span {
+    text-align: center;
   }
   .pipeline__sidebar,
   .pipeline__right {

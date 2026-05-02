@@ -18,17 +18,6 @@ bindWindowScroll()
     <div class="app-header__inner">
       <!-- 左：汉堡菜单（移动端）+ 品牌 -->
       <div class="flex items-center gap-3">
-        <!-- 汉堡菜单按钮 — 移动端/平板切换抽屉，桌面端收起侧边栏 -->
-        <button
-          class="app-header__hamburger state-layer"
-          @click="$emit('toggle-sidebar')"
-          aria-label="切换导航菜单"
-        >
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/>
-          </svg>
-        </button>
-
         <div class="app-header__brand">
           <span class="brand-pulse">
             <span class="brand-pulse__core" />
@@ -40,13 +29,25 @@ bindWindowScroll()
         <span class="hidden sm:block text-xs font-medium app-header__subtitle">个人智控中心</span>
       </div>
 
-      <!-- 右：退出 -->
-      <button class="app-header__logout state-layer" @click="$emit('logout')">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
-        </svg>
-        <span class="hidden sm:inline">退出</span>
-      </button>
+      <div class="app-header__actions">
+        <button
+          class="app-header__hamburger state-layer"
+          @click="$emit('toggle-sidebar')"
+          aria-label="切换导航菜单"
+        >
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/>
+          </svg>
+        </button>
+
+        <!-- 右：退出 -->
+        <button class="app-header__logout state-layer" @click="$emit('logout')">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
+          </svg>
+          <span class="hidden sm:inline">退出</span>
+        </button>
+      </div>
     </div>
   </header>
 </template>
@@ -78,6 +79,12 @@ bindWindowScroll()
   height: 100%;
 }
 
+.app-header__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 /* 平板端增大内边距 */
 @media (min-width: 768px) {
   .app-header__inner {
@@ -99,10 +106,10 @@ bindWindowScroll()
   justify-content: center;
   width: 36px;
   height: 36px;
-  border-radius: 10px;
+  border-radius: 999px;
   color: var(--text-secondary);
-  background: transparent;
-  border: 1px solid rgba(240, 185, 11, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
   cursor: pointer;
   transition: all 0.2s ease;
   flex-shrink: 0;
@@ -242,5 +249,29 @@ body.scene-operation .app-header__hamburger:hover {
   color: var(--text-primary);
   background: rgba(0, 0, 0, 0.04);
   border-color: rgba(0, 0, 0, 0.15);
+}
+
+body.scene-investment .app-header {
+  background: rgba(255, 251, 241, 0.84);
+  border-bottom-color: rgba(154, 104, 21, 0.12);
+}
+body.scene-investment .app-header__brand {
+  background: rgba(250, 176, 5, 0.12);
+  border-color: rgba(250, 176, 5, 0.22);
+}
+body.scene-investment .app-header__subtitle,
+body.scene-investment .app-header__logout,
+body.scene-investment .app-header__hamburger {
+  color: #6f5a30;
+}
+body.scene-investment .app-header__logout,
+body.scene-investment .app-header__hamburger {
+  border-color: rgba(154, 104, 21, 0.14);
+}
+body.scene-investment .app-header__logout:hover,
+body.scene-investment .app-header__hamburger:hover {
+  color: #9a6b00;
+  background: rgba(250, 176, 5, 0.12);
+  border-color: rgba(250, 176, 5, 0.28);
 }
 </style>

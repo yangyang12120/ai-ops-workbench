@@ -263,8 +263,11 @@ function onTabletMouseLeave() {
 
 /* ── 投资场景（深蓝+金色）── */
 body.scene-investment .app-sidebar {
-  background: linear-gradient(180deg, rgba(12, 18, 40, 0.88) 0%, rgba(16, 24, 52, 0.82) 100%);
-  border-right-color: rgba(240, 185, 11, 0.08);
+  background:
+    linear-gradient(180deg, rgba(255, 251, 241, 0.92) 0%, rgba(248, 252, 246, 0.88) 100%),
+    rgba(255, 255, 255, 0.84);
+  border-right-color: rgba(154, 104, 21, 0.12);
+  box-shadow: 8px 0 32px rgba(154, 104, 21, 0.07);
 }
 
 /* ── 场景切换器 ── */
@@ -667,5 +670,38 @@ body.scene-operation .app-sidebar--mobile-open {
 /* 亮色模式 - 平板端 hover 展开阴影 */
 body.scene-operation .app-sidebar--tablet-expanded {
   box-shadow: 4px 0 24px rgba(0, 0, 0, 0.1);
+}
+
+body.scene-investment .app-sidebar__item {
+  color: #6b7280;
+}
+body.scene-investment .app-sidebar__item:hover {
+  color: #1f2937;
+  background: rgba(250, 176, 5, 0.08);
+}
+body.scene-investment .app-sidebar__item--active {
+  color: #1f2937 !important;
+  background: linear-gradient(135deg, rgba(250, 176, 5, 0.18), rgba(20, 184, 166, 0.08)) !important;
+  border-color: rgba(250, 176, 5, 0.22) !important;
+  box-shadow: 0 10px 24px rgba(250, 176, 5, 0.12) !important;
+}
+body.scene-investment .app-sidebar__footer {
+  border-top-color: rgba(154, 104, 21, 0.1);
+}
+body.scene-investment .app-sidebar__ai-entry {
+  color: #986400;
+  background: rgba(250, 176, 5, 0.12);
+  border-color: rgba(250, 176, 5, 0.22);
+}
+body.scene-investment .app-sidebar__ai-entry:hover {
+  background: rgba(250, 176, 5, 0.18);
+  border-color: rgba(250, 176, 5, 0.32);
+  box-shadow: 0 12px 28px rgba(250, 176, 5, 0.12);
+}
+body.scene-investment .app-sidebar__status-text {
+  color: #374151;
+}
+body.scene-investment .app-sidebar__version {
+  color: #8a7244;
 }
 </style>

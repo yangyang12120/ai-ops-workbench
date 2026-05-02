@@ -30,6 +30,7 @@
       v-if="isAuthenticated"
       :key="`${ws.activeScene}-${ws.activePage}`"
       class="app-workspace"
+      :class="{ 'app-workspace--sidebar-collapsed': sidebarCollapsed }"
     >
       <!-- 新媒体：Dashboard -->
       <DashboardView v-if="ws.activeScene === 'investment' && ws.isDashboard" />
@@ -41,7 +42,7 @@
       <FilesView v-else-if="ws.activePage === 'files'" />
       <!-- 舆情公关：工作看板（独立组件） -->
       <DashboardOperation v-else-if="ws.activeScene === 'operation' && ws.isDashboard" />
-      <!-- 舆情公关：运营日历（工作看板内的日历视图直达入口） -->
+      <!-- 舆情公关：运营日历已并入工作看板；保留旧状态兼容，避免刷新空白。 -->
       <DashboardOperation v-else-if="ws.activeScene === 'operation' && ws.activePage === 'ops-calendar'" />
       <!-- 舆情公关：危机雷达 -->
       <SopKanban v-else-if="ws.activePage === 'crisis-radar'" />
@@ -226,6 +227,9 @@ onUnmounted(() => {
   .app-workspace {
     padding: calc(var(--header-height, 56px) + 16px) 20px 0 calc(var(--sidebar-width-desktop, 200px) + 20px);
   }
+  .app-workspace--sidebar-collapsed {
+    padding-left: calc(56px + 20px);
+  }
 }
 </style>
 
@@ -257,6 +261,9 @@ onUnmounted(() => {
 
   body.scene-operation .app-workspace {
     padding-left: calc(var(--sidebar-width-desktop, 200px) + 20px) !important;
+  }
+  body.scene-operation .app-workspace.app-workspace--sidebar-collapsed {
+    padding-left: calc(56px + 20px) !important;
   }
 }
 

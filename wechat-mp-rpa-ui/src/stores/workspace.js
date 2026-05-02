@@ -93,7 +93,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       sidebarComponents: ['CrisisRadar', 'SopEngine', 'TrainingVault'],
       nav: [
         { key: 'dashboard',      label: '工作看板',   icon: 'dashboard' },
-        { key: 'ops-calendar',   label: '运营日历',   icon: 'kanban' },
         { key: 'kanban',         label: '任务看板',   icon: 'kanban' },
         { key: 'products',       label: '产品管理',   icon: 'pr-management' },
         { key: 'customers',      label: '客户管理',   icon: 'pr-management' },
