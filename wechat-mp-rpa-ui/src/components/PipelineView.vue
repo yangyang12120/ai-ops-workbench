@@ -15,16 +15,19 @@
 
         <div class="grid grid-cols-2 gap-2 mb-3">
           <StatusBadge label="当前任务" :value="store.taskLabelText(store.activeTask)" :sub="store.activeTask?.message ?? '等待操作'" :status="store.isRunning ? 'running' : 'idle'" />
-          <StatusBadge label="浏览器通道" :value="store.browserChannel" sub="RPA 自动化" :status="store.browserChannel !== '-' ? 'ok' : 'idle'" />
+          <StatusBadge label="浏览器通道" :value="store.browserChannel" sub="RPA & Gemini Web" :status="store.browserChannel !== '-' ? 'ok' : 'idle'" />
           <StatusBadge label="平台会话" :value="store.sessionStatus" :status="store.sessionStatus === '已就绪' ? 'ok' : 'idle'" />
           <StatusBadge label="文字模型" :value="store.openaiStatus" :sub="store.openaiModelBadge" :status="store.openaiStatus === '已配置' ? 'ok' : 'idle'" />
-          <StatusBadge label="GPT 图像" :value="store.gptImageStatus" :sub="store.providerLabel" :status="store.gptImageStatus === '已配置' ? 'ok' : 'idle'" />
-          <StatusBadge label="服务端配置" :value="store.serverConfigStatus" sub="Key 仅保存在后端" :status="store.serverConfigStatus === '已就绪' ? 'ok' : 'idle'" />
+          <StatusBadge label="图片 API" :value="store.geminiStatus" sub="图片接口模式" :status="store.geminiStatus === '已配置' ? 'ok' : 'idle'" />
+          <StatusBadge label="Gemini Web" :value="store.geminiWebStatus" sub="会员网页登录态" :status="store.geminiWebStatus === '已登录' ? 'ok' : 'idle'" />
         </div>
 
         <div class="flex gap-2">
           <button class="btn-ghost flex-1 text-xs py-2" :disabled="loginLoading" @click="doLogin">
             {{ loginLoading ? '连接中…' : '平台登录' }}
+          </button>
+          <button class="btn-primary flex-1 text-xs py-2" :disabled="geminiLoginLoading" @click="doGeminiLogin">
+            {{ geminiLoginLoading ? '连接中…' : 'Gemini 预登录' }}
           </button>
         </div>
       </GlassCard>
@@ -32,9 +35,8 @@
       <!-- 通道说明 -->
       <GlassCard class="!p-5 hover-lift">
         <div class="glass-inset p-3 rounded-xl" style="border-color: var(--brand-border);">
-          <strong class="text-primary text-xs">当前 AI 通道</strong>
-          <p class="text-xs mt-0.5 text-secondary">文本使用 {{ store.openaiModelBadge }}，封面使用 {{ store.providerLabel }}。</p>
-          <p class="text-xs mt-2 text-tertiary">页面不再保存 API Key，统一读取服务器 `.env`，避免多电脑状态不一致。</p>
+          <strong class="text-white text-xs">当前图片通道</strong>
+          <p class="text-xs mt-0.5 text-secondary">{{ store.providerLabel }}</p>
         </div>
       </GlassCard>
     </aside>
@@ -84,22 +86,19 @@
           </label>
 
           <!-- API 配置 -->
-          <div class="pipeline-config-grid pt-3" style="border-top: 1px solid var(--border-subtle);">
-            <div class="pipeline-config-card">
-              <span>文字端点</span>
-              <strong>{{ store.serverState?.openaiBaseUrl || store.settings.openaiBaseUrl }}</strong>
-              <small>由服务端 `.env` 统一控制</small>
-            </div>
-            <div class="pipeline-config-card">
-              <span>文字模型</span>
-              <strong>{{ store.openaiModelBadge }}</strong>
-              <small>固定使用 GPT-5.4</small>
-            </div>
-            <div class="pipeline-config-card">
-              <span>图像模型</span>
-              <strong>{{ store.providerLabel }}</strong>
-              <small>不再走 Gemini Web</small>
-            </div>
+          <div class="grid grid-cols-3 gap-3 pt-3" style="border-top: 1px solid var(--border-subtle);">
+            <label>
+              <span class="field-label">文字接口地址</span>
+              <input v-model="store.settings.openaiBaseUrl" type="text" class="glass-input" @change="store.saveSettings()" />
+            </label>
+            <label>
+              <span class="field-label">文字接口 Key</span>
+              <input v-model="store.settings.openaiApiKey" type="password" class="glass-input" placeholder="文本模型 Key" @change="store.saveSettings()" />
+            </label>
+            <label>
+              <span class="field-label">文字模型</span>
+              <input v-model="store.settings.openaiModel" type="text" class="glass-input" @change="store.saveSettings()" />
+            </label>
           </div>
 
           <div class="flex justify-end">
@@ -321,6 +320,7 @@ const store = useAppStore()
 const composeBusy = ref(false)
 const publishBusy = ref(false)
 const loginLoading = ref(false)
+const geminiLoginLoading = ref(false)
 const batchThemesText = ref('')
 
 const statusMap = { pending: '待处理', running: '进行中', done: '已完成', failed: '失败' }
@@ -344,6 +344,12 @@ async function doLogin() {
   try { await fetch('/api/wechat-login', { method: 'POST' }) }
   finally { loginLoading.value = false }
 }
+async function doGeminiLogin() {
+  geminiLoginLoading.value = true
+  try { await fetch('/api/gemini-web-login', { method: 'POST' }) }
+  finally { geminiLoginLoading.value = false }
+}
+
 async function doCompose() {
   composeBusy.value = true
   try {
@@ -352,9 +358,9 @@ async function doCompose() {
       tone: store.composeForm.tone, length: store.composeForm.length,
       angle: store.composeForm.angle, notes: store.composeForm.notes,
       autoGenerateCover: store.composeForm.autoGenerateCover,
-      openaiBaseUrl: store.settings.openaiBaseUrl,
-      openaiModel: store.settings.openaiModel || 'gpt-5.4',
-      imageProvider: 'gpt',
+      openaiBaseUrl: store.settings.openaiBaseUrl, openaiApiKey: store.settings.openaiApiKey,
+      openaiModel: store.settings.openaiModel, imageProvider: store.settings.imageProvider,
+      geminiApiKey: store.settings.geminiApiKey, geminiModel: store.settings.geminiModel,
       geminiAspectRatio: store.settings.geminiAspectRatio,
     }
     const res = await fetch('/api/compose', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -395,14 +401,7 @@ async function runBatch() {
     if (store.batchStopRequested) break
     item.status = 'running'
     try {
-      const body = {
-        theme: item.theme,
-        openaiBaseUrl: store.settings.openaiBaseUrl,
-        openaiModel: store.settings.openaiModel || 'gpt-5.4',
-        imageProvider: 'gpt',
-        geminiAspectRatio: store.settings.geminiAspectRatio,
-        autoGenerateCover: store.composeForm.autoGenerateCover,
-      }
+      const body = { theme: item.theme, openaiBaseUrl: store.settings.openaiBaseUrl, openaiApiKey: store.settings.openaiApiKey, openaiModel: store.settings.openaiModel, imageProvider: store.settings.imageProvider, geminiApiKey: store.settings.geminiApiKey, geminiModel: store.settings.geminiModel, geminiAspectRatio: store.settings.geminiAspectRatio, autoGenerateCover: store.composeForm.autoGenerateCover }
       const res = await fetch('/api/compose', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       const data = await res.json()
       item.status = data.ok ? 'done' : 'failed'
@@ -442,44 +441,6 @@ function formatTime(ts) {
 .pipeline__main   { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .pipeline__right  { display: flex; flex-direction: column; gap: 16px; }
 
-.pipeline-config-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.pipeline-config-card {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-  padding: 14px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 18px;
-  background: linear-gradient(135deg, rgba(255,255,255,0.92), rgba(255,251,242,0.72));
-}
-
-.pipeline-config-card span {
-  color: var(--text-tertiary);
-  font-size: 11px;
-  font-weight: 850;
-  letter-spacing: 0.08em;
-}
-
-.pipeline-config-card strong {
-  overflow: hidden;
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 900;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pipeline-config-card small {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
 /* ── 平板端 (768-1023px) ── */
 @media (max-width: 1023px) {
   .pipeline {
@@ -515,9 +476,6 @@ function formatTime(ts) {
     grid-template-columns: 1fr;
   }
   .pipeline__main .grid.grid-cols-3 {
-    grid-template-columns: 1fr;
-  }
-  .pipeline-config-grid {
     grid-template-columns: 1fr;
   }
   /* 按钮组换行 */

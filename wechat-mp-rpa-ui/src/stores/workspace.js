@@ -72,10 +72,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       accentClass: 'scene-gold',
       sidebarComponents: ['AudioTranscriber', 'ContentAssistant', 'DailyBot'],
       nav: [
-        { key: 'dashboard',   label: '工作看板',   icon: 'dashboard' },
-        { key: 'pipeline',    label: '发布流水线', icon: 'pipeline' },
-        { key: 'cover',       label: '封面引擎',   icon: 'cover' },
-        { key: 'files',       label: '个人库',     icon: 'files' },
+        { key: 'dashboard',        label: '工作看板',   icon: 'dashboard' },
+        { key: 'pipeline',         label: '发布流水线', icon: 'pipeline' },
+        { key: 'cover',            label: '封面引擎',   icon: 'cover' },
+        { key: 'files',            label: '个人库',     icon: 'files' },
+        { key: 'media-transcribe', label: '媒体转写',   icon: 'files' },
       ],
       quickActions: [
         { key: 'summary',   label: '生成总结',     icon: '📋', prompt: '请对以上文件进行全面总结，提取核心内容。' },

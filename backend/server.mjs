@@ -982,7 +982,7 @@ async function createRuntimeInfo(token) {
     headless: ensureBool(process.env.WECHAT_MP_HEADLESS, false),
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
     openaiConfigured: Boolean(process.env.OPENAI_API_KEY),
-    openaiModel: process.env.OPENAI_MODEL || "gpt-5.4-mini",
+    openaiModel: process.env.OPENAI_MODEL || "gpt-5.4",
     openaiBaseUrl: process.env.OPENAI_BASE_URL || "",
     gptImageConfigured: Boolean(OPENAI_API_KEY),
     gptImageModel: process.env.OPENAI_IMAGE_MODEL || "gpt-image-2",
@@ -1180,10 +1180,11 @@ app.get("/api/feishu/share-login/:id/preview", async (req, res) => {
     ].filter(Boolean);
 
     const runDir = path.join(logsDir, runName);
+    const normalizedRunDir = path.resolve(runDir);
     for (const fileName of candidates) {
       const targetPath = path.join(runDir, fileName);
       const normalized = path.resolve(targetPath);
-      if (!normalized.startsWith(path.resolve(runDir) + path.sep)) {
+      if (!normalized.startsWith(normalizedRunDir + path.sep)) {
         continue;
       }
       if (await fileExists(normalized)) {
@@ -1192,6 +1193,28 @@ app.get("/api/feishu/share-login/:id/preview", async (req, res) => {
         res.sendFile(normalized);
         return;
       }
+    }
+
+    const entries = await fs.readdir(runDir, { withFileTypes: true }).catch(() => []);
+    const imageEntries = [];
+    for (const entry of entries) {
+      if (!entry.isFile() || !/\.(png|jpe?g|webp)$/i.test(entry.name)) continue;
+      const targetPath = path.join(runDir, entry.name);
+      const normalized = path.resolve(targetPath);
+      if (!normalized.startsWith(normalizedRunDir + path.sep)) continue;
+      const stat = await fs.stat(normalized).catch(() => null);
+      if (stat) imageEntries.push({ path: normalized, name: entry.name, mtimeMs: stat.mtimeMs });
+    }
+
+    const latest = imageEntries.sort((a, b) => b.mtimeMs - a.mtimeMs)[0];
+    if (latest) {
+      const ext = path.extname(latest.name).toLowerCase();
+      const contentType = ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : ext === ".webp" ? "image/webp" : "image/png";
+      res.setHeader("Content-Type", contentType);
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("X-Feishu-Preview-Fallback", latest.name);
+      res.sendFile(latest.path);
+      return;
     }
 
     res.status(404).json({ ok: false, error: "Feishu login preview image not found yet" });
@@ -2497,7 +2520,7 @@ app.post("/api/codx/process", async (req, res) => {
 // OpenAI 兼容的 Chat Completion 流式代理
 const OPENAI_BASE_URL = process.env.OPENAI_BASE_URL || "";
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY || "";
-const OPENAI_MODEL   = process.env.OPENAI_MODEL || "gpt-4o-mini";
+const OPENAI_MODEL   = process.env.OPENAI_MODEL || "gpt-5.4";
 
 function writeAiSse(res, payload) {
   res.write(`data: ${JSON.stringify(payload)}\n\n`);
