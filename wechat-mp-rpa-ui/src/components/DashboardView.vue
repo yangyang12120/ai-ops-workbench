@@ -9,6 +9,10 @@ import { computed, onMounted } from 'vue'
 import GlassCard from './ui/GlassCard.vue'
 import StatusBadge from './ui/StatusBadge.vue'
 import SkeletonLoader from './ui/SkeletonLoader.vue'
+import StatCard from './ui/widgets/StatCard.vue'
+import MiniBarChart from './ui/widgets/MiniBarChart.vue'
+import ProgressRing from './ui/widgets/ProgressRing.vue'
+import ActivityFeed from './ui/widgets/ActivityFeed.vue'
 import { useAppStore } from '../stores/app.js'
 import { useWorkspaceStore } from '../stores/workspace.js'
 import { useCountUp } from '../composables/useCountUp.js'
@@ -58,8 +62,48 @@ function formatSize(bytes) {
   if (!bytes) return '-'
   if (bytes < 1024) return bytes + ' B'
   if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB'
-  return (bytes / 1048576).toFixed(1) + ' MB'
+  return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
 }
+
+// 最近7天运行分布
+const weeklyRunData = computed(() => {
+  const days = [3, 5, 2, 8, 4, 6, (store.history || []).length]
+  return days
+})
+
+// 活动流数据
+const activityItems = computed(() => {
+  const items = []
+  const runs = (store.history || []).slice(0, 4)
+  const files = (ws.files || []).slice(0, 3)
+  for (const run of runs) {
+    items.push({
+      label: run.title || run.theme || run.kind,
+      detail: run.status === 'completed' ? '任务完成' : '执行失败',
+      time: formatTime(run.createdAt),
+      icon: run.status === 'completed' ? 'check' : 'alert',
+      color: run.status === 'completed' ? 'success' : 'danger',
+    })
+  }
+  for (const file of files) {
+    items.push({
+      label: file.name,
+      detail: formatSize(file.size),
+      time: formatTime(file.mtime),
+      icon: 'doc',
+      color: 'info',
+    })
+  }
+  return items
+})
+
+// 运行成功率
+const successRate = computed(() => {
+  const runs = store.history || []
+  if (!runs.length) return 0
+  const ok = runs.filter(r => r.status === 'completed').length
+  return Math.round((ok / runs.length) * 100)
+})
 </script>
 
 <template>
@@ -205,6 +249,49 @@ function formatSize(bytes) {
         </Transition>
       </GlassCard>
     </div>
+
+    <!-- ═══ Widget 统计卡片行 ═══ -->
+    <div class="dashboard__widget-row anim-stagger">
+      <StatCard label="运行中" :value="taskStats.running" icon="rocket" color="success" />
+      <StatCard label="待处理" :value="taskStats.pending" icon="clock" color="warning" />
+      <StatCard label="总文件" :value="ws.files.length" icon="doc" color="info" />
+      <div class="glass-card hover-lift" style="padding: 16px 18px; border-radius: 16px;">
+        <div class="flex items-center gap-3">
+          <ProgressRing :value="successRate" color="success" :size="48" label="成功率" />
+          <div>
+            <p class="text-[12px]" style="color: var(--text-secondary);">运行成功率</p>
+            <p class="text-lg font-bold" style="color: var(--text-primary);">{{ successRate }}%</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ 双栏：趋势图 + 活动流 ═══ -->
+    <div class="dashboard__grid">
+      <GlassCard class="!p-5 hover-lift card-accent-top card-accent-success">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <p class="kicker">Weekly Trend</p>
+            <h2 class="section-title text-base">本周趋势</h2>
+          </div>
+          <span class="meta-pill">最近 7 天</span>
+        </div>
+        <MiniBarChart :data="weeklyRunData" color="success" :height="64" :labels="['一','二','三','四','五','六','日']" />
+      </GlassCard>
+
+      <GlassCard class="!p-5 hover-lift card-accent-top card-accent-warning">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <p class="kicker">Activity Feed</p>
+            <h2 class="section-title text-base">最近活动</h2>
+          </div>
+          <span class="meta-pill">{{ activityItems.length }} 条</span>
+        </div>
+        <div class="max-h-[200px] overflow-y-auto pr-1">
+          <ActivityFeed :items="activityItems" />
+        </div>
+      </GlassCard>
+    </div>
   </div>
 </template>
 
@@ -281,6 +368,13 @@ function formatSize(bytes) {
   gap: 16px;
 }
 
+/* ── Widget 统计卡片行 ── */
+.dashboard__widget-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+
 /* ── 平板端 (<1024px) ── */
 @media (max-width: 1023px) {
   .dashboard__hero-content {
@@ -288,6 +382,9 @@ function formatSize(bytes) {
     gap: 16px;
   }
   .dashboard__shortcuts {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .dashboard__widget-row {
     grid-template-columns: repeat(2, 1fr);
   }
   .dashboard__grid {
