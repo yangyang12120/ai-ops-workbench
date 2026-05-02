@@ -46,6 +46,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   /** 文件类型过滤 */
   const fileTypeFilter = ref('')
+  const fileTagFilter = ref('')
 
   /** Codx 指令输入 */
   const codxInstruction = ref('')
@@ -130,6 +131,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     // 清空文件选中状态
     selectedFileIds.value = new Set()
     fileTypeFilter.value = ''
+    fileTagFilter.value = ''
     // 刷新文件列表（按新场景过滤）
     fetchFiles()
 
@@ -204,8 +206,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   /** 过滤后的文件列表 */
   const filteredFiles = computed(() => {
-    if (!fileTypeFilter.value) return files.value
-    return files.value.filter(f => f.type === fileTypeFilter.value)
+    return files.value.filter(file => {
+      if (fileTypeFilter.value && file.type !== fileTypeFilter.value) return false
+      if (fileTagFilter.value && !getFileTags(file).includes(fileTagFilter.value)) return false
+      return true
+    })
   })
 
   /** 文件类型统计 */
@@ -216,6 +221,38 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
     return stats
   })
+
+  const fileTagStats = computed(() => {
+    const stats = {}
+    for (const file of files.value) {
+      for (const tag of getFileTags(file)) {
+        stats[tag] = (stats[tag] || 0) + 1
+      }
+    }
+    return stats
+  })
+
+  function getFileTags(file) {
+    const tags = new Set()
+    const name = String(file?.name || file?.filename || '').toLowerCase()
+    const type = String(file?.type || '').toLowerCase()
+    const mime = String(file?.mime || file?.mimeType || '').toLowerCase()
+    const source = String(file?.source || file?.origin || file?.parser || '').toLowerCase()
+    const ext = name.includes('.') ? name.split('.').pop() : ''
+    const hasExt = (...exts) => exts.includes(ext)
+    const hasText = (...words) => words.some(word => name.includes(word) || source.includes(word))
+
+    if (type === 'image' || mime.startsWith('image/') || hasExt('png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'bmp')) tags.add('图片')
+    if (mime.startsWith('video/') || hasExt('mp4', 'mov', 'avi', 'mkv', 'webm', '3gp')) tags.add('视频')
+    if (mime.startsWith('audio/') || hasExt('mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'wma')) tags.add('音频')
+    if (hasExt('lrc', 'srt', 'vtt', 'ass')) tags.add('字幕')
+    if (type === 'pdf' || type === 'markdown' || type === 'text' || hasExt('pdf', 'doc', 'docx', 'txt', 'md', 'wps')) tags.add('文档')
+    if (hasExt('xls', 'xlsx', 'csv')) tags.add('表格')
+    if (hasText('feishu', '飞书', 'share-import', 'share-imports')) tags.add('飞书导入')
+    if (hasText('cover', '封面', 'poster')) tags.add('封面')
+    if (!tags.size || hasText('素材', 'asset', 'material')) tags.add('素材')
+    return Array.from(tags)
+  }
 
   // ─────────────────────────────────────────────
   // Actions
@@ -351,6 +388,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     fileTypeFilter.value = type
     selectedFileIds.value = new Set()
     fetchFiles()
+  }
+
+  function setFileTagFilter(tag) {
+    fileTagFilter.value = tag
+    selectedFileIds.value = new Set()
   }
 
   // ── Codx 操作 ───────────────────────────────
@@ -489,6 +531,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     filesLoading,
     selectedFileIds,
     fileTypeFilter,
+    fileTagFilter,
     codxInstruction,
     codxProcessing,
     codxResult,
@@ -512,6 +555,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     isAllSelected,
     filteredFiles,
     fileTypeStats,
+    fileTagStats,
     sceneConfig,
     sceneNav,
     // actions: 页面导航
@@ -525,6 +569,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     deleteSelected,
     uploadFiles,
     setFileTypeFilter,
+    setFileTagFilter,
+    getFileTags,
     // actions: Codx
     callCodxProcess,
     clearCodxResult,

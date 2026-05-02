@@ -167,6 +167,27 @@
         </GlassCard>
       </div>
 
+      <GlassCard class="!p-5 hover-lift title-lab card-accent-top card-accent-warning">
+        <div class="flex items-center justify-between gap-4 mb-3">
+          <div>
+            <p class="kicker">Headline Lab</p>
+            <h2 class="section-title text-base">标题模板库</h2>
+            <p class="section-copy mt-1">把当前主题一键套进运营标题，不调用模型，秒级生成。</p>
+          </div>
+          <button class="btn-ghost-sm" @click="jumpToMediaTranscriber">去做 LRC</button>
+        </div>
+        <div class="title-template-grid">
+          <article v-for="tpl in titleTemplates" :key="tpl.key" class="title-template-card">
+            <div>
+              <span>{{ tpl.scene }}</span>
+              <h3>{{ buildTitle(tpl) }}</h3>
+              <p>{{ tpl.hint }}</p>
+            </div>
+            <button @click="applyTitleTemplate(tpl)">套用标题</button>
+          </article>
+        </div>
+      </GlassCard>
+
       <!-- 批量队列 -->
       <GlassCard class="!p-6 hover-lift card-accent-top card-accent-warning" id="batchSection">
         <p class="kicker">Batch Queue</p>
@@ -315,8 +336,10 @@ import { ref, computed } from 'vue'
 import GlassCard from './ui/GlassCard.vue'
 import StatusBadge from './ui/StatusBadge.vue'
 import { useAppStore } from '../stores/app.js'
+import { useWorkspaceStore } from '../stores/workspace.js'
 
 const store = useAppStore()
+const workspaceStore = useWorkspaceStore()
 const composeBusy = ref(false)
 const publishBusy = ref(false)
 const loginLoading = ref(false)
@@ -324,6 +347,13 @@ const geminiLoginLoading = ref(false)
 const batchThemesText = ref('')
 
 const statusMap = { pending: '待处理', running: '进行中', done: '已完成', failed: '失败' }
+const titleTemplates = [
+  { key: 'why', scene: '解释型', pattern: '为什么「{theme}」现在值得关注？', hint: '适合观点拆解、政策/行业变化解读。' },
+  { key: 'list', scene: '清单型', pattern: '关于「{theme}」，先看这 5 个关键信号', hint: '适合短视频口播和图文开头。' },
+  { key: 'risk', scene: '提醒型', pattern: '「{theme}」背后的机会和风险，一次说清', hint: '适合稳健、专业的运营内容。' },
+  { key: 'case', scene: '案例型', pattern: '从一个真实案例，看懂「{theme}」', hint: '适合故事化表达和转化型内容。' },
+  { key: 'action', scene: '行动型', pattern: '如果你正在关注「{theme}」，今天先做这 3 件事', hint: '适合结尾导行动、评论和私域转化。' },
+]
 
 const batchStats = computed(() => [
   { label: '待处理', value: store.batchPendingCount },
@@ -423,6 +453,23 @@ function applyTemplate(tpl) {
   if (tpl.notes) store.composeForm.notes = tpl.notes
 }
 
+function getCurrentTheme() {
+  return store.composeForm.theme?.trim() || store.publishForm.title?.trim() || '你的选题'
+}
+
+function buildTitle(tpl) {
+  return tpl.pattern.replace('{theme}', getCurrentTheme())
+}
+
+function applyTitleTemplate(tpl) {
+  store.publishForm.title = buildTitle(tpl)
+  if (!store.composeForm.theme?.trim()) store.composeForm.theme = getCurrentTheme()
+}
+
+function jumpToMediaTranscriber() {
+  workspaceStore.setPage('media-transcribe')
+}
+
 function formatTime(ts) {
   if (!ts) return '-'
   try { return new Date(ts).toLocaleString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) }
@@ -441,6 +488,69 @@ function formatTime(ts) {
 .pipeline__main   { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .pipeline__right  { display: flex; flex-direction: column; gap: 16px; }
 
+.title-lab {
+  background:
+    radial-gradient(circle at 10% 0%, rgba(250, 204, 21, 0.12), transparent 32%),
+    rgba(15, 23, 42, 0.62) !important;
+}
+.title-template-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+.title-template-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 148px;
+  padding: 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  background: rgba(0, 0, 0, 0.16);
+  transition: all 0.18s ease;
+}
+.title-template-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--brand-border);
+  background: var(--brand-dim);
+}
+.title-template-card span {
+  display: inline-flex;
+  width: fit-content;
+  margin-bottom: 8px;
+  border-radius: 999px;
+  padding: 3px 8px;
+  color: var(--brand);
+  background: var(--brand-dim);
+  border: 1px solid var(--brand-border);
+  font-size: 11px;
+  font-weight: 800;
+}
+.title-template-card h3 {
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.45;
+}
+.title-template-card p {
+  margin-top: 8px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.title-template-card button {
+  width: 100%;
+  margin-top: 12px;
+  border: 1px solid var(--brand-border);
+  border-radius: 999px;
+  padding: 7px 10px;
+  color: var(--brand);
+  background: var(--brand-dim);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
 /* ── 平板端 (768-1023px) ── */
 @media (max-width: 1023px) {
   .pipeline {
@@ -451,6 +561,9 @@ function formatTime(ts) {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 16px;
+  }
+  .title-template-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   /* 侧栏内的 GlassCard 横排展示 */
   .pipeline__sidebar > *,
@@ -476,6 +589,9 @@ function formatTime(ts) {
     grid-template-columns: 1fr;
   }
   .pipeline__main .grid.grid-cols-3 {
+    grid-template-columns: 1fr;
+  }
+  .title-template-grid {
     grid-template-columns: 1fr;
   }
   /* 按钮组换行 */
