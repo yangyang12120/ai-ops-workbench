@@ -292,7 +292,9 @@ async function handleLogin() {
         credentials: 'include',
       }).catch(() => {})
       const params = new URLSearchParams(location.search)
-      location.href = params.get('redirect') || '/'
+      const target = new URL(params.get('redirect') || '/', location.origin)
+      target.searchParams.set('scene', nextScene)
+      location.href = `${target.pathname}${target.search}${target.hash}`
     } else {
       errorMsg.value = data.error || '登录失败'
     }
