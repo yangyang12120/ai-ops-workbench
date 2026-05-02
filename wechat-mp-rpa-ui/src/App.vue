@@ -41,6 +41,8 @@
       <FilesView v-else-if="ws.activePage === 'files'" />
       <!-- 舆情公关：工作看板（独立组件） -->
       <DashboardOperation v-else-if="ws.activeScene === 'operation' && ws.isDashboard" />
+      <!-- 舆情公关：运营日历（工作看板内的日历视图直达入口） -->
+      <DashboardOperation v-else-if="ws.activeScene === 'operation' && ws.activePage === 'ops-calendar'" />
       <!-- 舆情公关：危机雷达 -->
       <SopKanban v-else-if="ws.activePage === 'crisis-radar'" />
       <!-- 舆情公关：在线文档 -->

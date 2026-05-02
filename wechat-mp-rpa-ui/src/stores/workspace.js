@@ -74,6 +74,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       nav: [
         { key: 'dashboard',   label: '工作看板',   icon: 'dashboard' },
         { key: 'pipeline',    label: '发布流水线', icon: 'pipeline' },
+        { key: 'media-transcribe', label: '媒体转写', icon: 'files' },
         { key: 'cover',       label: '封面引擎',   icon: 'cover' },
         { key: 'files',       label: '个人库',     icon: 'files' },
       ],
@@ -90,6 +91,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       accentClass: 'scene-green',
       sidebarComponents: ['CrisisRadar', 'SopEngine', 'TrainingVault'],
       nav: [
+        { key: 'dashboard',      label: '工作看板',   icon: 'dashboard' },
+        { key: 'ops-calendar',   label: '运营日历',   icon: 'kanban' },
         { key: 'kanban',         label: '任务看板',   icon: 'kanban' },
         { key: 'products',       label: '产品管理',   icon: 'pr-management' },
         { key: 'customers',      label: '客户管理',   icon: 'pr-management' },
@@ -98,7 +101,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         { key: 'doc-editor',     label: '在线文档',   icon: 'doc-editor' },
         { key: 'sop-engine',     label: 'SOP 引擎',   icon: 'sop-engine' },
         { key: 'training-vault', label: '培训文档库', icon: 'training-vault' },
-        { key: 'media-transcribe', label: '媒体转写', icon: 'files' },
       ],
       quickActions: [
         { key: 'summary',   label: '内容概览',     icon: '📋', prompt: '请概览以上文件的核心内容，提炼适合传播的要点。' },

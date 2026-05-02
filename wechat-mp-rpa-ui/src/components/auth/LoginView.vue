@@ -220,6 +220,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
+import { tokenStorage } from '../../services/http.js'
 
 const STORAGE_KEY = 'xy_login_remember'
 const SCENE_KEY = 'xy_login_scene'
@@ -267,20 +268,27 @@ async function handleLogin() {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: normalizedUsername, password: normalizedPassword }),
+      credentials: 'include',
+      body: JSON.stringify({
+        username: normalizedUsername,
+        password: normalizedPassword,
+        sceneId: selectedScene.value,
+      }),
     })
     const data = await res.json()
     if (data.ok) {
+      if (data.token) tokenStorage.set(data.token)
       if (rememberMe.value) {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({ u: normalizedUsername, p: normalizedPassword }))
       } else {
         localStorage.removeItem(STORAGE_KEY)
       }
-      localStorage.setItem(SCENE_KEY, selectedScene.value)
+      const nextScene = data.sceneId || selectedScene.value
+      localStorage.setItem(SCENE_KEY, nextScene)
       fetch('/api/v1/ui-preferences', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sceneId: selectedScene.value }),
+        body: JSON.stringify({ sceneId: nextScene }),
         credentials: 'include',
       }).catch(() => {})
       const params = new URLSearchParams(location.search)

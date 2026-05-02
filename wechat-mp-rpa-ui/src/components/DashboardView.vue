@@ -110,6 +110,15 @@ function formatSize(bytes) {
         <p class="text-sm font-semibold text-primary">开始写作</p>
         <p class="text-[12px] mt-0.5 text-secondary">选题 → 生成 → 发布</p>
       </button>
+      <button class="dashboard__shortcut glass-card hover-lift" @click="ws.setPage('media-transcribe')">
+        <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2" style="background: var(--color-info-dim);">
+          <svg class="w-5 h-5" style="color: var(--color-info);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/>
+          </svg>
+        </div>
+        <p class="text-sm font-semibold text-primary">媒体转写</p>
+        <p class="text-[12px] mt-0.5 text-secondary">视频/音频 → LRC</p>
+      </button>
       <button class="dashboard__shortcut glass-card hover-lift" @click="ws.setPage('cover')">
         <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2" style="background: var(--color-info-dim);">
           <svg class="w-5 h-5" style="color: var(--color-info);" fill="none" stroke="currentColor" viewBox="0 0 24 24">

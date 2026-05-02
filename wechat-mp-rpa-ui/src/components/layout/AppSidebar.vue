@@ -127,8 +127,8 @@ function onTabletMouseLeave() {
     @mouseenter="onTabletMouseEnter"
     @mouseleave="onTabletMouseLeave"
   >
-    <!-- 场景切换器 -->
-    <div class="scene-switcher">
+    <!-- 场景在登录页选择，进入系统后锁定，避免跨板块串场。 -->
+    <div v-if="false" class="scene-switcher">
       <button
         v-for="scene in [ws.SCENES.investment, ws.SCENES.operation]"
         :key="scene.key"
