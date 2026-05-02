@@ -1,4 +1,4 @@
-import express from "express";
+﻿import express from "express";
 import ExcelJS from "exceljs";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -10,7 +10,8 @@ import mammoth from "mammoth";
 import multer from "multer";
 import dotenv from "dotenv";
 import { Readable } from "node:stream";
-import { PDFParse } from "pdf-parse";
+import pkg from "pdf-parse";
+const { PDFParse } = pkg;
 import { fileURLToPath } from "node:url";
 import {
   launchFeishuShareContext,
@@ -909,9 +910,12 @@ app.post("/api/auth/login", (req, res) => {
     const token = generateToken();
     activeSessions.set(token, { expiresAt: Date.now() + TOKEN_EXPIRY_MS, ip: clientIp, username, sceneId });
     setUiPrefsForToken(token, { sceneId });
+    // 根据请求协议动态设置 Secure 标志（HTTP 下不设置 Secure）
+    const isSecure = req.secure || req.headers['x-forwarded-proto'] === 'https';
+    const cookieFlags = isSecure ? 'SameSite=None; Secure' : 'SameSite=Lax';
     res.setHeader(
       "Set-Cookie",
-      `${TOKEN_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${TOKEN_EXPIRY_MS / 1000}`,
+      `${TOKEN_COOKIE}=${token}; Path=/; HttpOnly; ${cookieFlags}; Max-Age=${TOKEN_EXPIRY_MS / 1000}`,
     );
     return res.json({ ok: true, sceneId, kickedSessions: kickedCount });
   }
