@@ -16,7 +16,6 @@ const { isMobile, isTablet, isDesktop } = useBreakpoint()
 /** Props: 移动端抽屉是否打开（由 App.vue 控制） */
 const props = defineProps({
   mobileOpen: { type: Boolean, default: false },
-  collapsed: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['update:mobileOpen', 'open-ai-panel'])
@@ -119,7 +118,6 @@ function onTabletMouseLeave() {
       'app-sidebar--tablet': isTablet,
       'app-sidebar--tablet-expanded': isTablet && tabletExpanded,
       'app-sidebar--desktop': isDesktop,
-      'app-sidebar--collapsed': !isMobile && collapsed,
     }"
     role="navigation"
     :aria-label="`${ws.sceneConfig?.label || '新媒体运营'}导航`"
@@ -127,30 +125,6 @@ function onTabletMouseLeave() {
     @mouseenter="onTabletMouseEnter"
     @mouseleave="onTabletMouseLeave"
   >
-    <!-- 场景切换器 -->
-    <div class="scene-switcher">
-      <button
-        v-for="scene in [ws.SCENES.investment, ws.SCENES.operation]"
-        :key="scene.key"
-        class="scene-switcher__btn state-layer state-layer--brand"
-        :class="[
-          `scene-switcher__btn--${scene.key}`,
-          { 'scene-switcher__btn--active': ws.activeScene === scene.key }
-        ]"
-        @click="ws.setScene(scene.key)"
-      >
-        <span class="scene-switcher__icon">
-          <svg v-if="scene.key === 'investment'" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z"/>
-          </svg>
-          <svg v-else class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z"/>
-          </svg>
-        </span>
-        <span class="scene-switcher__label">{{ scene.label }}</span>
-      </button>
-    </div>
-
     <!-- 场景隔离导航列表 -->
     <nav :key="ws.activeScene" ref="navRef" class="app-sidebar__nav anim-stagger">
         <!-- 滑动指示条 -->
@@ -266,59 +240,6 @@ body.scene-investment .app-sidebar {
   background: rgba(255, 251, 245, 0.92);
   border-right-color: rgba(0, 0, 0, 0.06);
 }
-
-/* ── 场景切换器 ── */
-.scene-switcher {
-  display: flex;
-  gap: 4px;
-  padding: 3px;
-  border-radius: 12px;
-  background: rgba(0, 0, 0, 0.04);
-  border: 1px solid rgba(0, 0, 0, 0.06);
-  margin-bottom: 16px;
-}
-
-.scene-switcher__btn {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 7px 6px;
-  border-radius: 9px;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-  color: rgba(100, 100, 100, 0.6);
-  background: transparent;
-  border: 1px solid transparent;
-  cursor: pointer;
-  transition: all 0.25s ease;
-  user-select: none;
-}
-.scene-switcher__btn:hover {
-  color: rgba(60, 60, 60, 0.8);
-  background: rgba(0, 0, 0, 0.03);
-}
-/* 新媒体运营（琥珀色） */
-.scene-switcher__btn--investment.scene-switcher__btn--active {
-  color: #92400E;
-  background: rgba(217, 119, 6, 0.08);
-  border-color: rgba(217, 119, 6, 0.15);
-  box-shadow: none;
-}
-/* 舆情公关（绿色） */
-.scene-switcher__btn--operation.scene-switcher__btn--active {
-  color: var(--color-success);
-  background: rgba(14, 203, 129, 0.12);
-  border-color: rgba(14, 203, 129, 0.2);
-  box-shadow: 0 0 16px rgba(14, 203, 129, 0.08);
-}
-.scene-switcher__icon { display: flex; align-items: center; }
-.scene-switcher__label { letter-spacing: 0.02em; }
 
 /* ── 导航列表 ── */
 .app-sidebar__nav {
@@ -492,7 +413,6 @@ body.scene-investment .app-sidebar {
   }
 
   /* 平板端图标模式隐藏文字 */
-  .app-sidebar--tablet .scene-switcher__label,
   .app-sidebar--tablet .app-sidebar__label,
   .app-sidebar--tablet .app-sidebar__ai-label,
   .app-sidebar--tablet .app-sidebar__ai-arrow,
@@ -509,18 +429,6 @@ body.scene-investment .app-sidebar {
     gap: 0;
   }
 
-  /* 平板端场景切换器紧凑模式 */
-  .app-sidebar--tablet .scene-switcher {
-    flex-direction: column;
-    gap: 4px;
-    padding: 3px;
-  }
-
-  .app-sidebar--tablet .scene-switcher__btn {
-    padding: 7px;
-    justify-content: center;
-  }
-
   /* 平板端 hover 展开 */
   .app-sidebar--tablet-expanded {
     width: 200px;
@@ -530,7 +438,6 @@ body.scene-investment .app-sidebar {
   }
 
   /* hover 展开时恢复文字 */
-  .app-sidebar--tablet-expanded .scene-switcher__label,
   .app-sidebar--tablet-expanded .app-sidebar__label,
   .app-sidebar--tablet-expanded .app-sidebar__ai-label,
   .app-sidebar--tablet-expanded .app-sidebar__ai-arrow,
@@ -546,13 +453,6 @@ body.scene-investment .app-sidebar {
     gap: 10px;
   }
 
-  .app-sidebar--tablet-expanded .scene-switcher {
-    flex-direction: row;
-  }
-
-  .app-sidebar--tablet-expanded .scene-switcher__btn {
-    padding: 7px 6px;
-  }
 }
 
 
@@ -566,35 +466,6 @@ body.scene-investment .app-sidebar {
     padding: 16px 12px;
   }
 
-  /* 桌面端收起模式 — 图标折叠 */
-  .app-sidebar--collapsed {
-    width: 56px;
-    padding: 12px 6px;
-    overflow: hidden;
-  }
-  .app-sidebar--collapsed .scene-switcher__label,
-  .app-sidebar--collapsed .app-sidebar__label,
-  .app-sidebar--collapsed .app-sidebar__ai-label,
-  .app-sidebar--collapsed .app-sidebar__ai-arrow,
-  .app-sidebar--collapsed .app-sidebar__status-text,
-  .app-sidebar--collapsed .app-sidebar__version {
-    display: none;
-  }
-  .app-sidebar--collapsed .app-sidebar__item,
-  .app-sidebar--collapsed .app-sidebar__ai-entry {
-    justify-content: center;
-    padding: 10px 0;
-    gap: 0;
-  }
-  .app-sidebar--collapsed .scene-switcher {
-    flex-direction: column;
-    gap: 4px;
-    padding: 3px;
-  }
-  .app-sidebar--collapsed .scene-switcher__btn {
-    padding: 7px;
-    justify-content: center;
-  }
 }
 
 
@@ -606,29 +477,6 @@ body.scene-operation .app-sidebar {
   border-right-color: rgba(0, 0, 0, 0.06);
 }
 
-body.scene-operation .scene-switcher {
-  background: rgba(0, 0, 0, 0.04);
-  border-color: rgba(0, 0, 0, 0.06);
-}
-body.scene-operation .scene-switcher__btn {
-  color: var(--text-secondary, #5e6673);
-}
-body.scene-operation .scene-switcher__btn:hover {
-  color: var(--text-primary, #1e2329);
-  background: rgba(0, 0, 0, 0.03);
-}
-body.scene-operation .scene-switcher__btn--investment.scene-switcher__btn--active {
-  color: #c9a400;
-  background: rgba(252, 213, 53, 0.08);
-  border-color: rgba(252, 213, 53, 0.12);
-  box-shadow: none;
-}
-body.scene-operation .scene-switcher__btn--operation.scene-switcher__btn--active {
-  color: #0ab874;
-  background: rgba(14, 203, 129, 0.08);
-  border-color: rgba(14, 203, 129, 0.12);
-  box-shadow: none;
-}
 body.scene-operation .app-sidebar__item {
   color: var(--text-secondary);
 }

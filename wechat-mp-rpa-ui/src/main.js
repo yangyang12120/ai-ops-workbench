@@ -41,8 +41,8 @@ if (location.pathname === '/login') {
     app.directive('ripple', vRipple)
 
     const ws = useWorkspaceStore()
-    // 优先使用后端场景，否则从 localStorage 读取登录时选择的场景
-    const sceneToUse = serverActiveScene || localStorage.getItem('xy_login_scene')
+    // 登录页的本次选择优先，避免旧后端偏好把新会话拉回另一板块。
+    const sceneToUse = localStorage.getItem('xy_login_scene') || serverActiveScene
     if (sceneToUse) {
       ws.initSceneFromServer(sceneToUse)
     }

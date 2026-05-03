@@ -161,7 +161,7 @@ const successRate = computed(() => {
           </svg>
         </div>
         <p class="text-sm font-semibold text-primary">生成封面</p>
-        <p class="text-[12px] mt-0.5 text-secondary">Gemini AI 封面</p>
+        <p class="text-[12px] mt-0.5 text-secondary">GPT AI 封面</p>
       </button>
       <button class="dashboard__shortcut glass-card hover-lift" @click="ws.setPage('files')">
         <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2" style="background: var(--color-success-dim);">

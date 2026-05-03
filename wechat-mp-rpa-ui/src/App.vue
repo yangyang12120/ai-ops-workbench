@@ -10,7 +10,6 @@
   <AppHeader
     v-if="isAuthenticated"
     @logout="doLogout"
-    @toggle-sidebar="toggleSidebar"
   />
 
   <!-- 移动端遮罩 -->
@@ -20,7 +19,6 @@
   <AppSidebar
     v-if="isAuthenticated"
     v-model:mobile-open="mobileSidebarOpen"
-    :collapsed="sidebarCollapsed"
     @open-ai-panel="aiPanelOpen = true"
   />
 
@@ -79,8 +77,6 @@ import { defineAsyncComponent, ref, onMounted, onUnmounted, watch } from 'vue'
 import { onUnauthorized, tokenStorage } from './services/http.js'
 import { useAppStore } from './stores/app.js'
 import { useWorkspaceStore } from './stores/workspace.js'
-import { useBreakpoint } from './composables/useBreakpoint.js'
-import { useAdaptiveScaffold } from './composables/useAdaptiveScaffold.js'
 import AppHeader from './components/layout/AppHeader.vue'
 import AppSidebar from './components/layout/AppSidebar.vue'
 import MobileOverlay from './components/layout/MobileOverlay.vue'
@@ -102,8 +98,6 @@ const MediaTranscriber = defineAsyncComponent(() => import('./components/scene-o
 
 const store = useAppStore()
 const ws = useWorkspaceStore()
-const { isMobile } = useBreakpoint()
-const { showBottomNav } = useAdaptiveScaffold()
 // main.js 保证：只在已认证时才挂载此组件
 // isAuthenticated 默认为 true，session 失效时通过 401 / force-login 事件跳转
 const isAuthenticated = ref(true)
@@ -111,25 +105,6 @@ const aiPanelOpen = ref(false)
 
 /** 移动端侧边栏打开状态 */
 const mobileSidebarOpen = ref(false)
-
-/** 桌面端侧边栏收起状态 */
-const sidebarCollapsed = ref(false)
-
-/** 切换移动端侧边栏 / 桌面端收起展开 */
-function toggleSidebar() {
-  if (isMobile.value) {
-    mobileSidebarOpen.value = !mobileSidebarOpen.value
-  } else {
-    sidebarCollapsed.value = !sidebarCollapsed.value
-  }
-}
-
-// 移动端切换页面后自动关闭侧边栏
-watch(() => ws.activePage, () => {
-  if (isMobile.value && mobileSidebarOpen.value) {
-    mobileSidebarOpen.value = false
-  }
-})
 
 // main.js 保证未认证时不会挂载此组件，此处为安全兜底
 // 如果极端情况下组件被挂载但 session 已失效，立即跳转

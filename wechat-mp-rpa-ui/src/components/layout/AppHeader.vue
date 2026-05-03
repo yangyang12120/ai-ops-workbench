@@ -1,13 +1,13 @@
 ﻿<script setup>
 /**
  * AppHeader.vue
- * 顶部毛玻璃导航栏 + 品牌标识 + 移动端汉堡菜单
+ * 顶部毛玻璃导航栏 + 品牌标识
  * + MD3 滚动联动阴影（elevation-0 ↔ elevation-2）
  */
 
 import { useScrollElevation } from '../../composables/useScrollElevation.js'
 
-defineEmits(['logout', 'toggle-sidebar'])
+defineEmits(['logout'])
 
 const { elevationClass, bindWindowScroll } = useScrollElevation()
 bindWindowScroll()
@@ -16,19 +16,8 @@ bindWindowScroll()
 <template>
   <header class="app-header anim-fade-in" :class="elevationClass">
     <div class="app-header__inner">
-      <!-- 左：汉堡菜单（移动端）+ 品牌 -->
+      <!-- 左：品牌 -->
       <div class="flex items-center gap-3">
-        <!-- 汉堡菜单按钮 — 移动端/平板切换抽屉，桌面端收起侧边栏 -->
-        <button
-          class="app-header__hamburger state-layer"
-          @click="$emit('toggle-sidebar')"
-          aria-label="切换导航菜单"
-        >
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/>
-          </svg>
-        </button>
-
         <div class="app-header__brand">
           <span class="brand-pulse">
             <span class="brand-pulse__core" />
@@ -89,30 +78,6 @@ bindWindowScroll()
   .app-header__inner {
     padding: 0 24px;
   }
-}
-
-/* ── 汉堡菜单按钮 ── */
-.app-header__hamburger {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  color: var(--text-secondary);
-  background: transparent;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  cursor: pointer;
-  transition: all 0.2s ease;
-  flex-shrink: 0;
-}
-.app-header__hamburger:hover {
-  color: var(--brand);
-  background: var(--brand-dim);
-  border-color: var(--brand-border);
-}
-.app-header__hamburger:active {
-  transform: scale(0.94);
 }
 
 .app-header__brand {
@@ -232,14 +197,4 @@ body.scene-operation .app-header__logout:hover {
   border-color: rgba(0, 0, 0, 0.15);
 }
 
-/* 亮色模式汉堡按钮 */
-body.scene-operation .app-header__hamburger {
-  color: var(--text-secondary);
-  border-color: rgba(0, 0, 0, 0.1);
-}
-body.scene-operation .app-header__hamburger:hover {
-  color: var(--text-primary);
-  background: rgba(0, 0, 0, 0.04);
-  border-color: rgba(0, 0, 0, 0.15);
-}
 </style>

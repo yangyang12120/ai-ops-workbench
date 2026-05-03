@@ -267,7 +267,11 @@ async function handleLogin() {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: normalizedUsername, password: normalizedPassword }),
+      body: JSON.stringify({
+        username: normalizedUsername,
+        password: normalizedPassword,
+        sceneId: selectedScene.value,
+      }),
     })
     const data = await res.json()
     if (data.ok) {
