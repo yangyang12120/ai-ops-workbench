@@ -23,6 +23,7 @@ const creativeSearch = ref('')
 const creationTemplates = [
   { key: 'hot-topic', title: '热点选题', desc: '把当天趋势拆成 3 个可发布角度', color: 'peach', page: 'pipeline', prompt: '围绕今日热点，生成一组选题标题和内容角度。' },
   { key: 'short-video', title: '短视频脚本', desc: '开场钩子、分镜、口播稿一键起草', color: 'aqua', page: 'pipeline', prompt: '生成一条 60 秒短视频脚本，包含钩子、分镜和口播。' },
+  { key: 'calendar', title: '发布节奏', desc: '把选题排进今日 / 本周 / 长尾池', color: 'sun', page: 'pipeline', prompt: '请把当前内容主题整理成一份本周发布节奏，包含每日主题、平台和复盘指标。' },
   { key: 'subtitle', title: '字幕转写', desc: '音视频批量生成 LRC / SRT / VTT', color: 'lime', page: 'media-transcribe', prompt: '' },
 ]
 
@@ -72,6 +73,18 @@ const runningCount = useCountUp(computed(() => taskStats.value.running))
 const pendingCount = useCountUp(computed(() => taskStats.value.pending))
 const historyCount = useCountUp(computed(() => store.history?.length || 0))
 const fileCount = useCountUp(computed(() => ws.files.length))
+
+const creatorMetrics = computed(() => [
+  { label: '今日选题', value: Math.max(3, store.batchQueue?.length || 0), tone: 'amber' },
+  { label: '可发布素材', value: Math.max(ws.files.length, recentFiles.value.length), tone: 'teal' },
+  { label: '字幕任务', value: taskStats.value.pending + taskStats.value.running, tone: 'blue' },
+])
+
+const contentPillars = computed(() => [
+  { label: '热点快反', value: 78, desc: '追热点、拆观点、快出稿', color: 'coral' },
+  { label: '深度解释', value: 64, desc: '知识型长文和视频脚本', color: 'blue' },
+  { label: '素材复用', value: 52, desc: '旧素材二创、字幕切片', color: 'green' },
+])
 
 function formatTime(ts) {
   if (!ts) return '-'
@@ -159,6 +172,31 @@ const successRate = computed(() => {
         <strong>{{ item.desc }}</strong>
       </button>
     </div>
+
+    <section class="dashboard__command-center">
+      <div class="dashboard__creator-card dashboard__creator-card--lead">
+        <p class="kicker">Creator Pulse</p>
+        <h2>内容运营态势</h2>
+        <p>参考 Tabler / Postiz 这类高星项目的“状态先行”思路，把待处理、素材、字幕任务放到首屏，一眼知道今天从哪里开工。</p>
+        <div class="dashboard__creator-metrics">
+          <div v-for="metric in creatorMetrics" :key="metric.label" class="dashboard__creator-metric" :class="`dashboard__creator-metric--${metric.tone}`">
+            <span>{{ metric.label }}</span>
+            <strong>{{ metric.value }}</strong>
+          </div>
+        </div>
+      </div>
+      <div class="dashboard__pillar-panel">
+        <div v-for="pillar in contentPillars" :key="pillar.label" class="dashboard__pillar">
+          <div>
+            <strong>{{ pillar.label }}</strong>
+            <span>{{ pillar.desc }}</span>
+          </div>
+          <div class="dashboard__pillar-meter">
+            <i :class="`dashboard__pillar-fill--${pillar.color}`" :style="{ width: pillar.value + '%' }" />
+          </div>
+        </div>
+      </div>
+    </section>
 
     <!-- ═══ 欢迎区 ═══ -->
     <div class="dashboard__hero glass-card hover-lift card-accent-left card-gradient-overlay">
@@ -486,6 +524,117 @@ const successRate = computed(() => {
 .dashboard__template-card--aqua { background: linear-gradient(135deg, #ccfbf1, #bfdbfe); }
 .dashboard__template-card--violet { background: linear-gradient(135deg, #ede9fe, #fbcfe8); }
 .dashboard__template-card--lime { background: linear-gradient(135deg, #dcfce7, #fef9c3); }
+.dashboard__template-card--sun { background: linear-gradient(135deg, #fef3c7, #fde68a 45%, #bae6fd); }
+
+.dashboard__command-center {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 14px;
+}
+.dashboard__creator-card,
+.dashboard__pillar-panel {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 28px;
+  background: rgba(255, 255, 255, 0.82);
+  box-shadow: 0 18px 46px rgba(120, 53, 15, 0.08);
+}
+.dashboard__creator-card--lead {
+  padding: 24px;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.92), rgba(255, 247, 237, 0.76)),
+    radial-gradient(circle at 100% 0%, rgba(251, 191, 36, 0.34), transparent 34%);
+}
+.dashboard__creator-card h2 {
+  margin-top: 6px;
+  color: #1c1917;
+  font-size: 24px;
+  font-weight: 900;
+  letter-spacing: -0.04em;
+}
+.dashboard__creator-card p:not(.kicker) {
+  max-width: 680px;
+  margin-top: 8px;
+  color: rgba(87, 83, 78, 0.86);
+  font-size: 14px;
+  line-height: 1.7;
+}
+.dashboard__creator-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 18px;
+}
+.dashboard__creator-metric {
+  padding: 14px;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+.dashboard__creator-metric span {
+  display: block;
+  color: rgba(87, 83, 78, 0.72);
+  font-size: 12px;
+  font-weight: 800;
+}
+.dashboard__creator-metric strong {
+  display: block;
+  margin-top: 6px;
+  color: #111827;
+  font-size: 28px;
+  font-weight: 950;
+  letter-spacing: -0.05em;
+}
+.dashboard__creator-metric--amber { background: linear-gradient(135deg, #fff7ed, #ffedd5); }
+.dashboard__creator-metric--teal { background: linear-gradient(135deg, #f0fdfa, #ccfbf1); }
+.dashboard__creator-metric--blue { background: linear-gradient(135deg, #eff6ff, #dbeafe); }
+.dashboard__pillar-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+}
+.dashboard__pillar {
+  padding: 14px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.88), rgba(248, 250, 252, 0.72));
+  border: 1px solid rgba(15, 23, 42, 0.06);
+}
+.dashboard__pillar strong,
+.dashboard__pillar span {
+  display: block;
+}
+.dashboard__pillar strong {
+  color: #1f2937;
+  font-size: 14px;
+  font-weight: 900;
+}
+.dashboard__pillar span {
+  margin-top: 3px;
+  color: rgba(71, 85, 105, 0.72);
+  font-size: 12px;
+}
+.dashboard__pillar-meter {
+  overflow: hidden;
+  height: 8px;
+  margin-top: 12px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.06);
+}
+.dashboard__pillar-meter i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  animation: growWidth 0.8s var(--ease-emphasis) both;
+}
+.dashboard__pillar-fill--coral { background: linear-gradient(90deg, #fb7185, #f97316); }
+.dashboard__pillar-fill--blue { background: linear-gradient(90deg, #38bdf8, #2563eb); }
+.dashboard__pillar-fill--green { background: linear-gradient(90deg, #34d399, #0f766e); }
+
+@keyframes growWidth {
+  from { width: 0; }
+}
 
 /* ── Hero 欢迎区 ── */
 .dashboard__hero {
@@ -566,6 +715,9 @@ const successRate = computed(() => {
   .dashboard__template-strip {
     grid-template-columns: repeat(2, 1fr);
   }
+  .dashboard__command-center {
+    grid-template-columns: 1fr;
+  }
   .dashboard__widget-row {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -606,6 +758,9 @@ const successRate = computed(() => {
     grid-column: 1 / -1;
   }
   .dashboard__template-strip {
+    grid-template-columns: 1fr;
+  }
+  .dashboard__creator-metrics {
     grid-template-columns: 1fr;
   }
   .dashboard__shortcut {

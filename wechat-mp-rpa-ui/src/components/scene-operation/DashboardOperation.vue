@@ -7,6 +7,10 @@
  */
 import { computed, onMounted } from 'vue'
 import GlassCard from '../ui/GlassCard.vue'
+import StatCard from '../ui/widgets/StatCard.vue'
+import MiniBarChart from '../ui/widgets/MiniBarChart.vue'
+import ProgressRing from '../ui/widgets/ProgressRing.vue'
+import ActivityFeed from '../ui/widgets/ActivityFeed.vue'
 import { useAppStore } from '../../stores/app.js'
 import { useWorkspaceStore } from '../../stores/workspace.js'
 import { useCountUp } from '../../composables/useCountUp.js'
@@ -31,6 +35,49 @@ const recentRuns = computed(() => (store.history || []).slice(0, 5))
 const runningCount = useCountUp(computed(() => store.isRunning ? 1 : 0))
 const historyCount = useCountUp(computed(() => store.history?.length || 0))
 const fileCount = useCountUp(computed(() => ws.files.length))
+
+const operationStats = computed(() => {
+  const runs = store.history || []
+  const failed = runs.filter(run => run.status && run.status !== 'completed').length
+  const completed = runs.filter(run => run.status === 'completed').length
+  return {
+    active: store.isRunning ? 1 : 0,
+    tasks: Math.max(4, runs.length || 0),
+    files: ws.files.length,
+    risk: Math.min(100, 28 + failed * 9),
+    successRate: runs.length ? Math.round((completed / runs.length) * 100) : 86,
+  }
+})
+
+const weeklyOpsData = computed(() => {
+  const base = (store.history || []).length
+  return [2, 4, 3, 7, 5, 6, Math.max(4, base)]
+})
+
+const riskSegments = computed(() => [
+  { label: '客户续费', value: 42, color: 'green' },
+  { label: '运营排班', value: 31, color: 'blue' },
+  { label: '舆情节点', value: 18, color: 'amber' },
+  { label: 'SOP 缺口', value: 9, color: 'rose' },
+])
+
+const activityItems = computed(() => {
+  const runs = (store.history || []).slice(0, 5)
+  if (runs.length) {
+    return runs.map(run => ({
+      label: run.title || run.theme || run.kind || '运营任务',
+      detail: run.status === 'completed' ? '任务完成，等待复盘' : '需要检查失败原因',
+      time: run.createdAt ? new Date(run.createdAt).toLocaleString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '刚刚',
+      icon: run.status === 'completed' ? 'check' : 'alert',
+      color: run.status === 'completed' ? 'success' : 'warning',
+    }))
+  }
+  return [
+    { label: '续费跟进池', detail: '客户 A / 客户 B 进入本周重点沟通', time: '09:30', icon: 'info', color: 'success' },
+    { label: '排班检查', detail: '运营同事周排班已同步到任务看板', time: '10:15', icon: 'check', color: 'info' },
+    { label: 'SOP 补齐', detail: '新增文件可转成流程草案', time: '11:20', icon: 'doc', color: 'warning' },
+  ]
+})
 </script>
 
 <template>
@@ -120,32 +167,74 @@ const fileCount = useCountUp(computed(() => ws.files.length))
       </button>
     </div>
 
-    <!-- ═══ 最近运行 ═══ -->
-    <GlassCard class="!p-5">
-      <div class="flex items-center justify-between mb-3">
+    <section class="dashboard-op__overview">
+      <StatCard label="进行中" :value="operationStats.active" icon="rocket" color="success" />
+      <StatCard label="本周事项" :value="operationStats.tasks" icon="clock" color="warning" />
+      <StatCard label="资料库" :value="operationStats.files" icon="doc" color="info" />
+      <div class="dashboard-op__ring-card glass-card hover-lift">
+        <ProgressRing :value="operationStats.successRate" color="success" :size="54" label="闭环率" />
         <div>
-          <p class="kicker">Recent Runs</p>
-          <h2 class="section-title text-base">最近运行</h2>
+          <p>运营闭环率</p>
+          <strong>{{ operationStats.successRate }}%</strong>
         </div>
-        <span class="meta-pill">{{ store.history?.length || 0 }} 条记录</span>
       </div>
+    </section>
 
-      <div class="space-y-2 max-h-80 overflow-y-auto pr-1">
-        <article v-for="run in recentRuns" :key="run.id" class="glass-inset p-3 rounded-xl">
-          <div class="flex items-center justify-between gap-2 mb-1">
-            <div class="min-w-0">
-              <p class="capitalize text-xs text-secondary">{{ run.kind }}</p>
-              <p class="text-sm font-semibold text-primary truncate">{{ run.title || run.theme || '-' }}</p>
-            </div>
-            <span class="px-2 py-0.5 rounded-full flex-shrink-0 font-semibold text-[11px]"
-              :class="run.status === 'completed' ? 'bg-emerald-500/10 text-emerald-500' : 'bg-rose-500/10 text-rose-500'">
-              {{ run.status === 'completed' ? '成功' : '失败' }}
-            </span>
+    <!-- ═══ 最近运行 ═══ -->
+    <section class="dashboard-op__analytics">
+      <GlassCard class="!p-5 dashboard-op__chart-card">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <p class="kicker">Ops Trend</p>
+            <h2 class="section-title text-base">本周运营趋势</h2>
           </div>
-        </article>
-        <p v-if="!recentRuns.length" class="text-xs text-center py-8 text-tertiary">暂无运行记录</p>
-      </div>
-    </GlassCard>
+          <span class="meta-pill">7 天</span>
+        </div>
+        <MiniBarChart :data="weeklyOpsData" color="success" :height="72" :labels="['一','二','三','四','五','六','日']" />
+      </GlassCard>
+
+      <GlassCard class="!p-5 dashboard-op__chart-card">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <p class="kicker">Risk Map</p>
+            <h2 class="section-title text-base">事项分布</h2>
+          </div>
+          <span class="meta-pill">{{ operationStats.risk }} 风险分</span>
+        </div>
+        <div class="dashboard-op__risk-list">
+          <div v-for="item in riskSegments" :key="item.label" class="dashboard-op__risk-row">
+            <span>{{ item.label }}</span>
+            <div class="dashboard-op__risk-meter">
+              <i :class="`dashboard-op__risk-fill--${item.color}`" :style="{ width: item.value + '%' }" />
+            </div>
+            <strong>{{ item.value }}%</strong>
+          </div>
+        </div>
+      </GlassCard>
+    </section>
+
+    <section class="dashboard-op__bottom-grid">
+      <GlassCard class="!p-5">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <p class="kicker">Activity Feed</p>
+            <h2 class="section-title text-base">实时动态</h2>
+          </div>
+          <span class="meta-pill">{{ activityItems.length }} 条</span>
+        </div>
+        <ActivityFeed :items="activityItems" :max-items="6" />
+      </GlassCard>
+
+      <GlassCard class="!p-5 dashboard-op__strategy-card">
+        <p class="kicker">Next Best Actions</p>
+        <h2 class="section-title text-base mb-3">AI 建议动作</h2>
+        <div class="dashboard-op__next-list">
+          <button @click="ws.setPage('customers')">优先检查续费意向低的客户</button>
+          <button @click="ws.setPage('operations')">同步本周排班和考勤异常</button>
+          <button @click="ws.setPage('sop-engine')">把高频问题生成 SOP 草案</button>
+        </div>
+      </GlassCard>
+    </section>
   </div>
 </template>
 
@@ -159,7 +248,14 @@ const fileCount = useCountUp(computed(() => ws.files.length))
 
 /* ── Hero ── */
 .dashboard-op__hero {
-  padding: 28px 32px !important;
+  position: relative;
+  overflow: hidden;
+  padding: 32px !important;
+  background:
+    radial-gradient(circle at 88% 20%, rgba(14, 203, 129, 0.18), transparent 26%),
+    radial-gradient(circle at 10% 0%, rgba(59, 130, 246, 0.12), transparent 28%),
+    linear-gradient(135deg, #ffffff 0%, #f4fffb 52%, #eef6ff 100%) !important;
+  border-color: rgba(14, 203, 129, 0.18) !important;
 }
 .dashboard-op__hero-content {
   display: flex;
@@ -202,6 +298,29 @@ const fileCount = useCountUp(computed(() => ws.files.length))
   line-height: 1.1;
 }
 
+.dashboard-op__overview {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.dashboard-op__ring-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px !important;
+  border-radius: 18px !important;
+}
+.dashboard-op__ring-card p {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+}
+.dashboard-op__ring-card strong {
+  color: var(--text-primary);
+  font-size: 22px;
+  font-weight: 900;
+}
+
 /* ── 语义化文字色（自动跟随亮/暗模式） ── */
 .text-primary { color: var(--text-primary); }
 .text-secondary { color: var(--text-secondary); }
@@ -230,6 +349,81 @@ const fileCount = useCountUp(computed(() => ws.files.length))
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
 }
 
+.dashboard-op__analytics,
+.dashboard-op__bottom-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.dashboard-op__chart-card {
+  overflow: hidden;
+}
+.dashboard-op__risk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dashboard-op__risk-row {
+  display: grid;
+  grid-template-columns: 84px 1fr 44px;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 800;
+}
+.dashboard-op__risk-row strong {
+  color: var(--text-primary);
+  text-align: right;
+}
+.dashboard-op__risk-meter {
+  overflow: hidden;
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.06);
+}
+.dashboard-op__risk-meter i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  animation: riskGrow 0.75s var(--ease-emphasis) both;
+}
+.dashboard-op__risk-fill--green { background: linear-gradient(90deg, #10b981, #0ecb81); }
+.dashboard-op__risk-fill--blue { background: linear-gradient(90deg, #60a5fa, #2563eb); }
+.dashboard-op__risk-fill--amber { background: linear-gradient(90deg, #f59e0b, #f97316); }
+.dashboard-op__risk-fill--rose { background: linear-gradient(90deg, #fb7185, #e11d48); }
+.dashboard-op__strategy-card {
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.95), rgba(240, 253, 250, 0.86)),
+    radial-gradient(circle at 100% 100%, rgba(14, 203, 129, 0.18), transparent 32%) !important;
+}
+.dashboard-op__next-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dashboard-op__next-list button {
+  width: 100%;
+  padding: 14px 16px;
+  border: 1px solid rgba(14, 203, 129, 0.16);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.78);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 850;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.22s var(--ease-emphasis), box-shadow 0.22s var(--ease-emphasis);
+}
+.dashboard-op__next-list button:hover {
+  transform: translateX(4px);
+  box-shadow: 0 12px 26px rgba(14, 203, 129, 0.10);
+}
+
+@keyframes riskGrow {
+  from { width: 0; }
+}
+
 .shortcut-icon {
   border-radius: 12px;
 }
@@ -247,6 +441,11 @@ const fileCount = useCountUp(computed(() => ws.files.length))
   }
   .dashboard-op__shortcuts {
     grid-template-columns: repeat(2, 1fr);
+  }
+  .dashboard-op__overview,
+  .dashboard-op__analytics,
+  .dashboard-op__bottom-grid {
+    grid-template-columns: 1fr;
   }
 }
 </style>
