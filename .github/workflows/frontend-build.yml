@@ -1,0 +1,45 @@
+name: Frontend Build
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - "wechat-mp-rpa-ui/**"
+      - ".github/workflows/frontend-build.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: frontend-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: wechat-mp-rpa-ui
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: "wechat-mp-rpa-ui/package-lock.json"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build frontend
+        run: npm run build -- --outDir dist --emptyOutDir
+
+      - name: Upload frontend dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: wechat-mp-rpa-ui/dist
+          retention-days: 7
