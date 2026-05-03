@@ -23,7 +23,6 @@ const creativeSearch = ref('')
 const creationTemplates = [
   { key: 'hot-topic', title: '热点选题', desc: '把当天趋势拆成 3 个可发布角度', color: 'peach', page: 'pipeline', prompt: '围绕今日热点，生成一组选题标题和内容角度。' },
   { key: 'short-video', title: '短视频脚本', desc: '开场钩子、分镜、口播稿一键起草', color: 'aqua', page: 'pipeline', prompt: '生成一条 60 秒短视频脚本，包含钩子、分镜和口播。' },
-  { key: 'cover', title: '封面设计', desc: '为主题生成封面提示词和图片', color: 'violet', page: 'cover', prompt: '生成一张适合公众号/短视频封面的视觉方案。' },
   { key: 'subtitle', title: '字幕转写', desc: '音视频批量生成 LRC / SRT / VTT', color: 'lime', page: 'media-transcribe', prompt: '' },
 ]
 
@@ -137,12 +136,12 @@ const successRate = computed(() => {
       <div class="dashboard__studio-content">
         <p class="kicker">Creative Studio</p>
         <h1 class="dashboard__studio-title">{{ greeting }}，今天想做什么内容？</h1>
-        <p class="dashboard__studio-copy">像选模板一样启动工作：写文章、做封面、批量转字幕，把新媒体日常动作压缩成一个入口。</p>
+        <p class="dashboard__studio-copy">像选模板一样启动工作：写文章、批量转字幕、整理素材，把新媒体日常动作压缩成一个入口。</p>
         <div class="dashboard__search">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M21 21l-4.35-4.35m1.35-5.65a7 7 0 11-14 0 7 7 0 0114 0z"/>
           </svg>
-          <input v-model="creativeSearch" placeholder="搜索：热点选题、短视频脚本、封面、字幕转写..." />
+          <input v-model="creativeSearch" placeholder="搜索：热点选题、短视频脚本、字幕转写..." />
           <button @click="ws.setPage('pipeline')">开始创作</button>
         </div>
       </div>
@@ -207,15 +206,6 @@ const successRate = computed(() => {
         <p class="text-sm font-semibold text-primary">开始写作</p>
         <p class="text-[12px] mt-0.5 text-secondary">选题 → 生成 → 发布</p>
       </button>
-      <button class="dashboard__shortcut glass-card hover-lift" @click="ws.setPage('cover')">
-        <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2" style="background: var(--color-info-dim);">
-          <svg class="w-5 h-5" style="color: var(--color-info);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
-          </svg>
-        </div>
-        <p class="text-sm font-semibold text-primary">生成封面</p>
-        <p class="text-[12px] mt-0.5 text-secondary">GPT AI 封面</p>
-      </button>
       <button class="dashboard__shortcut glass-card hover-lift" @click="ws.setPage('files')">
         <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2" style="background: var(--color-success-dim);">
           <svg class="w-5 h-5" style="color: var(--color-success);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -225,14 +215,14 @@ const successRate = computed(() => {
         <p class="text-sm font-semibold text-primary">个人库</p>
         <p class="text-[12px] mt-0.5 text-secondary">{{ ws.files.length }} 个文件</p>
       </button>
-      <button class="dashboard__shortcut glass-card hover-lift" @click="ws.setPage('shared')">
+      <button class="dashboard__shortcut glass-card hover-lift" @click="ws.setPage('files')">
         <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2" style="background: var(--color-warning-dim);">
           <svg class="w-5 h-5" style="color: var(--color-warning);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
           </svg>
         </div>
-        <p class="text-sm font-semibold text-primary">协作空间</p>
-        <p class="text-[12px] mt-0.5 text-secondary">团队共享资源</p>
+        <p class="text-sm font-semibold text-primary">素材归档</p>
+        <p class="text-[12px] mt-0.5 text-secondary">图片、音频、文档</p>
       </button>
       <button class="dashboard__shortcut glass-card hover-lift" @click="ws.setPage('media-transcribe')">
         <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2" style="background: rgba(20, 184, 166, 0.12);">
@@ -460,7 +450,7 @@ const successRate = computed(() => {
 }
 .dashboard__template-strip {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
 .dashboard__template-card {
@@ -530,7 +520,7 @@ const successRate = computed(() => {
 /* ── 快捷入口 ── */
 .dashboard__shortcuts {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 12px;
 }
 .dashboard__shortcut {

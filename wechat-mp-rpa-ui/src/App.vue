@@ -33,8 +33,6 @@
       <DashboardView v-if="ws.activeScene === 'investment' && ws.isDashboard" />
       <!-- 新媒体：Pipeline (旧 WorkspaceViewA) -->
       <PipelineView v-else-if="ws.isPipeline" />
-      <!-- Cover -->
-      <CoverView v-else-if="ws.activePage === 'cover'" />
       <!-- Files（个人库 — 两个场景共用） -->
       <FilesView v-else-if="ws.activePage === 'files'" />
       <!-- 舆情公关：工作看板（独立组件） -->
@@ -86,7 +84,6 @@ import AiTaskBar from './components/ai/AiTaskBar.vue'
 
 const DashboardView = defineAsyncComponent(() => import('./components/DashboardView.vue'))
 const PipelineView = defineAsyncComponent(() => import('./components/PipelineView.vue'))
-const CoverView = defineAsyncComponent(() => import('./components/CoverView.vue'))
 const FilesView = defineAsyncComponent(() => import('./components/FilesView.vue'))
 const AiAssistantFloat = defineAsyncComponent(() => import('./components/ai/AiAssistantFloat.vue'))
 const DocEditor = defineAsyncComponent(() => import('./components/scene-operation/DocEditor.vue'))

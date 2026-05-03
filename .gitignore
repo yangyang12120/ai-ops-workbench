@@ -1,0 +1,13 @@
+.env
+backend/.env
+*.local
+
+commit-msg.txt
+git-out.txt
+git-err.txt
+
+node_modules/
+dist/
+logs/
+workspace/
+sessions/
