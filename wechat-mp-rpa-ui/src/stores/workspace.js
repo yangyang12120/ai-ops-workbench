@@ -99,7 +99,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         { key: 'doc-editor',     label: '在线文档',   icon: 'doc-editor' },
         { key: 'sop-engine',     label: 'SOP 引擎',   icon: 'sop-engine' },
         { key: 'training-vault', label: '培训文档库', icon: 'training-vault' },
-        { key: 'media-transcribe', label: '媒体转写', icon: 'files' },
       ],
       quickActions: [
         { key: 'summary',   label: '内容概览',     icon: '📋', prompt: '请概览以上文件的核心内容，提炼适合传播的要点。' },

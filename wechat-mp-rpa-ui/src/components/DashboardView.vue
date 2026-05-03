@@ -5,9 +5,8 @@
  *
  * 包含：欢迎区 + 待办摘要 + 最近运行 + 最近资料 + 快捷入口
  */
-import { computed, onMounted } from 'vue'
+import { computed, ref } from 'vue'
 import GlassCard from './ui/GlassCard.vue'
-import StatusBadge from './ui/StatusBadge.vue'
 import SkeletonLoader from './ui/SkeletonLoader.vue'
 import StatCard from './ui/widgets/StatCard.vue'
 import MiniBarChart from './ui/widgets/MiniBarChart.vue'
@@ -19,6 +18,29 @@ import { useCountUp } from '../composables/useCountUp.js'
 
 const store = useAppStore()
 const ws = useWorkspaceStore()
+const creativeSearch = ref('')
+
+const creationTemplates = [
+  { key: 'hot-topic', title: '热点选题', desc: '把当天趋势拆成 3 个可发布角度', color: 'peach', page: 'pipeline', prompt: '围绕今日热点，生成一组选题标题和内容角度。' },
+  { key: 'short-video', title: '短视频脚本', desc: '开场钩子、分镜、口播稿一键起草', color: 'aqua', page: 'pipeline', prompt: '生成一条 60 秒短视频脚本，包含钩子、分镜和口播。' },
+  { key: 'cover', title: '封面设计', desc: '为主题生成封面提示词和图片', color: 'violet', page: 'cover', prompt: '生成一张适合公众号/短视频封面的视觉方案。' },
+  { key: 'subtitle', title: '字幕转写', desc: '音视频批量生成 LRC / SRT / VTT', color: 'lime', page: 'media-transcribe', prompt: '' },
+]
+
+const filteredCreationTemplates = computed(() => {
+  const q = creativeSearch.value.trim().toLowerCase()
+  if (!q) return creationTemplates
+  return creationTemplates.filter(item =>
+    `${item.title} ${item.desc}`.toLowerCase().includes(q)
+  )
+})
+
+function openCreationTemplate(item) {
+  if (item.prompt) {
+    store.composeForm.theme = item.prompt
+  }
+  ws.setPage(item.page)
+}
 
 // 加载状态
 const dataReady = computed(() => !ws.filesLoading && store.history !== null)
@@ -108,6 +130,37 @@ const successRate = computed(() => {
 
 <template>
   <div class="dashboard anim-fade-up">
+    <!-- ═══ Canva-style 创作启动台 ═══ -->
+    <section class="dashboard__studio">
+      <div class="dashboard__studio-bg dashboard__studio-bg--one" />
+      <div class="dashboard__studio-bg dashboard__studio-bg--two" />
+      <div class="dashboard__studio-content">
+        <p class="kicker">Creative Studio</p>
+        <h1 class="dashboard__studio-title">{{ greeting }}，今天想做什么内容？</h1>
+        <p class="dashboard__studio-copy">像选模板一样启动工作：写文章、做封面、批量转字幕，把新媒体日常动作压缩成一个入口。</p>
+        <div class="dashboard__search">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M21 21l-4.35-4.35m1.35-5.65a7 7 0 11-14 0 7 7 0 0114 0z"/>
+          </svg>
+          <input v-model="creativeSearch" placeholder="搜索：热点选题、短视频脚本、封面、字幕转写..." />
+          <button @click="ws.setPage('pipeline')">开始创作</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="dashboard__template-strip">
+      <button
+        v-for="item in filteredCreationTemplates"
+        :key="item.key"
+        class="dashboard__template-card"
+        :class="`dashboard__template-card--${item.color}`"
+        @click="openCreationTemplate(item)"
+      >
+        <span>{{ item.title }}</span>
+        <strong>{{ item.desc }}</strong>
+      </button>
+    </div>
+
     <!-- ═══ 欢迎区 ═══ -->
     <div class="dashboard__hero glass-card hover-lift card-accent-left card-gradient-overlay">
       <div class="dashboard__hero-content">
@@ -180,6 +233,15 @@ const successRate = computed(() => {
         </div>
         <p class="text-sm font-semibold text-primary">协作空间</p>
         <p class="text-[12px] mt-0.5 text-secondary">团队共享资源</p>
+      </button>
+      <button class="dashboard__shortcut glass-card hover-lift" @click="ws.setPage('media-transcribe')">
+        <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2" style="background: rgba(20, 184, 166, 0.12);">
+          <svg class="w-5 h-5" style="color: #0f766e;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/>
+          </svg>
+        </div>
+        <p class="text-sm font-semibold text-primary">媒体转写</p>
+        <p class="text-[12px] mt-0.5 text-secondary">批量生成字幕</p>
       </button>
     </div>
 
@@ -308,6 +370,133 @@ const successRate = computed(() => {
 .text-tertiary { color: var(--text-tertiary); }
 .font-bold { font-weight: 700; }
 
+/* ── Canva-style 创作启动台：只取“明亮渐变 + 搜索入口 + 模板卡片”的效率，不照搬品牌 ── */
+.dashboard__studio {
+  position: relative;
+  overflow: hidden;
+  padding: 42px 34px;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  border-radius: 34px;
+  background:
+    radial-gradient(circle at 16% 18%, rgba(255, 226, 116, 0.72), transparent 30%),
+    radial-gradient(circle at 78% 4%, rgba(125, 211, 252, 0.58), transparent 32%),
+    linear-gradient(135deg, #fff8df 0%, #e6fbff 44%, #f7ebff 100%);
+  box-shadow: 0 24px 70px rgba(15, 23, 42, 0.10);
+}
+
+.dashboard__studio-bg {
+  position: absolute;
+  border-radius: 999px;
+  filter: blur(6px);
+  opacity: 0.7;
+  pointer-events: none;
+}
+.dashboard__studio-bg--one {
+  width: 150px;
+  height: 150px;
+  right: 10%;
+  top: 24px;
+  background: conic-gradient(from 120deg, #06b6d4, #a78bfa, #f97316, #06b6d4);
+}
+.dashboard__studio-bg--two {
+  width: 96px;
+  height: 96px;
+  right: 28%;
+  bottom: -24px;
+  background: linear-gradient(135deg, #facc15, #fb7185);
+}
+.dashboard__studio-content {
+  position: relative;
+  z-index: 1;
+  max-width: 820px;
+}
+.dashboard__studio-title {
+  margin-top: 8px;
+  max-width: 760px;
+  color: #171717;
+  font-size: clamp(32px, 5vw, 58px);
+  font-weight: 900;
+  letter-spacing: -0.055em;
+  line-height: 0.98;
+}
+.dashboard__studio-copy {
+  max-width: 660px;
+  margin-top: 14px;
+  color: rgba(23, 23, 23, 0.66);
+  font-size: 16px;
+  line-height: 1.7;
+}
+.dashboard__search {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  max-width: 760px;
+  margin-top: 24px;
+  padding: 10px 10px 10px 18px;
+  border: 1px solid rgba(15, 23, 42, 0.10);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: 0 18px 36px rgba(15, 23, 42, 0.10);
+  color: #0f172a;
+}
+.dashboard__search input {
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #111827;
+  font-size: 15px;
+}
+.dashboard__search button {
+  padding: 11px 20px;
+  border: 0;
+  border-radius: 999px;
+  background: #111827;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.dashboard__template-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.dashboard__template-card {
+  min-height: 112px;
+  padding: 18px;
+  border: 0;
+  border-radius: 24px;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+  transition: transform 0.22s var(--ease-emphasis), box-shadow 0.22s var(--ease-emphasis);
+}
+.dashboard__template-card:hover {
+  transform: translateY(-4px) rotate(-0.6deg);
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.13);
+}
+.dashboard__template-card span {
+  display: block;
+  color: rgba(17, 24, 39, 0.62);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.dashboard__template-card strong {
+  display: block;
+  margin-top: 12px;
+  color: #111827;
+  font-size: 16px;
+  line-height: 1.45;
+}
+.dashboard__template-card--peach { background: linear-gradient(135deg, #ffedd5, #fecaca); }
+.dashboard__template-card--aqua { background: linear-gradient(135deg, #ccfbf1, #bfdbfe); }
+.dashboard__template-card--violet { background: linear-gradient(135deg, #ede9fe, #fbcfe8); }
+.dashboard__template-card--lime { background: linear-gradient(135deg, #dcfce7, #fef9c3); }
+
 /* ── Hero 欢迎区 ── */
 .dashboard__hero {
   padding: 28px 32px !important;
@@ -341,7 +530,7 @@ const successRate = computed(() => {
 /* ── 快捷入口 ── */
 .dashboard__shortcuts {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 12px;
 }
 .dashboard__shortcut {
@@ -384,6 +573,9 @@ const successRate = computed(() => {
   .dashboard__shortcuts {
     grid-template-columns: repeat(2, 1fr);
   }
+  .dashboard__template-strip {
+    grid-template-columns: repeat(2, 1fr);
+  }
   .dashboard__widget-row {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -411,6 +603,20 @@ const successRate = computed(() => {
   .dashboard__shortcuts {
     grid-template-columns: repeat(2, 1fr);
     gap: 8px;
+  }
+  .dashboard__studio {
+    padding: 28px 18px;
+    border-radius: 24px;
+  }
+  .dashboard__search {
+    grid-template-columns: auto 1fr;
+    border-radius: 22px;
+  }
+  .dashboard__search button {
+    grid-column: 1 / -1;
+  }
+  .dashboard__template-strip {
+    grid-template-columns: 1fr;
   }
   .dashboard__shortcut {
     padding: 14px 8px !important;

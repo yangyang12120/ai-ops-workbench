@@ -54,8 +54,8 @@
       <SopKanban v-else-if="ws.activePage === 'kanban'" />
       <!-- 舆情公关：培训文档库（复用 FilesView） -->
       <FilesView v-else-if="ws.activePage === 'training-vault'" />
-      <!-- 舆情公关：媒体转写 -->
-      <MediaTranscriber v-else-if="ws.activePage === 'media-transcribe'" />
+      <!-- 新媒体运营：媒体转写 -->
+      <MediaTranscriber v-else-if="ws.activeScene === 'investment' && ws.activePage === 'media-transcribe'" />
     </div>
   </Transition>
 
