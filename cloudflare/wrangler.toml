@@ -1,0 +1,23 @@
+name = "api-proxy"
+main = "api-proxy-worker.js"
+compatibility_date = "2026-05-03"
+workers_dev = false
+
+[[routes]]
+pattern = "www.xiaoyingying.top/api/*"
+zone_name = "xiaoyingying.top"
+
+[[routes]]
+pattern = "www.xiaoyingying.top/files/*"
+zone_name = "xiaoyingying.top"
+
+[[routes]]
+pattern = "www.xiaoyingying.top/storage/*"
+zone_name = "xiaoyingying.top"
+
+[[routes]]
+pattern = "www.xiaoyingying.top/logs/*"
+zone_name = "xiaoyingying.top"
+
+[vars]
+BACKEND_ORIGIN = "https://api.xiaoyingying.top"
