@@ -86,6 +86,120 @@ const contentPillars = computed(() => [
   { label: '素材复用', value: 52, desc: '旧素材二创、字幕切片', color: 'green' },
 ])
 
+const titlePatterns = [
+  { key: 'why-now', label: '为什么现在', pattern: '为什么「{topic}」正在成为新机会？', tone: '解释型' },
+  { key: 'three-angles', label: '三个角度', pattern: '看懂「{topic}」：这 3 个角度最关键', tone: '清单型' },
+  { key: 'avoid-mistake', label: '避坑提醒', pattern: '做「{topic}」前，先避开这几个误区', tone: '实用型' },
+  { key: 'quick-guide', label: '快速上手', pattern: '一篇讲清「{topic}」的执行流程', tone: '教程型' },
+]
+
+const publishingSlots = computed(() => [
+  { day: '今天', time: '10:30', channel: '公众号', theme: store.publishForm.title || store.composeForm.theme || '主推长文', status: '待排版' },
+  { day: '今天', time: '18:20', channel: '视频号', theme: '短视频切片 + 字幕', status: taskStats.value.pending ? '处理中' : '可安排' },
+  { day: '明天', time: '09:00', channel: '小红书', theme: '素材复用笔记', status: ws.files.length ? '素材就绪' : '缺素材' },
+  { day: '本周', time: '复盘', channel: '全平台', theme: '数据复盘与标题 A/B', status: '待复盘' },
+])
+
+function fileExt(file) {
+  const name = String(file?.name || '').toLowerCase()
+  return name.includes('.') ? name.split('.').pop() : ''
+}
+
+function materialCategory(file) {
+  const ext = fileExt(file)
+  const type = String(file?.type || '').toLowerCase()
+  const source = String(file?.source || file?.parser || '').toLowerCase()
+  if (source.includes('feishu') || type.includes('feishu')) return 'feishu'
+  if (type.includes('image') || ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg'].includes(ext)) return 'image'
+  if (type.includes('video') || ['mp4', 'mov', 'avi', 'mkv', 'webm'].includes(ext)) return 'video'
+  if (type.includes('audio') || ['mp3', 'wav', 'm4a', 'aac', 'flac'].includes(ext)) return 'audio'
+  if (['lrc', 'srt', 'vtt'].includes(ext)) return 'subtitle'
+  if (['xls', 'xlsx', 'csv'].includes(ext)) return 'sheet'
+  if (['doc', 'docx', 'pdf', 'txt', 'md', 'wps'].includes(ext) || ['pdf', 'doc'].includes(type)) return 'doc'
+  return 'other'
+}
+
+const materialStats = computed(() => {
+  const total = ws.files.length || 1
+  const labels = {
+    image: '图片',
+    video: '视频',
+    audio: '音频',
+    subtitle: '字幕',
+    doc: '文档',
+    sheet: '表格',
+    feishu: '飞书导入',
+    other: '其他',
+  }
+  const tones = {
+    image: 'cyan',
+    video: 'blue',
+    audio: 'amber',
+    subtitle: 'lime',
+    doc: 'slate',
+    sheet: 'green',
+    feishu: 'teal',
+    other: 'gray',
+  }
+  const counts = {}
+  for (const file of ws.files) {
+    const key = materialCategory(file)
+    counts[key] = (counts[key] || 0) + 1
+  }
+  return Object.entries(labels).map(([key, label]) => ({
+    key,
+    label,
+    count: counts[key] || 0,
+    tone: tones[key],
+    percent: Math.round(((counts[key] || 0) / total) * 100),
+  })).filter(item => item.count > 0 || ['image', 'video', 'audio', 'doc'].includes(item.key))
+})
+
+const aiDetection = computed(() => {
+  const text = [
+    store.publishForm.title,
+    store.publishForm.digest,
+    store.publishForm.content,
+    store.composeForm.theme,
+    store.composeForm.notes,
+  ].filter(Boolean).join('\n')
+
+  if (!text.trim()) {
+    return {
+      score: 24,
+      label: '待生成内容',
+      advice: '生成正文后再做人工化检查，重点看标题、摘要和前三段。',
+      tone: 'safe',
+    }
+  }
+
+  const formulaWords = ['首先', '其次', '最后', '综上', '总而言之', '值得注意的是']
+  const hit = formulaWords.filter(word => text.includes(word)).length
+  const lengthPenalty = text.length > 1200 ? 12 : text.length > 500 ? 6 : 0
+  const keywordBonus = Math.min((store.packageResult.keywords?.length || 0) * 3, 12)
+  const raw = 36 + hit * 8 + lengthPenalty - keywordBonus
+  const score = Math.max(12, Math.min(88, raw))
+  return {
+    score,
+    label: score > 62 ? '建议人工润色' : score > 38 ? '轻度优化即可' : '自然度良好',
+    advice: score > 62
+      ? '减少模板句，补充真实案例、个人判断和更具体的数据。'
+      : score > 38
+        ? '把摘要改得更口语，给标题增加具体场景。'
+        : '当前内容更像人工整理，可直接进入发布前检查。',
+    tone: score > 62 ? 'risk' : score > 38 ? 'warn' : 'safe',
+  }
+})
+
+function applyTitlePattern(item) {
+  const topic = store.composeForm.theme || store.packageResult.theme || store.publishForm.title || '你的主题'
+  store.publishForm.title = item.pattern.replace('{topic}', topic)
+  if (!store.composeForm.theme) {
+    store.composeForm.theme = topic
+  }
+  ws.setPage('pipeline')
+}
+
 function formatTime(ts) {
   if (!ts) return '-'
   try { return new Date(ts).toLocaleString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) }
@@ -194,6 +308,83 @@ const successRate = computed(() => {
           <div class="dashboard__pillar-meter">
             <i :class="`dashboard__pillar-fill--${pillar.color}`" :style="{ width: pillar.value + '%' }" />
           </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="dashboard__ops-grid">
+      <div class="dashboard__ai-check">
+        <div>
+          <p class="kicker">AI Authenticity</p>
+          <h2>AI 检测率预估</h2>
+          <p>{{ aiDetection.advice }}</p>
+        </div>
+        <div class="dashboard__ai-meter" :class="`dashboard__ai-meter--${aiDetection.tone}`">
+          <ProgressRing :value="aiDetection.score" color="warning" :size="88" label="AI" />
+          <strong>{{ aiDetection.score }}%</strong>
+          <span>{{ aiDetection.label }}</span>
+        </div>
+      </div>
+
+      <div class="dashboard__title-lab">
+        <div class="dashboard__section-head">
+          <div>
+            <p class="kicker">Title Lab</p>
+            <h2>标题模板库</h2>
+          </div>
+          <button class="btn-ghost-sm" @click="ws.setPage('pipeline')">进入发布流水线</button>
+        </div>
+        <div class="dashboard__title-list">
+          <button v-for="item in titlePatterns" :key="item.key" class="dashboard__title-item" @click="applyTitlePattern(item)">
+            <span>{{ item.label }}</span>
+            <strong>{{ item.pattern }}</strong>
+            <em>{{ item.tone }}</em>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section class="dashboard__ops-grid dashboard__ops-grid--wide">
+      <div class="dashboard__material-card">
+        <div class="dashboard__section-head">
+          <div>
+            <p class="kicker">Material Library</p>
+            <h2>素材库统计</h2>
+          </div>
+          <button class="btn-ghost-sm" @click="ws.setPage('files')">管理素材</button>
+        </div>
+        <div class="dashboard__material-list">
+          <article v-for="item in materialStats" :key="item.key" class="dashboard__material-row">
+            <div>
+              <span>{{ item.label }}</span>
+              <strong>{{ item.count }} 个</strong>
+            </div>
+            <div class="dashboard__material-track">
+              <i :class="`dashboard__material-fill--${item.tone}`" :style="{ width: Math.max(item.percent, item.count ? 12 : 3) + '%' }" />
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <div class="dashboard__calendar-card">
+        <div class="dashboard__section-head">
+          <div>
+            <p class="kicker">Publishing Calendar</p>
+            <h2>发布日历</h2>
+          </div>
+          <span class="meta-pill">{{ publishingSlots.length }} 个排期</span>
+        </div>
+        <div class="dashboard__calendar-list">
+          <article v-for="slot in publishingSlots" :key="`${slot.day}-${slot.time}-${slot.channel}`" class="dashboard__calendar-item">
+            <div class="dashboard__calendar-time">
+              <strong>{{ slot.day }}</strong>
+              <span>{{ slot.time }}</span>
+            </div>
+            <div>
+              <h3>{{ slot.theme }}</h3>
+              <p>{{ slot.channel }} · {{ slot.status }}</p>
+            </div>
+          </article>
         </div>
       </div>
     </section>
@@ -632,6 +823,222 @@ const successRate = computed(() => {
 .dashboard__pillar-fill--blue { background: linear-gradient(90deg, #38bdf8, #2563eb); }
 .dashboard__pillar-fill--green { background: linear-gradient(90deg, #34d399, #0f766e); }
 
+.dashboard__ops-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
+  gap: 14px;
+}
+.dashboard__ops-grid--wide {
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+}
+.dashboard__ai-check,
+.dashboard__title-lab,
+.dashboard__material-card,
+.dashboard__calendar-card {
+  position: relative;
+  overflow: hidden;
+  padding: 22px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 28px;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.94), rgba(248, 250, 252, 0.78)),
+    radial-gradient(circle at 100% 0%, rgba(250, 204, 21, 0.16), transparent 36%);
+  box-shadow: 0 20px 52px rgba(15, 23, 42, 0.08);
+}
+.dashboard__ai-check {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 18px;
+  background:
+    radial-gradient(circle at 0% 0%, rgba(45, 212, 191, 0.22), transparent 40%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.95), rgba(236, 253, 245, 0.80));
+}
+.dashboard__ai-check h2,
+.dashboard__title-lab h2,
+.dashboard__material-card h2,
+.dashboard__calendar-card h2 {
+  margin-top: 4px;
+  color: #111827;
+  font-size: 22px;
+  font-weight: 950;
+  letter-spacing: -0.04em;
+}
+.dashboard__ai-check p:not(.kicker) {
+  margin-top: 8px;
+  color: rgba(71, 85, 105, 0.76);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.dashboard__ai-meter {
+  width: 148px;
+  min-height: 148px;
+  display: grid;
+  place-items: center;
+  padding: 14px;
+  border-radius: 30px;
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.07);
+}
+.dashboard__ai-meter strong {
+  margin-top: -10px;
+  color: #111827;
+  font-size: 24px;
+  font-weight: 950;
+  letter-spacing: -0.04em;
+}
+.dashboard__ai-meter span {
+  color: rgba(71, 85, 105, 0.76);
+  font-size: 12px;
+  font-weight: 800;
+}
+.dashboard__ai-meter--risk { background: linear-gradient(135deg, #fff1f2, #fff7ed); }
+.dashboard__ai-meter--warn { background: linear-gradient(135deg, #fffbeb, #fef3c7); }
+.dashboard__ai-meter--safe { background: linear-gradient(135deg, #ecfdf5, #ccfbf1); }
+.dashboard__section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.dashboard__title-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.dashboard__title-item {
+  position: relative;
+  min-height: 108px;
+  padding: 14px;
+  text-align: left;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 20px;
+  background: linear-gradient(135deg, #ffffff, #f8fafc);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.05);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+.dashboard__title-item:hover {
+  transform: translateY(-2px);
+  border-color: rgba(245, 158, 11, 0.36);
+  box-shadow: 0 18px 36px rgba(245, 158, 11, 0.12);
+}
+.dashboard__title-item span,
+.dashboard__title-item strong,
+.dashboard__title-item em {
+  display: block;
+}
+.dashboard__title-item span {
+  color: #d97706;
+  font-size: 12px;
+  font-weight: 950;
+}
+.dashboard__title-item strong {
+  margin-top: 8px;
+  color: #172033;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.dashboard__title-item em {
+  margin-top: 10px;
+  color: rgba(71, 85, 105, 0.66);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 800;
+}
+.dashboard__material-list,
+.dashboard__calendar-list {
+  display: grid;
+  gap: 10px;
+}
+.dashboard__material-row {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.74);
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+.dashboard__material-row span,
+.dashboard__material-row strong {
+  display: block;
+}
+.dashboard__material-row span {
+  color: rgba(71, 85, 105, 0.70);
+  font-size: 12px;
+  font-weight: 800;
+}
+.dashboard__material-row strong {
+  margin-top: 2px;
+  color: #111827;
+  font-size: 15px;
+  font-weight: 950;
+}
+.dashboard__material-track {
+  overflow: hidden;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.06);
+}
+.dashboard__material-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  animation: growWidth 0.9s var(--ease-emphasis) both;
+}
+.dashboard__material-fill--cyan { background: linear-gradient(90deg, #22d3ee, #06b6d4); }
+.dashboard__material-fill--blue { background: linear-gradient(90deg, #60a5fa, #2563eb); }
+.dashboard__material-fill--amber { background: linear-gradient(90deg, #fbbf24, #f97316); }
+.dashboard__material-fill--lime { background: linear-gradient(90deg, #bef264, #22c55e); }
+.dashboard__material-fill--slate { background: linear-gradient(90deg, #94a3b8, #475569); }
+.dashboard__material-fill--green { background: linear-gradient(90deg, #86efac, #16a34a); }
+.dashboard__material-fill--teal { background: linear-gradient(90deg, #5eead4, #0f766e); }
+.dashboard__material-fill--gray { background: linear-gradient(90deg, #d1d5db, #6b7280); }
+.dashboard__calendar-item {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 12px;
+  padding: 13px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.74);
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+.dashboard__calendar-time {
+  display: grid;
+  place-items: center;
+  min-height: 64px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #fef3c7, #fed7aa);
+  color: #92400e;
+}
+.dashboard__calendar-time strong,
+.dashboard__calendar-time span {
+  display: block;
+}
+.dashboard__calendar-time strong {
+  font-size: 14px;
+  font-weight: 950;
+}
+.dashboard__calendar-time span {
+  margin-top: -8px;
+  font-size: 12px;
+  font-weight: 900;
+}
+.dashboard__calendar-item h3 {
+  color: #172033;
+  font-size: 14px;
+  font-weight: 950;
+  line-height: 1.45;
+}
+.dashboard__calendar-item p {
+  margin-top: 6px;
+  color: rgba(71, 85, 105, 0.72);
+  font-size: 12px;
+  font-weight: 750;
+}
+
 @keyframes growWidth {
   from { width: 0; }
 }
@@ -718,6 +1125,10 @@ const successRate = computed(() => {
   .dashboard__command-center {
     grid-template-columns: 1fr;
   }
+  .dashboard__ops-grid,
+  .dashboard__ops-grid--wide {
+    grid-template-columns: 1fr;
+  }
   .dashboard__widget-row {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -761,6 +1172,21 @@ const successRate = computed(() => {
     grid-template-columns: 1fr;
   }
   .dashboard__creator-metrics {
+    grid-template-columns: 1fr;
+  }
+  .dashboard__ai-check {
+    grid-template-columns: 1fr;
+  }
+  .dashboard__ai-meter {
+    width: 100%;
+  }
+  .dashboard__title-list {
+    grid-template-columns: 1fr;
+  }
+  .dashboard__material-row {
+    grid-template-columns: 1fr;
+  }
+  .dashboard__calendar-item {
     grid-template-columns: 1fr;
   }
   .dashboard__shortcut {

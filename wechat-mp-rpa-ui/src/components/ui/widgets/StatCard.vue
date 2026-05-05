@@ -6,6 +6,7 @@
  *   <StatCard label="运行中" :value="12" icon="rocket" color="brand" />
  */
 import { computed, ref, onMounted, watch } from 'vue'
+import { useTiltEffect } from '../../../composables/useTiltEffect.js'
 
 const props = defineProps({
   label: { type: String, required: true },
@@ -14,10 +15,13 @@ const props = defineProps({
   color: { type: String, default: 'brand' }, // brand | success | info | danger | warning
   suffix: { type: String, default: '' },
   animated: { type: Boolean, default: true },
+  tilt: { type: Boolean, default: false },
 })
 
+const el = ref(null)
 const displayValue = ref(0)
 let animFrame = null
+const tiltEffect = useTiltEffect(el, { max: 4, lift: 8, glare: 0.18 })
 
 function animateTo(target) {
   if (!props.animated) { displayValue.value = target; return }
@@ -38,7 +42,10 @@ function animateTo(target) {
   animFrame = requestAnimationFrame(step)
 }
 
-onMounted(() => animateTo(props.value))
+onMounted(() => {
+  animateTo(props.value)
+  if (props.tilt) tiltEffect.mount()
+})
 watch(() => props.value, (v) => animateTo(v))
 
 const colorMap = {
@@ -52,7 +59,12 @@ const c = computed(() => colorMap[props.color] || colorMap.brand)
 </script>
 
 <template>
-  <div class="stat-card glass-card hover-lift" :style="{ '--sc-bg': c.bg, '--sc-fg': c.fg, '--sc-glow': c.glow }">
+  <div
+    ref="el"
+    class="stat-card glass-card hover-lift"
+    :class="{ 'tilt-card': props.tilt }"
+    :style="{ '--sc-bg': c.bg, '--sc-fg': c.fg, '--sc-glow': c.glow }"
+  >
     <div class="stat-card__icon-wrap">
       <!-- Rocket -->
       <svg v-if="icon === 'rocket'" class="stat-card__icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">

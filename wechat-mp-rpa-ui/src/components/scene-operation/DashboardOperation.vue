@@ -122,7 +122,7 @@ const activityItems = computed(() => {
             v-for="node in radarNodes"
             :key="node.label"
             class="dashboard-op__radar-node"
-            :class="`dashboard-op__radar-node--${node.tone}`"
+            :class="[`dashboard-op__radar-node--${node.tone}`, node.tone === 'amber' ? 'alert-ripple' : '']"
             :style="{ left: `${node.x}%`, top: `${node.y}%` }"
           >
             <b>{{ node.label }}</b>
@@ -132,7 +132,7 @@ const activityItems = computed(() => {
       </div>
 
       <div class="dashboard-op__hero-stats">
-        <div class="dashboard-op__stat-chip">
+        <div class="dashboard-op__stat-chip" :class="{ 'breathing-highlight': store.isRunning }">
           <span>运行中</span>
           <strong>{{ runningCount.displayValue }}</strong>
         </div>
@@ -148,9 +148,9 @@ const activityItems = computed(() => {
     </section>
 
     <section class="dashboard-op__overview">
-      <StatCard label="进行中" :value="operationStats.active" icon="rocket" color="success" />
-      <StatCard label="本周事项" :value="operationStats.tasks" icon="clock" color="warning" />
-      <StatCard label="资料库" :value="operationStats.files" icon="doc" color="info" />
+      <StatCard label="进行中" :value="operationStats.active" icon="rocket" color="success" :tilt="true" />
+      <StatCard label="本周事项" :value="operationStats.tasks" icon="clock" color="warning" :tilt="true" />
+      <StatCard label="资料库" :value="operationStats.files" icon="doc" color="info" :tilt="true" />
       <GlassCard class="dashboard-op__ring-card" :tilt="true">
         <ProgressRing :value="operationStats.successRate" color="success" :size="56" label="闭环率" />
         <div>
@@ -203,7 +203,7 @@ const activityItems = computed(() => {
         <MiniBarChart :data="weeklyOpsData" color="success" :height="58" :labels="['一','二','三','四','五','六','日']" />
       </GlassCard>
 
-      <GlassCard class="dashboard-op__chart-card" :tilt="true">
+      <GlassCard class="dashboard-op__chart-card breathing-highlight" :tilt="true">
         <div class="dashboard-op__section-head">
           <div>
             <p class="kicker">Risk Distribution</p>
