@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import PR_MOCK_DATA from '../../data/chameleon-pr-mock-data.json'
 import { drainKanbanCardQueue, loadKanbanCards, loadOperationTaskSync, OPERATION_TASK_SYNC_EVENT, saveKanbanCards } from '../../services/operationTaskSync.js'
+import ParticleField from './ParticleField.vue'
 
 const COLUMNS = [
   { key: 'todo', label: '待处理', color: '#74808f' },
@@ -71,6 +72,12 @@ const stats = computed(() => {
 const pendingCards = computed(() => cards.value.filter((card) => card.col !== 'done'))
 const filteredCards = computed(() => cards.value.filter((card) => (filterArea.value === 'all' || card.area === filterArea.value) && (filterPriority.value === 'all' || card.priority === filterPriority.value)))
 const areaSummary = computed(() => Object.entries(AREA_META).filter(([key]) => !['manual', 'sop'].includes(key)).map(([key, label]) => ({ key, label, count: pendingCards.value.filter((card) => card.area === key).length })))
+const commandMetrics = computed(() => [
+  { label: '待处理', value: stats.value.counts.todo || 0, tone: 'slate' },
+  { label: '推进中', value: stats.value.counts.doing || 0, tone: 'amber' },
+  { label: '待复核', value: stats.value.counts.review || 0, tone: 'blue' },
+  { label: '已完成', value: `${stats.value.donePercent}%`, tone: 'green' },
+])
 
 const boardAnalysis = computed(() => {
   const snapshot = businessPayload.value?.snapshot || {}
@@ -233,16 +240,29 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="sk anim-fade-up">
-    <div class="sk__header">
-      <div>
+    <section class="sk__command">
+      <ParticleField />
+      <div class="sk__command-copy">
+        <p class="sk__eyebrow">Mission Board</p>
         <h2>统一任务看板</h2>
-        <p>{{ stats.total }} 项任务，完成 {{ stats.donePercent }}%</p>
+        <p>把业务提醒、AI 推送、危机雷达和 SOP 生成的动作压到一张看板，先看优先级，再拖动推进。</p>
       </div>
-      <div class="sk__actions">
+      <div class="sk__command-metrics">
+        <article
+          v-for="metric in commandMetrics"
+          :key="metric.label"
+          class="sk__metric"
+          :class="`sk__metric--${metric.tone}`"
+        >
+          <span>{{ metric.label }}</span>
+          <strong>{{ metric.value }}</strong>
+        </article>
+      </div>
+      <div class="sk__actions sk__command-actions">
         <button class="sk__btn sk__btn--light" @click="openImport">导入 SOP</button>
         <button class="sk__btn" @click="startAdd('todo')">新建任务</button>
       </div>
-    </div>
+    </section>
 
     <section class="sk__analysis glass-card hover-lift card-accent-top card-accent-success">
       <div>
@@ -380,11 +400,127 @@ onBeforeUnmount(() => {
 <style scoped>
 /* ── 根容器 ─────────────────────────────────────────── */
 .sk {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 20px;
   font-family: var(--font-sans, -apple-system, 'PingFang SC', sans-serif);
   color: var(--text-primary, #1e2329);
+}
+
+.sk__command {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 0.86fr);
+  gap: 22px;
+  overflow: hidden;
+  padding: 30px;
+  border: 1px solid rgba(14, 203, 129, 0.18);
+  border-radius: 34px;
+  background:
+    radial-gradient(circle at 14% 18%, rgba(14, 203, 129, 0.22), transparent 30%),
+    radial-gradient(circle at 86% 8%, rgba(59, 130, 246, 0.13), transparent 28%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(239, 255, 248, 0.9) 56%, rgba(245, 249, 255, 0.96));
+  box-shadow:
+    0 24px 68px rgba(14, 203, 129, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.sk__command::before {
+  content: '';
+  position: absolute;
+  inset: 12px;
+  border-radius: 26px;
+  background-image:
+    linear-gradient(rgba(14, 203, 129, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(14, 203, 129, 0.055) 1px, transparent 1px);
+  background-size: 34px 34px;
+  mask-image: linear-gradient(135deg, #000, transparent 70%);
+  pointer-events: none;
+}
+
+.sk__command-copy,
+.sk__command-metrics,
+.sk__command-actions {
+  position: relative;
+  z-index: 1;
+}
+
+.sk__command-copy h2 {
+  max-width: 680px;
+  margin: 8px 0 0;
+  color: #101827;
+  font-size: clamp(30px, 4.4vw, 54px);
+  font-weight: 950;
+  line-height: 0.98;
+  letter-spacing: -0.06em;
+}
+
+.sk__command-copy p:not(.sk__eyebrow) {
+  max-width: 660px;
+  margin-top: 14px;
+  color: rgba(30, 35, 41, 0.68);
+  font-size: 15px;
+  line-height: 1.76;
+}
+
+.sk__command-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.sk__metric {
+  position: relative;
+  overflow: hidden;
+  padding: 18px;
+  border: 1px solid rgba(14, 203, 129, 0.14);
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.76);
+  box-shadow: 0 12px 30px rgba(14, 203, 129, 0.08);
+}
+
+.sk__metric::after {
+  content: '';
+  position: absolute;
+  right: -26px;
+  bottom: -34px;
+  width: 94px;
+  height: 94px;
+  border-radius: 999px;
+  background: var(--metric-glow, rgba(14, 203, 129, 0.12));
+  filter: blur(14px);
+}
+
+.sk__metric span,
+.sk__metric strong {
+  position: relative;
+  z-index: 1;
+  display: block;
+}
+
+.sk__metric span {
+  color: rgba(94, 102, 115, 0.82);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.sk__metric strong {
+  margin-top: 6px;
+  color: #101827;
+  font-size: 34px;
+  font-weight: 950;
+  letter-spacing: -0.05em;
+}
+
+.sk__metric--slate { --metric-glow: rgba(100, 116, 139, 0.12); }
+.sk__metric--amber { --metric-glow: rgba(245, 158, 11, 0.15); }
+.sk__metric--blue { --metric-glow: rgba(59, 130, 246, 0.14); }
+.sk__metric--green { --metric-glow: rgba(14, 203, 129, 0.16); }
+
+.sk__command-actions {
+  grid-column: 1 / -1;
+  justify-content: flex-start;
 }
 
 /* ── Flex 工具行 ─────────────────────────────────────── */
@@ -859,13 +995,20 @@ onBeforeUnmount(() => {
 
 /* ── 响应式 ──────────────────────────────────────────── */
 @media (max-width: 1023px) {
+  .sk__command,
   .sk__analysis-grid,
   .sk__board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sk__header { flex-wrap: wrap; gap: 8px; }
 }
 @media (max-width: 767px) {
+  .sk__command,
+  .sk__command-metrics,
   .sk__analysis-grid,
   .sk__board { grid-template-columns: 1fr; }
+  .sk__command {
+    padding: 18px;
+    border-radius: 22px;
+  }
   .sk__header,
   .sk__filters { flex-direction: column; align-items: flex-start; }
   .sk__col { min-height: 200px; }

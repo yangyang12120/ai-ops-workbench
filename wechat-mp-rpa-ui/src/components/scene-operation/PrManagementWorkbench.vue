@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useWorkspaceStore } from '../../stores/workspace.js'
 import { saveOperationTaskSync } from '../../services/operationTaskSync.js'
+import ParticleField from './ParticleField.vue'
 
 const props = defineProps({
   /** 由路由指定初始 tab，为空则显示全部 tab 切换 */
@@ -11,10 +12,10 @@ const props = defineProps({
 const ws = useWorkspaceStore()
 
 const tabOptions = [
-  { key: 'products', label: '产品管理' },
-  { key: 'customers', label: '客户管理' },
-  { key: 'monitoring', label: '舆情监测' },
-  { key: 'operations', label: '运营工作' },
+  { key: 'products', label: '产品管理', eyebrow: 'Product Matrix', desc: '维护产品核心功能、价格体系和售卖状态，让客户跟进时信息不再散落。' },
+  { key: 'customers', label: '客户管理', eyebrow: 'Customer 360', desc: '聚合下单时间、试用状态、续费意向和跟进记录，优先处理高价值客户。' },
+  { key: 'monitoring', label: '舆情监测', eyebrow: 'Monitoring Desk', desc: '把每周排班、值班交接和重点监测节点整理成稳定的巡检节奏。' },
+  { key: 'operations', label: '运营工作', eyebrow: 'Operation Crew', desc: '管理同事工作状态、绩效、排班、考勤和晋升复盘，减少运营阻塞。' },
 ]
 
 const productTypeOptions = [
@@ -87,6 +88,7 @@ const feedback = reactive({ type: '', text: '' })
 
 /** 通过 prop 锁定 tab 时，隐藏 tab 栏，直接显示指定板块 */
 const isSingleTab = computed(() => props.initialTab && tabOptions.some(t => t.key === props.initialTab))
+const activeTabMeta = computed(() => tabOptions.find(t => t.key === activeTab.value) || tabOptions[0])
 
 // prop 驱动 activeTab
 if (props.initialTab) activeTab.value = props.initialTab
@@ -1284,18 +1286,38 @@ onMounted(() => {
 
 <template>
   <div class="pr-workbench anim-fade-up">
-    <section v-if="!isSingleTab" class="pr-workbench__hero glass-card hover-lift card-accent-left card-gradient-overlay">
+    <section
+      v-if="isSingleTab"
+      class="pr-workbench__single-hero"
+      :class="`pr-workbench__single-hero--${activeTab}`"
+    >
+      <ParticleField />
+      <div class="pr-workbench__single-copy">
+        <p class="pr-workbench__eyebrow">{{ activeTabMeta.eyebrow }}</p>
+        <h1>{{ activeTabMeta.label }}</h1>
+        <p>{{ activeTabMeta.desc }}</p>
+      </div>
+      <div class="pr-workbench__single-metrics">
+        <article
+          v-for="stat in currentStats"
+          :key="`hero-${activeTab}-${stat.label}`"
+          class="pr-single-metric"
+          :class="`tone-${stat.tone}`"
+        >
+          <span>{{ stat.label }}</span>
+          <strong>{{ stat.value }}</strong>
+        </article>
+      </div>
+    </section>
+
+    <section v-else class="pr-workbench__hero glass-card hover-lift card-accent-left card-gradient-overlay">
       <div class="pr-workbench__hero-copy">
-        <p class="pr-workbench__eyebrow">{{ isSingleTab ? tabOptions.find(t => t.key === activeTab)?.label : 'Business Control Center' }}</p>
-        <h1 v-if="isSingleTab">{{ tabOptions.find(t => t.key === activeTab)?.label }}</h1>
-        <h1 v-else>业务协同工作台</h1>
-        <p class="pr-workbench__hero-text" v-if="isSingleTab">
-          管理数据实时同步至共享盘，变更自动持久化。
-        </p>
-        <p class="pr-workbench__hero-text" v-else>
+        <p class="pr-workbench__eyebrow">Business Control Center</p>
+        <h1>业务协同工作台</h1>
+        <p class="pr-workbench__hero-text">
           产品、客户、舆情监测、运营工作统一管理，数据实时同步至共享盘。
         </p>
-        <div class="pr-workbench__hero-actions" v-if="!isSingleTab">
+        <div class="pr-workbench__hero-actions">
           <button type="button" class="pr-button pr-button--primary" @click="createNewProduct">新建产品</button>
           <button type="button" class="pr-button" @click="createNewCustomer">新增客户</button>
           <button type="button" class="pr-button" @click="createNewSchedule('monitoring')">新增舆情排班</button>
@@ -1948,10 +1970,116 @@ onMounted(() => {
 
 <style scoped>
 .pr-workbench {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 18px;
   color: var(--text-primary, #1e2329);
+}
+
+.pr-workbench__single-hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 0.92fr);
+  gap: 24px;
+  overflow: hidden;
+  padding: 30px;
+  border: 1px solid rgba(14, 203, 129, 0.18);
+  border-radius: 34px;
+  background:
+    radial-gradient(circle at 18% 18%, rgba(14, 203, 129, 0.2), transparent 30%),
+    radial-gradient(circle at 92% 12%, rgba(59, 130, 246, 0.12), transparent 26%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(241, 255, 249, 0.9) 58%, rgba(246, 250, 255, 0.96));
+  box-shadow:
+    0 24px 68px rgba(14, 203, 129, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.pr-workbench__single-hero::before {
+  content: '';
+  position: absolute;
+  inset: 12px;
+  border-radius: 26px;
+  background-image:
+    linear-gradient(rgba(14, 203, 129, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(14, 203, 129, 0.055) 1px, transparent 1px);
+  background-size: 34px 34px;
+  mask-image: linear-gradient(135deg, #000, transparent 70%);
+  pointer-events: none;
+}
+
+.pr-workbench__single-copy,
+.pr-workbench__single-metrics {
+  position: relative;
+  z-index: 1;
+}
+
+.pr-workbench__single-copy h1 {
+  max-width: 680px;
+  margin: 8px 0 0;
+  color: #101827;
+  font-size: clamp(30px, 4.5vw, 54px);
+  font-weight: 950;
+  line-height: 0.98;
+  letter-spacing: -0.06em;
+}
+
+.pr-workbench__single-copy p:not(.pr-workbench__eyebrow) {
+  max-width: 660px;
+  margin-top: 14px;
+  color: rgba(30, 35, 41, 0.68);
+  font-size: 15px;
+  line-height: 1.76;
+}
+
+.pr-workbench__single-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-content: center;
+}
+
+.pr-single-metric {
+  position: relative;
+  overflow: hidden;
+  padding: 18px;
+  border: 1px solid rgba(14, 203, 129, 0.14);
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.76);
+  box-shadow: 0 12px 30px rgba(14, 203, 129, 0.08);
+}
+
+.pr-single-metric::after {
+  content: '';
+  position: absolute;
+  right: -28px;
+  bottom: -36px;
+  width: 96px;
+  height: 96px;
+  border-radius: 999px;
+  background: var(--metric-glow, rgba(14, 203, 129, 0.12));
+  filter: blur(14px);
+}
+
+.pr-single-metric span,
+.pr-single-metric strong {
+  position: relative;
+  z-index: 1;
+  display: block;
+}
+
+.pr-single-metric span {
+  color: rgba(94, 102, 115, 0.82);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.pr-single-metric strong {
+  margin-top: 6px;
+  color: #101827;
+  font-size: 34px;
+  font-weight: 950;
+  letter-spacing: -0.05em;
 }
 
 .pr-workbench__hero {
@@ -2230,6 +2358,12 @@ onMounted(() => {
 .tone-gold { border-color: rgba(234, 179, 8, 0.18); }
 .tone-blue { border-color: rgba(59, 130, 246, 0.16); }
 .tone-danger { border-color: rgba(239, 68, 68, 0.18); }
+
+.pr-single-metric.tone-mint { --metric-glow: rgba(14, 203, 129, 0.16); }
+.pr-single-metric.tone-green { --metric-glow: rgba(34, 197, 94, 0.16); }
+.pr-single-metric.tone-gold { --metric-glow: rgba(245, 158, 11, 0.15); }
+.pr-single-metric.tone-blue { --metric-glow: rgba(59, 130, 246, 0.14); }
+.pr-single-metric.tone-danger { --metric-glow: rgba(239, 68, 68, 0.13); }
 
 .pr-tabs {
   display: grid;
@@ -2591,6 +2725,7 @@ onMounted(() => {
 
 @media (max-width: 1023px) {
   .pr-task-hub,
+  .pr-workbench__single-hero,
   .pr-workbench__hero,
   .pr-layout,
   .pr-operations-layout {
@@ -2606,6 +2741,7 @@ onMounted(() => {
   .pr-reminders__grid,
   .pr-stats,
   .pr-tabs,
+  .pr-workbench__single-metrics,
   .pr-workbench__hero-metrics,
   .pr-form-grid,
   .pr-filter-grid {
@@ -2623,6 +2759,7 @@ onMounted(() => {
   .pr-task-hub,
   .pr-panel,
   .pr-reminders,
+  .pr-workbench__single-hero,
   .pr-workbench__hero {
     padding: 14px;
     border-radius: 16px;
@@ -2638,6 +2775,10 @@ onMounted(() => {
 
   .pr-workbench__hero h1 {
     font-size: 21px;
+  }
+
+  .pr-workbench__single-copy h1 {
+    font-size: 30px;
   }
 }
 </style>
