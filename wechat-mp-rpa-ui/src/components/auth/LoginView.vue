@@ -16,75 +16,21 @@
           <span>Content Ops</span>
         </div>
 
-        <!-- 主标题 + 描述（交叉淡入淡出） -->
         <Transition name="lv-hero-text" mode="out-in">
           <div class="lv__hero-text lv__anim lv__anim--1" :key="selectedScene">
             <template v-if="selectedScene === 'operation'">
-              <span class="lv__scene-chip">PR Operation Suite</span>
+              <span class="lv__scene-chip">PR Desk</span>
               <h1>舆情公关<br /><em>智能工作台</em></h1>
-              <p>危机雷达 · SOP 引擎 · 舆情监测<br />一站式公关运营解决方案</p>
+              <p>客户、舆情、SOP 与任务闭环集中处理。</p>
             </template>
             <template v-else>
-              <span class="lv__scene-chip">Media Creation Studio</span>
+              <span class="lv__scene-chip">Creative Studio</span>
               <h1>新媒体运营<br /><em>创作中心</em></h1>
-              <p>内容创作 · 字幕转写 · 发布流水线<br />高效运营自媒体矩阵</p>
+              <p>选题、转写、素材与发布排期从这里开始。</p>
             </template>
           </div>
         </Transition>
 
-        <!-- 特性列表（交叉淡入淡出） -->
-        <Transition name="lv-hero-features" mode="out-in">
-          <div class="lv__features" :key="selectedScene">
-            <template v-if="selectedScene === 'operation'">
-              <div class="lv__feature">
-                <span class="lv__feature-icon">📡</span>
-                <div>
-                  <strong>实时舆情监测</strong>
-                  <span>24小时全网数据追踪</span>
-                </div>
-              </div>
-              <div class="lv__feature">
-                <span class="lv__feature-icon">⚡</span>
-                <div>
-                  <strong>AI 智能助理</strong>
-                  <span>一键生成危机应对策略</span>
-                </div>
-              </div>
-              <div class="lv__feature">
-                <span class="lv__feature-icon">🎯</span>
-                <div>
-                  <strong>SOP 任务看板</strong>
-                  <span>流程规范化与团队协作</span>
-                </div>
-              </div>
-            </template>
-            <template v-else>
-              <div class="lv__feature">
-                <span class="lv__feature-icon">✍️</span>
-                <div>
-                  <strong>AI 内容创作</strong>
-                  <span>选题、标题、脚本一体生成</span>
-                </div>
-              </div>
-              <div class="lv__feature">
-                <span class="lv__feature-icon">🚀</span>
-                <div>
-                  <strong>发布流水线</strong>
-                  <span>批量排版 · 定时发布 · 多平台分发</span>
-                </div>
-              </div>
-              <div class="lv__feature">
-                <span class="lv__feature-icon">📊</span>
-                <div>
-                  <strong>数据看板</strong>
-                  <span>实时追踪阅读量与粉丝增长</span>
-                </div>
-              </div>
-            </template>
-          </div>
-        </Transition>
-
-        <!-- 状态徽章 -->
         <div class="lv__badge lv__anim lv__anim--3">
           <span class="lv__dot" />
           系统运行正常
@@ -95,12 +41,6 @@
     <!-- 右侧登录区 -->
     <div class="lv__panel">
       <div class="lv__form-wrap lv__anim lv__anim--panel">
-        <div class="lv__form-kicker">
-          <span>{{ selectedScene === 'operation' ? '公关运营入口' : '新媒体生产入口' }}</span>
-          <strong>选择工作台后登录</strong>
-        </div>
-
-        <!-- 场景标签切换器 -->
         <div class="lv__scene-tabs">
           <div class="lv__scene-tabs-inner">
             <button
@@ -109,13 +49,7 @@
               :class="{ 'lv__scene-tab--active': selectedScene === 'operation' }"
               @click="switchScene('operation')"
             >
-              <svg class="lv__scene-tab-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/>
-              </svg>
-              <span>
-                舆情公关
-                <small>客户 · 舆情 · SOP</small>
-              </span>
+              舆情公关
             </button>
             <button
               type="button"
@@ -123,25 +57,17 @@
               :class="{ 'lv__scene-tab--active': selectedScene === 'investment' }"
               @click="switchScene('investment')"
             >
-              <svg class="lv__scene-tab-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z"/>
-              </svg>
-              <span>
-                新媒体运营
-                <small>内容 · 转写 · 发布</small>
-              </span>
+              新媒体运营
             </button>
-            <!-- 滑动指示条 -->
             <div class="lv__scene-slider" :class="`lv__scene-slider--${selectedScene}`" />
           </div>
         </div>
 
-        <!-- 表单头部 -->
         <div class="lv__form-head">
-          <h2>欢迎回来</h2>
+          <h2>{{ selectedScene === 'operation' ? '进入公关工作台' : '进入创作工作台' }}</h2>
           <Transition name="lv-head-desc" mode="out-in">
             <p :key="selectedScene">
-              {{ selectedScene === 'operation' ? '登录后继续使用舆情公关工作台' : '登录后继续使用新媒体运营中心' }}
+              {{ selectedScene === 'operation' ? '继续处理客户、任务与运营协同' : '继续处理选题、素材与发布节奏' }}
             </p>
           </Transition>
         </div>
@@ -330,14 +256,12 @@ async function handleLogin() {
 
 /* ── 舆情公关 (绿色) ── */
 .lv--operation .lv__hero {
-  background: linear-gradient(140deg, #0a2e1e 0%, #0d3d28 40%, #0f4f33 100%);
+  background: linear-gradient(140deg, #052b1b 0%, #0d3d28 50%, #effaf4 180%);
 }
 .lv--operation .lv__orb--1 { background: radial-gradient(circle, rgba(14,203,129,0.22) 0%, transparent 65%); }
 .lv--operation .lv__orb--2 { background: radial-gradient(circle, rgba(10,174,109,0.18) 0%, transparent 65%); }
 .lv--operation .lv__orb--3 { background: radial-gradient(circle, rgba(14,203,129,0.15) 0%, transparent 65%); }
 .lv--operation .lv__hero-text h1 em { color: #0ECB81; }
-.lv--operation .lv__feature-icon { background: rgba(14,203,129,0.12); }
-.lv--operation .lv__feature:hover { border-color: rgba(14,203,129,0.2); }
 .lv--operation .lv__dot { background: #0ECB81; box-shadow: 0 0 8px rgba(14,203,129,0.7); }
 .lv--operation .lv__panel { background: linear-gradient(160deg, #f0f5f1 0%, #e8f0ec 35%, #f2f6f4 70%, #eef3f0 100%); }
 .lv--operation .lv__panel::before { background: radial-gradient(circle, rgba(14,203,129,0.12) 0%, transparent 65%); }
@@ -352,19 +276,25 @@ async function handleLogin() {
 
 /* ── 新媒体运营 (晨间运营台：暖白 + 琥珀 + 青绿) ── */
 .lv--investment .lv__hero {
-  background: linear-gradient(140deg, #78350f 0%, #92400e 40%, #a16207 100%);
+  background:
+    radial-gradient(circle at 18% 18%, rgba(250, 204, 21, 0.35), transparent 30%),
+    radial-gradient(circle at 86% 70%, rgba(14, 165, 233, 0.2), transparent 28%),
+    linear-gradient(140deg, #1a1207 0%, #3b2608 48%, #0f172a 100%);
 }
 .lv--investment .lv__orb--1 { background: radial-gradient(circle, rgba(217,119,6,0.20) 0%, transparent 65%); }
 .lv--investment .lv__orb--2 { background: radial-gradient(circle, rgba(13,148,136,0.15) 0%, transparent 65%); }
 .lv--investment .lv__orb--3 { background: radial-gradient(circle, rgba(245,158,11,0.15) 0%, transparent 65%); }
 .lv--investment .lv__hero-text h1 em { color: #F59E0B; }
-.lv--investment .lv__feature-icon { background: rgba(217,119,6,0.12); }
-.lv--investment .lv__feature:hover { border-color: rgba(217,119,6,0.2); }
 .lv--investment .lv__dot { background: #D97706; box-shadow: 0 0 8px rgba(217,119,6,0.7); }
-.lv--investment .lv__panel { background: linear-gradient(160deg, #FFFBF5 0%, #FEF7ED 35%, #FFFBF5 70%, #FEF7ED 100%); }
+.lv--investment .lv__panel {
+  background:
+    radial-gradient(circle at 20% 12%, rgba(250, 204, 21, 0.2), transparent 28%),
+    radial-gradient(circle at 86% 80%, rgba(45, 212, 191, 0.13), transparent 32%),
+    linear-gradient(160deg, #fff8ec 0%, #fffaf0 44%, #f8fbff 100%);
+}
 .lv--investment .lv__panel::before { background: radial-gradient(circle, rgba(217,119,6,0.08) 0%, transparent 65%); }
 .lv--investment .lv__panel::after { background: radial-gradient(circle, rgba(13,148,136,0.05) 0%, transparent 65%); }
-.lv--investment .lv__form-wrap { border-color: rgba(217,119,6,0.10); box-shadow: 0 2px 8px rgba(0,0,0,0.03), 0 12px 40px rgba(0,0,0,0.04), 0 0 80px rgba(217,119,6,0.04); }
+.lv--investment .lv__form-wrap { border-color: rgba(217,119,6,0.10); box-shadow: 0 2px 8px rgba(0,0,0,0.03), 0 18px 52px rgba(146,64,14,0.10), 0 0 80px rgba(217,119,6,0.04); }
 .lv--investment .lv__form-wrap:hover { border-color: rgba(217,119,6,0.18); box-shadow: 0 2px 8px rgba(0,0,0,0.03), 0 16px 48px rgba(0,0,0,0.05), 0 0 100px rgba(217,119,6,0.06); }
 .lv--investment .lv__input-wrap input:focus { border-color: #D97706; box-shadow: 0 0 0 3px rgba(217,119,6,0.10); }
 .lv--investment .lv__checkbox-wrap input[type="checkbox"]:checked ~ .lv__checkbox-box { background: #D97706; border-color: #D97706; box-shadow: 0 0 0 3px rgba(217,119,6,0.12); }
@@ -410,11 +340,6 @@ async function handleLogin() {
 .lv-hero-text-leave-active { transition: all 0.2s ease; }
 .lv-hero-text-enter-from { opacity: 0; transform: translateY(12px); }
 .lv-hero-text-leave-to { opacity: 0; transform: translateY(-8px); }
-
-.lv-hero-features-enter-active { transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1); transition-delay: 0.05s; }
-.lv-hero-features-leave-active { transition: all 0.18s ease; }
-.lv-hero-features-enter-from { opacity: 0; transform: translateY(16px); }
-.lv-hero-features-leave-to { opacity: 0; transform: translateY(-8px); }
 
 .lv-head-desc-enter-active { transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1); }
 .lv-head-desc-leave-active { transition: all 0.15s ease; }
@@ -464,10 +389,10 @@ async function handleLogin() {
   position: relative;
   z-index: 1;
   width: 100%;
-  max-width: 360px;
+  max-width: 420px;
   display: flex;
   flex-direction: column;
-  gap: 32px;
+  gap: 34px;
 }
 
 .lv__logo {
@@ -481,8 +406,8 @@ async function handleLogin() {
 }
 
 .lv__hero-text h1 {
-  font-size: clamp(40px, 5vw, 64px);
-  font-weight: 800;
+  font-size: clamp(42px, 5.2vw, 72px);
+  font-weight: 900;
   color: #fff;
   margin: 0 0 14px;
   line-height: 1.02;
@@ -491,7 +416,8 @@ async function handleLogin() {
 .lv__hero-text h1 em { font-style: normal; }
 .lv__hero-text p {
   font-size: 15px;
-  color: rgba(255,255,255,0.55);
+  max-width: 330px;
+  color: rgba(255,255,255,0.62);
   line-height: 1.75;
   margin: 0;
 }
@@ -510,34 +436,6 @@ async function handleLogin() {
   letter-spacing: 0.16em;
   text-transform: uppercase;
 }
-
-.lv__features { display: flex; flex-direction: column; gap: 10px; }
-.lv__feature {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 13px 16px;
-  border-radius: 14px;
-  background: rgba(255,255,255,0.05);
-  border: 1px solid rgba(255,255,255,0.08);
-  backdrop-filter: blur(8px);
-  transition: background 0.3s ease, border-color 0.3s ease;
-}
-.lv__feature:hover { background: rgba(255,255,255,0.08); }
-.lv__feature-icon {
-  font-size: 19px;
-  flex-shrink: 0;
-  width: 34px;
-  height: 34px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 10px;
-  transition: background 0.3s ease;
-}
-.lv__feature div { display: flex; flex-direction: column; gap: 2px; }
-.lv__feature strong { font-size: 14px; font-weight: 700; color: rgba(255,255,255,0.92); }
-.lv__feature span { font-size: 12px; color: rgba(255,255,255,0.45); }
 
 .lv__badge {
   display: inline-flex;
@@ -582,13 +480,13 @@ async function handleLogin() {
   position: relative;
   z-index: 1;
   width: 100%;
-  max-width: 420px;
+  max-width: 390px;
   background:
-    linear-gradient(180deg, rgba(255,255,255,0.95), rgba(255,255,255,0.78)),
+    linear-gradient(180deg, rgba(255,255,255,0.98), rgba(255,255,255,0.86)),
     radial-gradient(circle at 20% 0%, rgba(14,203,129,0.1), transparent 32%);
   border: 1px solid rgba(255,255,255,0.72);
-  border-radius: 30px;
-  padding: 26px 32px 34px;
+  border-radius: 32px;
+  padding: 30px;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   transition: box-shadow 0.4s ease, border-color 0.4s ease;
@@ -598,59 +496,31 @@ async function handleLogin() {
   transition: box-shadow 0.4s ease, border-color 0.4s ease, transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.lv__form-kicker {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 16px;
-  padding: 10px 12px;
-  border: 1px solid rgba(14,203,129,0.14);
-  border-radius: 18px;
-  background: rgba(255,255,255,0.68);
-  color: #5E6673;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.lv__form-kicker span {
-  color: #0ab874;
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-}
-
-.lv__form-kicker strong {
-  color: #1E2329;
-  font-size: 12px;
-}
-
 /* ── 场景标签切换器 ──────────────────────────────────── */
 .lv__scene-tabs {
-  margin-bottom: 24px;
+  margin-bottom: 28px;
 }
 .lv__scene-tabs-inner {
   position: relative;
   display: flex;
-  gap: 2px;
-  padding: 5px;
-  border-radius: 20px;
-  background: rgba(0, 0, 0, 0.04);
-  border: 1px solid rgba(0, 0, 0, 0.06);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.045);
+  border: 1px solid rgba(15, 23, 42, 0.06);
 }
 .lv__scene-tab {
   flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 11px 10px;
+  padding: 10px 8px;
   border: none;
-  border-radius: 16px;
+  border-radius: 999px;
   background: transparent;
   cursor: pointer;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 800;
   color: #848e9c;
   font-family: inherit;
   transition: color 0.25s ease;
@@ -659,29 +529,15 @@ async function handleLogin() {
 }
 .lv__scene-tab:hover { color: #5e6673; }
 .lv__scene-tab--active { color: #fff; }
-.lv__scene-tab-icon { width: 16px; height: 16px; flex-shrink: 0; }
-.lv__scene-tab span {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-  line-height: 1.1;
-}
-.lv__scene-tab small {
-  color: currentColor;
-  font-size: 10px;
-  font-weight: 700;
-  opacity: 0.7;
-}
 
 /* 滑动指示条 */
 .lv__scene-slider {
   position: absolute;
-  top: 5px;
-  bottom: 5px;
-  left: 5px;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
   width: calc(50% - 6px);
-  border-radius: 16px;
+  border-radius: 999px;
   background: #0ECB81;
   box-shadow: 0 2px 8px rgba(14,203,129,0.3);
   transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), background 0.3s ease, box-shadow 0.3s ease;
@@ -692,12 +548,12 @@ async function handleLogin() {
 
 /* ── 表单标题 ────────────────────────────────────────── */
 .lv__form-head {
-  margin-bottom: 24px;
+  margin-bottom: 22px;
   text-align: center;
 }
 .lv__form-head h2 {
-  font-size: 24px;
-  font-weight: 800;
+  font-size: 26px;
+  font-weight: 900;
   color: var(--text-primary);
   margin: 0 0 6px;
   letter-spacing: -0.3px;
@@ -709,7 +565,7 @@ async function handleLogin() {
 }
 
 /* ── 表单字段 ────────────────────────────────────────── */
-.lv__form { display: flex; flex-direction: column; gap: 16px; }
+.lv__form { display: flex; flex-direction: column; gap: 14px; }
 .lv__field { display: flex; flex-direction: column; gap: 6px; }
 .lv__field label {
   font-size: 13px;
@@ -733,9 +589,9 @@ async function handleLogin() {
 }
 .lv__input-wrap input {
   width: 100%;
-  padding: 11px 12px 11px 38px;
+  padding: 12px 12px 12px 38px;
   border: 1.5px solid rgba(0,0,0,0.10);
-  border-radius: 12px;
+  border-radius: 14px;
   font-size: 15px;
   color: var(--text-primary);
   background: #f8fafb;
@@ -822,8 +678,8 @@ async function handleLogin() {
 .lv__submit {
   width: 100%;
   padding: 13px;
-  margin-top: 4px;
-  border-radius: 12px;
+  margin-top: 8px;
+  border-radius: 16px;
   border: none;
   cursor: pointer;
   font-size: 16px;
@@ -859,7 +715,6 @@ async function handleLogin() {
   .lv { grid-template-columns: 1fr; }
   .lv__hero { padding: 36px 24px; min-height: auto; }
   .lv__hero-text h1 { font-size: 30px; }
-  .lv__features { display: none; }
   .lv__panel { padding: 32px 20px; }
   .lv__anim { animation-name: fadeInUp; }
 }
