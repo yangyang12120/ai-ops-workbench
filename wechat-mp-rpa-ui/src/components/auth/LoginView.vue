@@ -20,10 +20,12 @@
         <Transition name="lv-hero-text" mode="out-in">
           <div class="lv__hero-text lv__anim lv__anim--1" :key="selectedScene">
             <template v-if="selectedScene === 'operation'">
+              <span class="lv__scene-chip">PR Operation Suite</span>
               <h1>舆情公关<br /><em>智能工作台</em></h1>
               <p>危机雷达 · SOP 引擎 · 舆情监测<br />一站式公关运营解决方案</p>
             </template>
             <template v-else>
+              <span class="lv__scene-chip">Media Creation Studio</span>
               <h1>新媒体运营<br /><em>创作中心</em></h1>
               <p>内容创作 · 字幕转写 · 发布流水线<br />高效运营自媒体矩阵</p>
             </template>
@@ -61,7 +63,7 @@
                 <span class="lv__feature-icon">✍️</span>
                 <div>
                   <strong>AI 内容创作</strong>
-                  <span>智能生成爆款文章与封面</span>
+                  <span>选题、标题、脚本一体生成</span>
                 </div>
               </div>
               <div class="lv__feature">
@@ -93,6 +95,11 @@
     <!-- 右侧登录区 -->
     <div class="lv__panel">
       <div class="lv__form-wrap lv__anim lv__anim--panel">
+        <div class="lv__form-kicker">
+          <span>{{ selectedScene === 'operation' ? '公关运营入口' : '新媒体生产入口' }}</span>
+          <strong>选择工作台后登录</strong>
+        </div>
+
         <!-- 场景标签切换器 -->
         <div class="lv__scene-tabs">
           <div class="lv__scene-tabs-inner">
@@ -105,7 +112,10 @@
               <svg class="lv__scene-tab-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/>
               </svg>
-              舆情公关
+              <span>
+                舆情公关
+                <small>客户 · 舆情 · SOP</small>
+              </span>
             </button>
             <button
               type="button"
@@ -116,7 +126,10 @@
               <svg class="lv__scene-tab-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z"/>
               </svg>
-              新媒体运营
+              <span>
+                新媒体运营
+                <small>内容 · 转写 · 发布</small>
+              </span>
             </button>
             <!-- 滑动指示条 -->
             <div class="lv__scene-slider" :class="`lv__scene-slider--${selectedScene}`" />
@@ -468,12 +481,12 @@ async function handleLogin() {
 }
 
 .lv__hero-text h1 {
-  font-size: 38px;
+  font-size: clamp(40px, 5vw, 64px);
   font-weight: 800;
   color: #fff;
   margin: 0 0 14px;
-  line-height: 1.25;
-  letter-spacing: -0.8px;
+  line-height: 1.02;
+  letter-spacing: -2.2px;
 }
 .lv__hero-text h1 em { font-style: normal; }
 .lv__hero-text p {
@@ -481,6 +494,21 @@ async function handleLogin() {
   color: rgba(255,255,255,0.55);
   line-height: 1.75;
   margin: 0;
+}
+
+.lv__scene-chip {
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: 14px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.08);
+  color: rgba(255,255,255,0.78);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
 }
 
 .lv__features { display: flex; flex-direction: column; gap: 10px; }
@@ -554,10 +582,13 @@ async function handleLogin() {
   position: relative;
   z-index: 1;
   width: 100%;
-  max-width: 380px;
-  background: rgba(255,255,255,0.82);
-  border-radius: 24px;
-  padding: 32px 32px 36px;
+  max-width: 420px;
+  background:
+    linear-gradient(180deg, rgba(255,255,255,0.95), rgba(255,255,255,0.78)),
+    radial-gradient(circle at 20% 0%, rgba(14,203,129,0.1), transparent 32%);
+  border: 1px solid rgba(255,255,255,0.72);
+  border-radius: 30px;
+  padding: 26px 32px 34px;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   transition: box-shadow 0.4s ease, border-color 0.4s ease;
@@ -565,6 +596,33 @@ async function handleLogin() {
 .lv__form-wrap:hover {
   transform: translateY(-2px);
   transition: box-shadow 0.4s ease, border-color 0.4s ease, transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.lv__form-kicker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  border: 1px solid rgba(14,203,129,0.14);
+  border-radius: 18px;
+  background: rgba(255,255,255,0.68);
+  color: #5E6673;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.lv__form-kicker span {
+  color: #0ab874;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.lv__form-kicker strong {
+  color: #1E2329;
+  font-size: 12px;
 }
 
 /* ── 场景标签切换器 ──────────────────────────────────── */
@@ -575,8 +633,8 @@ async function handleLogin() {
   position: relative;
   display: flex;
   gap: 2px;
-  padding: 3px;
-  border-radius: 14px;
+  padding: 5px;
+  border-radius: 20px;
   background: rgba(0, 0, 0, 0.04);
   border: 1px solid rgba(0, 0, 0, 0.06);
 }
@@ -585,10 +643,10 @@ async function handleLogin() {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 10px 8px;
+  gap: 8px;
+  padding: 11px 10px;
   border: none;
-  border-radius: 11px;
+  border-radius: 16px;
   background: transparent;
   cursor: pointer;
   font-size: 13px;
@@ -602,15 +660,28 @@ async function handleLogin() {
 .lv__scene-tab:hover { color: #5e6673; }
 .lv__scene-tab--active { color: #fff; }
 .lv__scene-tab-icon { width: 16px; height: 16px; flex-shrink: 0; }
+.lv__scene-tab span {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  line-height: 1.1;
+}
+.lv__scene-tab small {
+  color: currentColor;
+  font-size: 10px;
+  font-weight: 700;
+  opacity: 0.7;
+}
 
 /* 滑动指示条 */
 .lv__scene-slider {
   position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 3px;
-  width: calc(50% - 4px);
-  border-radius: 11px;
+  top: 5px;
+  bottom: 5px;
+  left: 5px;
+  width: calc(50% - 6px);
+  border-radius: 16px;
   background: #0ECB81;
   box-shadow: 0 2px 8px rgba(14,203,129,0.3);
   transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), background 0.3s ease, box-shadow 0.3s ease;
