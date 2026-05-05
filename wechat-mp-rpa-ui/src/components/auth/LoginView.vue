@@ -25,7 +25,7 @@
             </template>
             <template v-else>
               <h1>新媒体运营<br /><em>创作中心</em></h1>
-              <p>内容创作 · 封面引擎 · 发布流水线<br />高效运营自媒体矩阵</p>
+              <p>内容创作 · 字幕转写 · 发布流水线<br />高效运营自媒体矩阵</p>
             </template>
           </div>
         </Transition>
@@ -360,7 +360,7 @@ async function handleLogin() {
 .lv--investment .lv__submit:hover:not(:disabled) { box-shadow: 0 6px 20px rgba(217,119,6,0.28); }
 
 /* ── 场景切换标签器（投资场景选中态琥珀） ── */
-.lv--investment .lv__scene-tab--active { color: #92400E; }
+.lv--investment .lv__scene-tab--active { color: #fff; }
 .lv--investment .lv__scene-slider { background: #D97706; box-shadow: 0 2px 8px rgba(217,119,6,0.25); }
 
 /* ═══════════════════════════════════════════════════════
@@ -600,7 +600,7 @@ async function handleLogin() {
   z-index: 1;
 }
 .lv__scene-tab:hover { color: #5e6673; }
-.lv__scene-tab--active { color: #0ab874; }
+.lv__scene-tab--active { color: #fff; }
 .lv__scene-tab-icon { width: 16px; height: 16px; flex-shrink: 0; }
 
 /* 滑动指示条 */

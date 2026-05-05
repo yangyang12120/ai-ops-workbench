@@ -20,6 +20,10 @@ export default defineConfig({
       },
       output: {
         manualChunks(id) {
+          if (id.includes('plugin-vue:export-helper')) {
+            return 'vue-core'
+          }
+
           if (id.includes('node_modules')) {
             if (
               id.includes('@tiptap') ||
