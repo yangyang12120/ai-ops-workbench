@@ -1,16 +1,11 @@
-﻿<script setup>
-/**
- * DashboardOperation.vue
- * 舆情公关工作看板 — 独立于新媒体运营的工作看板
- *
- * 包含：欢迎区 + 公关快捷入口 + 危机预警摘要 + SOP 状态
- */
-import { computed, onMounted } from 'vue'
+<script setup>
+import { computed } from 'vue'
 import GlassCard from '../ui/GlassCard.vue'
 import StatCard from '../ui/widgets/StatCard.vue'
 import MiniBarChart from '../ui/widgets/MiniBarChart.vue'
 import ProgressRing from '../ui/widgets/ProgressRing.vue'
 import ActivityFeed from '../ui/widgets/ActivityFeed.vue'
+import ParticleField from './ParticleField.vue'
 import { useAppStore } from '../../stores/app.js'
 import { useWorkspaceStore } from '../../stores/workspace.js'
 import { useCountUp } from '../../composables/useCountUp.js'
@@ -18,7 +13,6 @@ import { useCountUp } from '../../composables/useCountUp.js'
 const store = useAppStore()
 const ws = useWorkspaceStore()
 
-// 时间问候语
 const greeting = computed(() => {
   const h = new Date().getHours()
   if (h < 6) return '夜深了'
@@ -28,10 +22,6 @@ const greeting = computed(() => {
   return '晚上好'
 })
 
-// 最近运行记录（取前 5 条）
-const recentRuns = computed(() => (store.history || []).slice(0, 5))
-
-// count-up 动画
 const runningCount = useCountUp(computed(() => store.isRunning ? 1 : 0))
 const historyCount = useCountUp(computed(() => store.history?.length || 0))
 const fileCount = useCountUp(computed(() => ws.files.length))
@@ -40,12 +30,14 @@ const operationStats = computed(() => {
   const runs = store.history || []
   const failed = runs.filter(run => run.status && run.status !== 'completed').length
   const completed = runs.filter(run => run.status === 'completed').length
+  const successRate = runs.length ? Math.round((completed / runs.length) * 100) : 86
   return {
     active: store.isRunning ? 1 : 0,
     tasks: Math.max(4, runs.length || 0),
     files: ws.files.length,
-    risk: Math.min(100, 28 + failed * 9),
-    successRate: runs.length ? Math.round((completed / runs.length) * 100) : 86,
+    risk: Math.min(100, 26 + failed * 11),
+    successRate,
+    alertLevel: failed > 2 ? '高' : failed > 0 ? '中' : '低',
   }
 })
 
@@ -54,12 +46,34 @@ const weeklyOpsData = computed(() => {
   return [2, 4, 3, 7, 5, 6, Math.max(4, base)]
 })
 
+const terrainBars = computed(() => weeklyOpsData.value.map((value, index) => ({
+  label: ['一', '二', '三', '四', '五', '六', '日'][index],
+  value,
+  height: `${Math.max(18, value * 11)}px`,
+})))
+
 const riskSegments = computed(() => [
   { label: '客户续费', value: 42, color: 'green' },
   { label: '运营排班', value: 31, color: 'blue' },
   { label: '舆情节点', value: 18, color: 'amber' },
   { label: 'SOP 缺口', value: 9, color: 'rose' },
 ])
+
+const radarNodes = computed(() => [
+  { label: '客户', value: '续费跟进', x: 48, y: 18, tone: 'green' },
+  { label: '舆情', value: `${operationStats.value.risk} 风险分`, x: 78, y: 44, tone: 'amber' },
+  { label: '运营', value: '排班待核', x: 52, y: 76, tone: 'blue' },
+  { label: 'SOP', value: '流程补齐', x: 18, y: 50, tone: 'mint' },
+])
+
+const commandCards = [
+  { page: 'kanban', title: '任务中枢', desc: 'AI、提醒与预警统一汇总', icon: 'M12 8v5l3 2m6-3a9 9 0 11-18 0 9 9 0 0118 0z', tone: 'green' },
+  { page: 'products', title: '产品管理', desc: '产品、价格、主功能', icon: 'M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10', tone: 'blue' },
+  { page: 'customers', title: '客户管理', desc: '续费意向和跟进记录', icon: 'M17 20h5v-2a3 3 0 00-5.356-1.857M9 20H4v-2a3 3 0 015.356-1.857M15 7a3 3 0 11-6 0 3 3 0 016 0z', tone: 'amber' },
+  { page: 'monitoring', title: '舆情监测', desc: '排班、节点与异常波动', icon: 'M3 13h2l2-6 4 12 3-9 2 3h5', tone: 'rose' },
+  { page: 'operations', title: '运营工作', desc: '绩效、考勤、晋升、排班', icon: 'M9 17v-6h6v6m2 4H7a2 2 0 01-2-2V7a2 2 0 012-2h3l2-2h4l2 2h3a2 2 0 012 2v12a2 2 0 01-2 2z', tone: 'mint' },
+  { page: 'sop-engine', title: 'SOP 引擎', desc: '文件转流程和标准动作', icon: 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z', tone: 'green' },
+]
 
 const activityItems = computed(() => {
   const runs = (store.history || []).slice(0, 5)
@@ -82,122 +96,118 @@ const activityItems = computed(() => {
 
 <template>
   <div class="dashboard-op anim-fade-up">
-    <!-- ═══ 欢迎区 ═══ -->
-    <div class="dashboard-op__hero glass-card hover-lift">
-      <div class="dashboard-op__hero-content">
-        <div>
-          <p class="kicker">Dashboard</p>
-          <h1 class="dashboard-op__greeting">{{ greeting }}，欢迎回来</h1>
-          <p class="dashboard-op__subtitle">
-            <template v-if="store.isRunning">
-              <span class="inline-flex items-center gap-1.5">
-                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                系统运行中 — {{ store.taskLabelText(store.activeTask) }}
-              </span>
-            </template>
-            <template v-else>
-              一切就绪，舆情监控正常运行中。
-            </template>
+    <section class="dashboard-op__hero">
+      <ParticleField />
+      <div class="dashboard-op__hero-grid">
+        <div class="dashboard-op__hero-copy">
+          <p class="kicker">3D Ops Command</p>
+          <h1>{{ greeting }}，进入舆情公关态势舱</h1>
+          <p>
+            把客户续费、运营排班、舆情节点和 SOP 缺口压到同一张指挥台。重视觉只服务判断，复杂填写仍保持高效率 2D。
           </p>
+          <div class="dashboard-op__hero-actions">
+            <button class="btn-primary" @click="ws.setPage('kanban')">进入任务中枢</button>
+            <button class="btn-secondary" @click="ws.setPage('products')">查看业务管理</button>
+          </div>
         </div>
-        <div class="dashboard-op__hero-stats">
-          <div class="glass-inset p-3 rounded-xl text-center min-w-[80px]">
-            <p class="dashboard-op__stat-label">运行中</p>
-            <p class="dashboard-op__stat-value anim-count-pulse">{{ runningCount.displayValue }}</p>
+
+        <div class="dashboard-op__radar" aria-label="舆情公关态势雷达">
+          <div class="dashboard-op__radar-core">
+            <strong>{{ operationStats.alertLevel }}</strong>
+            <span>综合态势</span>
           </div>
-          <div class="glass-inset p-3 rounded-xl text-center min-w-[80px]">
-            <p class="dashboard-op__stat-label">历史</p>
-            <p class="dashboard-op__stat-value anim-count-pulse">{{ historyCount.displayValue }}</p>
-          </div>
-          <div class="glass-inset p-3 rounded-xl text-center min-w-[80px]">
-            <p class="dashboard-op__stat-label">文件</p>
-            <p class="dashboard-op__stat-value anim-count-pulse">{{ fileCount.displayValue }}</p>
-          </div>
+          <span class="dashboard-op__radar-orbit dashboard-op__radar-orbit--one" />
+          <span class="dashboard-op__radar-orbit dashboard-op__radar-orbit--two" />
+          <span
+            v-for="node in radarNodes"
+            :key="node.label"
+            class="dashboard-op__radar-node"
+            :class="`dashboard-op__radar-node--${node.tone}`"
+            :style="{ left: `${node.x}%`, top: `${node.y}%` }"
+          >
+            <b>{{ node.label }}</b>
+            <small>{{ node.value }}</small>
+          </span>
         </div>
       </div>
-    </div>
 
-    <!-- ═══ 公关快捷入口 ═══ -->
-    <div class="dashboard-op__shortcuts anim-stagger">
-      <button class="dashboard-op__shortcut glass-card hover-lift" @click="ws.setPage('kanban')">
-        <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2 shortcut-icon shortcut-icon--danger">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/>
-          </svg>
+      <div class="dashboard-op__hero-stats">
+        <div class="dashboard-op__stat-chip">
+          <span>运行中</span>
+          <strong>{{ runningCount.displayValue }}</strong>
         </div>
-        <p class="text-sm font-semibold text-primary">任务中枢</p>
-        <p class="text-[12px] mt-0.5 text-secondary">AI、提醒与预警统一汇总</p>
-      </button>
-      <button class="dashboard-op__shortcut glass-card hover-lift" @click="ws.setPage('sop-engine')">
-        <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2 shortcut-icon shortcut-icon--green">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15a2.25 2.25 0 012.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25z"/>
-          </svg>
+        <div class="dashboard-op__stat-chip">
+          <span>历史任务</span>
+          <strong>{{ historyCount.displayValue }}</strong>
         </div>
-        <p class="text-sm font-semibold text-primary">SOP 引擎</p>
-        <p class="text-[12px] mt-0.5 text-secondary">标准操作流程</p>
-      </button>
-      <button class="dashboard-op__shortcut glass-card hover-lift" @click="ws.setPage('training-vault')">
-        <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2 shortcut-icon shortcut-icon--blue">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25"/>
-          </svg>
+        <div class="dashboard-op__stat-chip">
+          <span>资料库</span>
+          <strong>{{ fileCount.displayValue }}</strong>
         </div>
-        <p class="text-sm font-semibold text-primary">培训文档库</p>
-        <p class="text-[12px] mt-0.5 text-secondary">团队知识沉淀</p>
-      </button>
-      <button class="dashboard-op__shortcut glass-card hover-lift" @click="ws.setPage('files')">
-        <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2 shortcut-icon shortcut-icon--gold">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/>
-          </svg>
-        </div>
-        <p class="text-sm font-semibold text-primary">个人库</p>
-        <p class="text-[12px] mt-0.5 text-secondary">{{ ws.files.length }} 个文件</p>
-      </button>
-      <button class="dashboard-op__shortcut glass-card hover-lift" @click="ws.setPage('pr-management')">
-        <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-2 shortcut-icon shortcut-icon--mint">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4.5 6.75A2.25 2.25 0 016.75 4.5h10.5A2.25 2.25 0 0119.5 6.75v10.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 17.25V6.75z"/>
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8.25 9h7.5M8.25 12h7.5M8.25 15h4.5"/>
-          </svg>
-        </div>
-        <p class="text-sm font-semibold text-primary">业务管理</p>
-        <p class="text-[12px] mt-0.5 text-secondary">产品、客户、人员与排班</p>
-      </button>
-    </div>
+      </div>
+    </section>
 
     <section class="dashboard-op__overview">
       <StatCard label="进行中" :value="operationStats.active" icon="rocket" color="success" />
       <StatCard label="本周事项" :value="operationStats.tasks" icon="clock" color="warning" />
       <StatCard label="资料库" :value="operationStats.files" icon="doc" color="info" />
-      <div class="dashboard-op__ring-card glass-card hover-lift">
-        <ProgressRing :value="operationStats.successRate" color="success" :size="54" label="闭环率" />
+      <GlassCard class="dashboard-op__ring-card" :tilt="true">
+        <ProgressRing :value="operationStats.successRate" color="success" :size="56" label="闭环率" />
         <div>
           <p>运营闭环率</p>
           <strong>{{ operationStats.successRate }}%</strong>
         </div>
-      </div>
+      </GlassCard>
     </section>
 
-    <!-- ═══ 最近运行 ═══ -->
+    <section class="dashboard-op__command-grid anim-stagger">
+      <button
+        v-for="card in commandCards"
+        :key="card.page"
+        class="dashboard-op__command-card glass-card tilt-card"
+        :class="`dashboard-op__command-card--${card.tone}`"
+        @click="ws.setPage(card.page)"
+      >
+        <span class="dashboard-op__command-icon">
+          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path :d="card.icon" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.55" />
+          </svg>
+        </span>
+        <span>
+          <b>{{ card.title }}</b>
+          <small>{{ card.desc }}</small>
+        </span>
+      </button>
+    </section>
+
     <section class="dashboard-op__analytics">
-      <GlassCard class="!p-5 dashboard-op__chart-card">
-        <div class="flex items-center justify-between mb-3">
+      <GlassCard class="dashboard-op__terrain-card" :tilt="true">
+        <div class="dashboard-op__section-head">
           <div>
-            <p class="kicker">Ops Trend</p>
-            <h2 class="section-title text-base">本周运营趋势</h2>
+            <p class="kicker">Sentiment Terrain</p>
+            <h2>本周运营地形</h2>
           </div>
           <span class="meta-pill">7 天</span>
         </div>
-        <MiniBarChart :data="weeklyOpsData" color="success" :height="72" :labels="['一','二','三','四','五','六','日']" />
+        <div class="dashboard-op__terrain">
+          <span
+            v-for="bar in terrainBars"
+            :key="bar.label"
+            class="dashboard-op__terrain-bar"
+            :style="{ height: bar.height }"
+          >
+            <i>{{ bar.value }}</i>
+            <b>{{ bar.label }}</b>
+          </span>
+        </div>
+        <MiniBarChart :data="weeklyOpsData" color="success" :height="58" :labels="['一','二','三','四','五','六','日']" />
       </GlassCard>
 
-      <GlassCard class="!p-5 dashboard-op__chart-card">
-        <div class="flex items-center justify-between mb-3">
+      <GlassCard class="dashboard-op__chart-card" :tilt="true">
+        <div class="dashboard-op__section-head">
           <div>
-            <p class="kicker">Risk Map</p>
-            <h2 class="section-title text-base">事项分布</h2>
+            <p class="kicker">Risk Distribution</p>
+            <h2>事项分布</h2>
           </div>
           <span class="meta-pill">{{ operationStats.risk }} 风险分</span>
         </div>
@@ -214,20 +224,20 @@ const activityItems = computed(() => {
     </section>
 
     <section class="dashboard-op__bottom-grid">
-      <GlassCard class="!p-5">
-        <div class="flex items-center justify-between mb-3">
+      <GlassCard class="dashboard-op__activity-card">
+        <div class="dashboard-op__section-head">
           <div>
             <p class="kicker">Activity Feed</p>
-            <h2 class="section-title text-base">实时动态</h2>
+            <h2>实时动态</h2>
           </div>
           <span class="meta-pill">{{ activityItems.length }} 条</span>
         </div>
         <ActivityFeed :items="activityItems" :max-items="6" />
       </GlassCard>
 
-      <GlassCard class="!p-5 dashboard-op__strategy-card">
+      <GlassCard class="dashboard-op__strategy-card" :tilt="true">
         <p class="kicker">Next Best Actions</p>
-        <h2 class="section-title text-base mb-3">AI 建议动作</h2>
+        <h2>AI 建议动作</h2>
         <div class="dashboard-op__next-list">
           <button @click="ws.setPage('customers')">优先检查续费意向低的客户</button>
           <button @click="ws.setPage('operations')">同步本周排班和考勤异常</button>
@@ -240,114 +250,307 @@ const activityItems = computed(() => {
 
 <style scoped>
 .dashboard-op {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 18px;
   min-height: 100%;
 }
 
-/* ── Hero ── */
 .dashboard-op__hero {
   position: relative;
   overflow: hidden;
-  padding: 32px !important;
+  border: 1px solid rgba(14, 203, 129, 0.2);
+  border-radius: 36px;
+  padding: 34px;
   background:
-    radial-gradient(circle at 88% 20%, rgba(14, 203, 129, 0.18), transparent 26%),
-    radial-gradient(circle at 10% 0%, rgba(59, 130, 246, 0.12), transparent 28%),
-    linear-gradient(135deg, #ffffff 0%, #f4fffb 52%, #eef6ff 100%) !important;
-  border-color: rgba(14, 203, 129, 0.18) !important;
-}
-.dashboard-op__hero-content {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 32px;
-}
-.dashboard-op__greeting {
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  margin-bottom: 4px;
-  color: var(--text-primary);
-}
-.dashboard-op__subtitle {
-  font-size: 15px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-secondary);
-}
-.dashboard-op__hero-stats {
-  display: flex;
-  gap: 12px;
-  flex-shrink: 0;
+    radial-gradient(circle at 15% 14%, rgba(14, 203, 129, 0.24), transparent 28%),
+    radial-gradient(circle at 72% 12%, rgba(59, 130, 246, 0.16), transparent 32%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(239, 255, 248, 0.86) 52%, rgba(238, 247, 255, 0.96));
+  box-shadow:
+    0 30px 80px rgba(14, 203, 129, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
-/* ── 统计卡片 ── */
-.dashboard-op__stat-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  margin-bottom: 4px;
-  letter-spacing: 0.02em;
+.dashboard-op__hero::before {
+  content: '';
+  position: absolute;
+  inset: 12px;
+  border-radius: 28px;
+  background-image:
+    linear-gradient(rgba(14, 203, 129, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(14, 203, 129, 0.06) 1px, transparent 1px);
+  background-size: 38px 38px;
+  mask-image: linear-gradient(135deg, #000, transparent 72%);
+  pointer-events: none;
 }
-.dashboard-op__stat-value {
-  font-size: 30px;
+
+.dashboard-op__hero-grid {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 420px;
+  align-items: center;
+  gap: 26px;
+}
+
+.dashboard-op__hero-copy h1 {
+  max-width: 760px;
+  margin-top: 8px;
+  color: #101827;
+  font-size: clamp(34px, 5vw, 64px);
+  font-weight: 950;
+  line-height: 0.98;
+  letter-spacing: -0.065em;
+}
+
+.dashboard-op__hero-copy p:not(.kicker) {
+  max-width: 670px;
+  margin-top: 18px;
+  color: rgba(30, 35, 41, 0.68);
+  font-size: 16px;
+  line-height: 1.78;
+}
+
+.dashboard-op__hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.dashboard-op__radar {
+  position: relative;
+  height: 360px;
+  border-radius: 34px;
+  background:
+    radial-gradient(circle at 50% 50%, rgba(14, 203, 129, 0.24), transparent 20%),
+    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.24) 56%, transparent 72%);
+  transform: perspective(780px) rotateX(60deg) rotateZ(-8deg);
+  transform-style: preserve-3d;
+}
+
+.dashboard-op__radar::after {
+  content: '';
+  position: absolute;
+  inset: 52px;
+  border-radius: 999px;
+  background: conic-gradient(from 90deg, rgba(14, 203, 129, 0.04), rgba(14, 203, 129, 0.32), rgba(59, 130, 246, 0.16), rgba(14, 203, 129, 0.04));
+  animation: radar-sweep 8s linear infinite;
+}
+
+.dashboard-op__radar-core {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 118px;
+  height: 118px;
+  border: 1px solid rgba(14, 203, 129, 0.38);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 20px 50px rgba(14, 203, 129, 0.22);
+  transform: translate(-50%, -50%) translateZ(46px) rotateZ(8deg) rotateX(-60deg);
+}
+
+.dashboard-op__radar-core strong {
+  color: #0ab874;
+  font-size: 34px;
+  font-weight: 950;
+  line-height: 1;
+}
+
+.dashboard-op__radar-core span {
+  color: rgba(30, 35, 41, 0.58);
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.dashboard-op__radar-orbit {
+  position: absolute;
+  inset: 56px;
+  border: 1px solid rgba(14, 203, 129, 0.22);
+  border-radius: 999px;
+}
+
+.dashboard-op__radar-orbit--two {
+  inset: 104px;
+  border-style: dashed;
+}
+
+.dashboard-op__radar-node {
+  position: absolute;
+  z-index: 3;
+  min-width: 112px;
+  padding: 10px 12px;
+  border: 1px solid rgba(14, 203, 129, 0.2);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 18px 34px rgba(15, 23, 42, 0.1);
+  transform: translate(-50%, -50%) translateZ(60px) rotateZ(8deg) rotateX(-60deg);
+}
+
+.dashboard-op__radar-node b,
+.dashboard-op__radar-node small {
+  display: block;
+}
+
+.dashboard-op__radar-node b {
+  color: #111827;
+  font-size: 13px;
+  font-weight: 950;
+}
+
+.dashboard-op__radar-node small {
+  margin-top: 2px;
+  color: rgba(94, 102, 115, 0.78);
+  font-size: 11px;
   font-weight: 800;
-  color: var(--text-primary);
-  line-height: 1.1;
+}
+
+.dashboard-op__radar-node--green { border-color: rgba(14, 203, 129, 0.28); }
+.dashboard-op__radar-node--blue { border-color: rgba(59, 130, 246, 0.26); }
+.dashboard-op__radar-node--amber { border-color: rgba(245, 158, 11, 0.28); }
+.dashboard-op__radar-node--mint { border-color: rgba(20, 184, 166, 0.28); }
+
+.dashboard-op__hero-stats {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  max-width: 680px;
+  margin-top: 24px;
+}
+
+.dashboard-op__stat-chip {
+  padding: 15px 18px;
+  border: 1px solid rgba(14, 203, 129, 0.16);
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.76);
+  box-shadow: 0 12px 30px rgba(14, 203, 129, 0.08);
+}
+
+.dashboard-op__stat-chip span,
+.dashboard-op__stat-chip strong {
+  display: block;
+}
+
+.dashboard-op__stat-chip span {
+  color: rgba(94, 102, 115, 0.82);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.dashboard-op__stat-chip strong {
+  margin-top: 4px;
+  color: #101827;
+  font-size: 30px;
+  font-weight: 950;
+}
+
+.dashboard-op__overview,
+.dashboard-op__command-grid {
+  display: grid;
+  gap: 12px;
 }
 
 .dashboard-op__overview {
-  display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
 }
+
 .dashboard-op__ring-card {
   display: flex;
   align-items: center;
   gap: 14px;
   padding: 16px 18px !important;
-  border-radius: 18px !important;
+  border-radius: 20px !important;
 }
+
 .dashboard-op__ring-card p {
   color: var(--text-secondary);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 800;
 }
+
 .dashboard-op__ring-card strong {
   color: var(--text-primary);
-  font-size: 22px;
-  font-weight: 900;
+  font-size: 24px;
+  font-weight: 950;
 }
 
-/* ── 语义化文字色（自动跟随亮/暗模式） ── */
-.text-primary { color: var(--text-primary); }
-.text-secondary { color: var(--text-secondary); }
-.text-tertiary { color: var(--text-tertiary); }
-
-/* ── 快捷入口 ── */
-.dashboard-op__shortcuts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 12px;
+.dashboard-op__command-grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
 }
-.dashboard-op__shortcut {
+
+.dashboard-op__command-card {
+  position: relative;
   display: flex;
+  min-height: 138px;
   flex-direction: column;
-  align-items: center;
-  text-align: center;
-  padding: 20px 12px !important;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 18px;
+  overflow: hidden;
+  border: 1px solid rgba(14, 203, 129, 0.14);
+  border-radius: 26px;
+  text-align: left;
   cursor: pointer;
-  transition: all 0.2s ease;
-  border: none;
-  width: 100%;
-  background: transparent;
 }
-.dashboard-op__shortcut:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+
+.dashboard-op__command-card::before {
+  content: '';
+  position: absolute;
+  inset: auto -35% -45% 22%;
+  height: 120px;
+  border-radius: 999px;
+  background: var(--command-glow, rgba(14, 203, 129, 0.16));
+  filter: blur(28px);
 }
+
+.dashboard-op__command-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--command-color, #0ab874);
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+
+.dashboard-op__command-icon svg {
+  width: 21px;
+  height: 21px;
+}
+
+.dashboard-op__command-card b,
+.dashboard-op__command-card small {
+  position: relative;
+  z-index: 1;
+  display: block;
+}
+
+.dashboard-op__command-card b {
+  color: #111827;
+  font-size: 15px;
+  font-weight: 950;
+}
+
+.dashboard-op__command-card small {
+  margin-top: 4px;
+  color: rgba(94, 102, 115, 0.74);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.dashboard-op__command-card--green { --command-color: #0ab874; --command-glow: rgba(14, 203, 129, 0.16); }
+.dashboard-op__command-card--blue { --command-color: #2563eb; --command-glow: rgba(59, 130, 246, 0.15); }
+.dashboard-op__command-card--amber { --command-color: #d97706; --command-glow: rgba(245, 158, 11, 0.16); }
+.dashboard-op__command-card--rose { --command-color: #e11d48; --command-glow: rgba(225, 29, 72, 0.12); }
+.dashboard-op__command-card--mint { --command-color: #0f766e; --command-glow: rgba(20, 184, 166, 0.16); }
 
 .dashboard-op__analytics,
 .dashboard-op__bottom-grid {
@@ -355,14 +558,82 @@ const activityItems = computed(() => {
   grid-template-columns: 1fr 1fr;
   gap: 16px;
 }
-.dashboard-op__chart-card {
-  overflow: hidden;
+
+.dashboard-op__terrain-card,
+.dashboard-op__chart-card,
+.dashboard-op__activity-card,
+.dashboard-op__strategy-card {
+  padding: 20px !important;
 }
+
+.dashboard-op__section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.dashboard-op__section-head h2,
+.dashboard-op__strategy-card h2 {
+  color: #111827;
+  font-size: 18px;
+  font-weight: 950;
+  letter-spacing: -0.03em;
+}
+
+.dashboard-op__terrain {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  height: 150px;
+  margin: 8px 0 16px;
+  padding: 18px 16px 12px;
+  border: 1px solid rgba(14, 203, 129, 0.12);
+  border-radius: 26px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.84), rgba(240, 253, 250, 0.58)),
+    linear-gradient(rgba(14, 203, 129, 0.07) 1px, transparent 1px);
+  background-size: auto, 100% 34px;
+  perspective: 620px;
+}
+
+.dashboard-op__terrain-bar {
+  position: relative;
+  display: grid;
+  width: 11%;
+  min-width: 30px;
+  align-items: end;
+  justify-items: center;
+  border-radius: 16px 16px 8px 8px;
+  background: linear-gradient(180deg, rgba(14, 203, 129, 0.86), rgba(10, 184, 116, 0.34));
+  box-shadow: 0 18px 30px rgba(14, 203, 129, 0.18);
+  transform: rotateX(12deg);
+  animation: terrain-rise 0.72s var(--ease-emphasis) both;
+}
+
+.dashboard-op__terrain-bar i {
+  position: absolute;
+  top: -24px;
+  color: #0f766e;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 900;
+}
+
+.dashboard-op__terrain-bar b {
+  position: absolute;
+  bottom: -22px;
+  color: rgba(94, 102, 115, 0.82);
+  font-size: 12px;
+}
+
 .dashboard-op__risk-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
+
 .dashboard-op__risk-row {
   display: grid;
   grid-template-columns: 84px 1fr 44px;
@@ -370,44 +641,52 @@ const activityItems = computed(() => {
   gap: 10px;
   color: var(--text-secondary);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 850;
 }
+
 .dashboard-op__risk-row strong {
   color: var(--text-primary);
   text-align: right;
 }
+
 .dashboard-op__risk-meter {
   overflow: hidden;
-  height: 9px;
+  height: 10px;
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.06);
 }
+
 .dashboard-op__risk-meter i {
   display: block;
   height: 100%;
   border-radius: inherit;
-  animation: riskGrow 0.75s var(--ease-emphasis) both;
+  animation: risk-grow 0.75s var(--ease-emphasis) both;
 }
+
 .dashboard-op__risk-fill--green { background: linear-gradient(90deg, #10b981, #0ecb81); }
 .dashboard-op__risk-fill--blue { background: linear-gradient(90deg, #60a5fa, #2563eb); }
 .dashboard-op__risk-fill--amber { background: linear-gradient(90deg, #f59e0b, #f97316); }
 .dashboard-op__risk-fill--rose { background: linear-gradient(90deg, #fb7185, #e11d48); }
+
 .dashboard-op__strategy-card {
   background:
-    linear-gradient(135deg, rgba(255, 255, 255, 0.95), rgba(240, 253, 250, 0.86)),
-    radial-gradient(circle at 100% 100%, rgba(14, 203, 129, 0.18), transparent 32%) !important;
+    linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(240, 253, 250, 0.86)),
+    radial-gradient(circle at 100% 100%, rgba(14, 203, 129, 0.2), transparent 34%) !important;
 }
+
 .dashboard-op__next-list {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  margin-top: 16px;
 }
+
 .dashboard-op__next-list button {
   width: 100%;
   padding: 14px 16px;
   border: 1px solid rgba(14, 203, 129, 0.16);
   border-radius: 18px;
-  background: rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.8);
   color: var(--text-primary);
   font-size: 14px;
   font-weight: 850;
@@ -415,37 +694,91 @@ const activityItems = computed(() => {
   cursor: pointer;
   transition: transform 0.22s var(--ease-emphasis), box-shadow 0.22s var(--ease-emphasis);
 }
+
 .dashboard-op__next-list button:hover {
   transform: translateX(4px);
-  box-shadow: 0 12px 26px rgba(14, 203, 129, 0.10);
+  box-shadow: 0 12px 26px rgba(14, 203, 129, 0.1);
 }
 
-@keyframes riskGrow {
+@keyframes radar-sweep {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes terrain-rise {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes risk-grow {
   from { width: 0; }
 }
 
-.shortcut-icon {
-  border-radius: 12px;
-}
-.shortcut-icon--danger { background: var(--color-danger-dim); color: var(--color-danger); }
-.shortcut-icon--green { background: var(--color-success-dim); color: var(--color-success); }
-.shortcut-icon--blue { background: var(--color-info-dim); color: var(--color-info); }
-.shortcut-icon--gold { background: var(--brand-dim); color: var(--brand); }
-.shortcut-icon--mint { background: rgba(14, 203, 129, 0.12); color: #0f9f6e; }
-
-/* ── 响应式 ── */
-@media (max-width: 1000px) {
-  .dashboard-op__hero-content {
-    flex-direction: column;
-    gap: 16px;
-  }
-  .dashboard-op__shortcuts {
-    grid-template-columns: repeat(2, 1fr);
-  }
-  .dashboard-op__overview,
+@media (max-width: 1180px) {
+  .dashboard-op__hero-grid,
   .dashboard-op__analytics,
   .dashboard-op__bottom-grid {
     grid-template-columns: 1fr;
+  }
+
+  .dashboard-op__radar {
+    max-width: 520px;
+    width: 100%;
+    justify-self: center;
+  }
+
+  .dashboard-op__overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-op__command-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .dashboard-op__hero {
+    padding: 24px 18px;
+    border-radius: 26px;
+  }
+
+  .dashboard-op__hero-copy h1 {
+    font-size: 34px;
+  }
+
+  .dashboard-op__hero-actions,
+  .dashboard-op__hero-stats {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-op__hero-stats,
+  .dashboard-op__overview,
+  .dashboard-op__command-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-op__radar {
+    height: 280px;
+    transform: none;
+  }
+
+  .dashboard-op__radar-core,
+  .dashboard-op__radar-node {
+    transform: translate(-50%, -50%);
+  }
+
+  .dashboard-op__radar-core {
+    left: 50%;
+    top: 50%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-op__radar::after,
+  .dashboard-op__terrain-bar,
+  .dashboard-op__risk-meter i {
+    animation: none !important;
   }
 }
 </style>
