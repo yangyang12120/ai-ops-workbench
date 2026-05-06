@@ -2,10 +2,12 @@
 import { computed } from 'vue'
 import GlassCard from '../ui/GlassCard.vue'
 import StatCard from '../ui/widgets/StatCard.vue'
-import MiniBarChart from '../ui/widgets/MiniBarChart.vue'
 import ProgressRing from '../ui/widgets/ProgressRing.vue'
 import ActivityFeed from '../ui/widgets/ActivityFeed.vue'
 import ParticleField from './ParticleField.vue'
+import CustomerForceGraph from './CustomerForceGraph.vue'
+import SentimentTerrain from './SentimentTerrain.vue'
+import OpsBarField from './OpsBarField.vue'
 import { useAppStore } from '../../stores/app.js'
 import { useWorkspaceStore } from '../../stores/workspace.js'
 import { useCountUp } from '../../composables/useCountUp.js'
@@ -45,12 +47,6 @@ const weeklyOpsData = computed(() => {
   const base = (store.history || []).length
   return [2, 4, 3, 7, 5, 6, Math.max(4, base)]
 })
-
-const terrainBars = computed(() => weeklyOpsData.value.map((value, index) => ({
-  label: ['一', '二', '三', '四', '五', '六', '日'][index],
-  value,
-  height: `${Math.max(18, value * 11)}px`,
-})))
 
 const riskSegments = computed(() => [
   { label: '客户续费', value: 42, color: 'green' },
@@ -111,24 +107,11 @@ const activityItems = computed(() => {
           </div>
         </div>
 
-        <div class="dashboard-op__radar" aria-label="舆情公关态势雷达">
-          <div class="dashboard-op__radar-core">
-            <strong>{{ operationStats.alertLevel }}</strong>
-            <span>综合态势</span>
-          </div>
-          <span class="dashboard-op__radar-orbit dashboard-op__radar-orbit--one" />
-          <span class="dashboard-op__radar-orbit dashboard-op__radar-orbit--two" />
-          <span
-            v-for="node in radarNodes"
-            :key="node.label"
-            class="dashboard-op__radar-node"
-            :class="[`dashboard-op__radar-node--${node.tone}`, node.tone === 'amber' ? 'alert-ripple' : '']"
-            :style="{ left: `${node.x}%`, top: `${node.y}%` }"
-          >
-            <b>{{ node.label }}</b>
-            <small>{{ node.value }}</small>
-          </span>
-        </div>
+        <CustomerForceGraph
+          class="dashboard-op__force-graph"
+          :nodes="radarNodes"
+          :score="operationStats.alertLevel"
+        />
       </div>
 
       <div class="dashboard-op__hero-stats">
@@ -189,18 +172,7 @@ const activityItems = computed(() => {
           </div>
           <span class="meta-pill">7 天</span>
         </div>
-        <div class="dashboard-op__terrain">
-          <span
-            v-for="bar in terrainBars"
-            :key="bar.label"
-            class="dashboard-op__terrain-bar"
-            :style="{ height: bar.height }"
-          >
-            <i>{{ bar.value }}</i>
-            <b>{{ bar.label }}</b>
-          </span>
-        </div>
-        <MiniBarChart :data="weeklyOpsData" color="success" :height="58" :labels="['一','二','三','四','五','六','日']" />
+        <SentimentTerrain :data="weeklyOpsData" :labels="['一','二','三','四','五','六','日']" />
       </GlassCard>
 
       <GlassCard class="dashboard-op__chart-card breathing-highlight" :tilt="true">
@@ -211,15 +183,7 @@ const activityItems = computed(() => {
           </div>
           <span class="meta-pill">{{ operationStats.risk }} 风险分</span>
         </div>
-        <div class="dashboard-op__risk-list">
-          <div v-for="item in riskSegments" :key="item.label" class="dashboard-op__risk-row">
-            <span>{{ item.label }}</span>
-            <div class="dashboard-op__risk-meter">
-              <i :class="`dashboard-op__risk-fill--${item.color}`" :style="{ width: item.value + '%' }" />
-            </div>
-            <strong>{{ item.value }}%</strong>
-          </div>
-        </div>
+        <OpsBarField :segments="riskSegments" />
       </GlassCard>
     </section>
 

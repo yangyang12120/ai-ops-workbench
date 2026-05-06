@@ -25,6 +25,10 @@ export default defineConfig({
           }
 
           if (id.includes('node_modules')) {
+            if (id.includes('/three/') || id.includes('\\three\\')) {
+              return 'three-vendor'
+            }
+
             if (
               id.includes('@tiptap') ||
               id.includes('prosemirror') ||
