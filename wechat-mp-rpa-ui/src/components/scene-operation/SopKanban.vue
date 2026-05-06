@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import PR_MOCK_DATA from '../../data/chameleon-pr-mock-data.json'
 import { drainKanbanCardQueue, loadKanbanCards, loadOperationTaskSync, OPERATION_TASK_SYNC_EVENT, saveKanbanCards } from '../../services/operationTaskSync.js'
+import { useWorkspaceStore } from '../../stores/workspace.js'
 import ParticleField from './ParticleField.vue'
 
 const COLUMNS = [
@@ -59,6 +60,7 @@ const latestSyncAt = ref('')
 const showImportPanel = ref(false)
 const importSopId = ref('')
 const addingCol = ref('')
+const ws = useWorkspaceStore()
 
 const newCard = reactive({ title: '', owner: '待分配', priority: 'mid', area: 'operations', tag: '手动任务' })
 
@@ -246,6 +248,10 @@ onBeforeUnmount(() => {
         <p class="sk__eyebrow">Mission Board</p>
         <h2>统一任务看板</h2>
         <p>把业务提醒、AI 推送、危机雷达和 SOP 生成的动作压到一张看板，先看优先级，再拖动推进。</p>
+        <div class="sk__phase-callout">
+          <span>PHASE 3 LIVE</span>
+          <b>3D 态势舱已上线，可查看关系节点图、运营地形和风险柱阵。</b>
+        </div>
       </div>
       <div class="sk__command-metrics">
         <article
@@ -259,6 +265,7 @@ onBeforeUnmount(() => {
         </article>
       </div>
       <div class="sk__actions sk__command-actions">
+        <button class="sk__btn sk__btn--phase" @click="ws.setPage('dashboard')">查看 3D 态势舱</button>
         <button class="sk__btn sk__btn--light" @click="openImport">导入 SOP</button>
         <button class="sk__btn" @click="startAdd('todo')">新建任务</button>
       </div>
@@ -464,6 +471,37 @@ onBeforeUnmount(() => {
   line-height: 1.76;
 }
 
+.sk__phase-callout {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 680px;
+  margin-top: 16px;
+  padding: 7px 10px;
+  border: 1px solid rgba(14, 203, 129, 0.24);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.74);
+  box-shadow: 0 12px 28px rgba(14, 203, 129, 0.1);
+}
+
+.sk__phase-callout span {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #0ecb81, #14b8a6);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 950;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+}
+
+.sk__phase-callout b {
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1.45;
+}
+
 .sk__command-metrics {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -590,6 +628,15 @@ onBeforeUnmount(() => {
   box-shadow: 0 1px 4px rgba(15,23,42,.06);
 }
 .sk__btn--light:hover { border-color: var(--border-hover, rgba(15,23,42,.18)); box-shadow: 0 2px 8px rgba(15,23,42,.10); }
+
+.sk__btn--phase {
+  background: linear-gradient(135deg, #111827 0%, #0f766e 100%);
+  box-shadow: 0 8px 22px rgba(15, 118, 110, 0.2);
+}
+
+.sk__btn--phase:hover {
+  box-shadow: 0 12px 30px rgba(15, 118, 110, 0.28);
+}
 
 /* ── AI 分析区 ───────────────────────────────────────── */
 .sk__analysis {
