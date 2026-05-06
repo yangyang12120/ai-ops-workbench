@@ -62,6 +62,12 @@ const radarNodes = computed(() => [
   { label: 'SOP', value: '流程补齐', x: 18, y: 50, tone: 'mint' },
 ])
 
+const phase3Highlights = [
+  { title: '3D 关系节点图', desc: '客户 / 舆情 / 运营 / SOP 联动成一张态势网', tone: 'green' },
+  { title: 'WebGL 运营地形', desc: '把本周事项强弱做成可旋转的 3D 时间地形', tone: 'blue' },
+  { title: '3D 风险柱阵', desc: '续费、排班、舆情、SOP 分布直接立体化呈现', tone: 'amber' },
+]
+
 const commandCards = [
   { page: 'kanban', title: '任务中枢', desc: 'AI、提醒与预警统一汇总', icon: 'M12 8v5l3 2m6-3a9 9 0 11-18 0 9 9 0 0118 0z', tone: 'green' },
   { page: 'products', title: '产品管理', desc: '产品、价格、主功能', icon: 'M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10', tone: 'blue' },
@@ -96,11 +102,25 @@ const activityItems = computed(() => {
       <ParticleField />
       <div class="dashboard-op__hero-grid">
         <div class="dashboard-op__hero-copy">
-          <p class="kicker">3D Ops Command</p>
+          <div class="dashboard-op__phase-label">
+            <span>PHASE 3 LIVE</span>
+            <b>真实 3D 数据可视化已接入</b>
+          </div>
           <h1>{{ greeting }}，进入舆情公关态势舱</h1>
           <p>
             把客户续费、运营排班、舆情节点和 SOP 缺口压到同一张指挥台。重视觉只服务判断，复杂填写仍保持高效率 2D。
           </p>
+          <div class="dashboard-op__phase-cards">
+            <span
+              v-for="item in phase3Highlights"
+              :key="item.title"
+              class="dashboard-op__phase-card"
+              :class="`dashboard-op__phase-card--${item.tone}`"
+            >
+              <b>{{ item.title }}</b>
+              <small>{{ item.desc }}</small>
+            </span>
+          </div>
           <div class="dashboard-op__hero-actions">
             <button class="btn-primary" @click="ws.setPage('kanban')">进入任务中枢</button>
             <button class="btn-secondary" @click="ws.setPage('products')">查看业务管理</button>
@@ -170,7 +190,7 @@ const activityItems = computed(() => {
             <p class="kicker">Sentiment Terrain</p>
             <h2>本周运营地形</h2>
           </div>
-          <span class="meta-pill">7 天</span>
+          <span class="meta-pill">WebGL 3D / 7 天</span>
         </div>
         <SentimentTerrain :data="weeklyOpsData" :labels="['一','二','三','四','五','六','日']" />
       </GlassCard>
@@ -181,7 +201,7 @@ const activityItems = computed(() => {
             <p class="kicker">Risk Distribution</p>
             <h2>事项分布</h2>
           </div>
-          <span class="meta-pill">{{ operationStats.risk }} 风险分</span>
+          <span class="meta-pill">3D 柱阵 / {{ operationStats.risk }} 风险分</span>
         </div>
         <OpsBarField :segments="riskSegments" />
       </GlassCard>
@@ -282,6 +302,76 @@ const activityItems = computed(() => {
   gap: 12px;
   margin-top: 24px;
 }
+
+.dashboard-op__phase-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid rgba(14, 203, 129, 0.24);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.74);
+  box-shadow: 0 12px 28px rgba(14, 203, 129, 0.12);
+}
+
+.dashboard-op__phase-label span {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #0ecb81, #14b8a6);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 950;
+  letter-spacing: 0.12em;
+}
+
+.dashboard-op__phase-label b {
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 950;
+}
+
+.dashboard-op__phase-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  max-width: 760px;
+  margin-top: 18px;
+}
+
+.dashboard-op__phase-card {
+  display: block;
+  min-height: 96px;
+  padding: 14px;
+  border: 1px solid rgba(14, 203, 129, 0.14);
+  border-radius: 22px;
+  background:
+    radial-gradient(circle at 100% 0%, var(--phase-glow, rgba(14, 203, 129, 0.18)), transparent 52%),
+    rgba(255, 255, 255, 0.72);
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.06);
+}
+
+.dashboard-op__phase-card b,
+.dashboard-op__phase-card small {
+  display: block;
+}
+
+.dashboard-op__phase-card b {
+  color: #111827;
+  font-size: 13px;
+  font-weight: 950;
+}
+
+.dashboard-op__phase-card small {
+  margin-top: 6px;
+  color: rgba(94, 102, 115, 0.72);
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1.5;
+}
+
+.dashboard-op__phase-card--green { --phase-glow: rgba(14, 203, 129, 0.22); }
+.dashboard-op__phase-card--blue { --phase-glow: rgba(59, 130, 246, 0.18); }
+.dashboard-op__phase-card--amber { --phase-glow: rgba(245, 158, 11, 0.18); }
 
 .dashboard-op__radar {
   position: relative;
@@ -712,6 +802,7 @@ const activityItems = computed(() => {
   }
 
   .dashboard-op__hero-actions,
+  .dashboard-op__phase-cards,
   .dashboard-op__hero-stats {
     grid-template-columns: 1fr;
   }
