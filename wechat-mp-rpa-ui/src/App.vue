@@ -31,7 +31,7 @@
     >
       <!-- 新媒体：Dashboard -->
       <DashboardView v-if="ws.activeScene === 'investment' && ws.isDashboard" />
-      <!-- 新媒体：Pipeline (旧 WorkspaceViewA) -->
+      <!-- 新媒体：Pipeline -->
       <PipelineView v-else-if="ws.isPipeline" />
       <!-- Files（个人库 — 两个场景共用） -->
       <FilesView v-else-if="ws.activePage === 'files'" />

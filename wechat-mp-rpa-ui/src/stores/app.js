@@ -10,21 +10,22 @@ export const useAppStore = defineStore('app', () => {
 
   const settings = ref({
     openaiBaseUrl: 'https://api.openai.com/v1',
-    openaiApiKey: '',
     openaiModel: 'gpt-5.4',
-    geminiApiKey: '',
-    geminiModel: 'gpt-image-2',
-    geminiAspectRatio: '9:16',
+    gptImageModel: 'gpt-image-2',
+    gptImageAspectRatio: '9:16',
     imageProvider: 'gpt',
   })
 
   function normalizeSettings() {
     settings.value.openaiBaseUrl = 'https://api.openai.com/v1'
     settings.value.openaiModel = 'gpt-5.4'
-    settings.value.geminiModel = 'gpt-image-2'
+    settings.value.gptImageModel = settings.value.gptImageModel || settings.value.geminiModel || 'gpt-image-2'
+    settings.value.gptImageAspectRatio = settings.value.gptImageAspectRatio || settings.value.geminiAspectRatio || '9:16'
     settings.value.imageProvider = 'gpt'
-    settings.value.openaiApiKey = ''
-    settings.value.geminiApiKey = ''
+    delete settings.value.openaiApiKey
+    delete settings.value.geminiApiKey
+    delete settings.value.geminiModel
+    delete settings.value.geminiAspectRatio
   }
 
   function loadSettings() {
@@ -73,7 +74,7 @@ export const useAppStore = defineStore('app', () => {
     publishImmediately: false,
   })
 
-  const geminiPrompt = ref('')
+  const gptImagePrompt = ref('')
   const packageResult = ref({ theme: '', model: '', keywords: [] })
 
   const activeTask = computed(() => serverState.value?.activeTask ?? serverState.value?.task ?? null)
@@ -83,12 +84,8 @@ export const useAppStore = defineStore('app', () => {
   const browserChannel = computed(() => serverState.value?.browserChannel ?? '-')
   const openaiModelBadge = computed(() => serverState.value?.openaiModel ?? settings.value.openaiModel ?? 'gpt-5.4')
   const openaiStatus = computed(() => serverState.value?.openaiConfigured ? '已配置' : '等待服务端 Key')
-  const gptImageModel = computed(() => serverState.value?.gptImageModel ?? settings.value.geminiModel ?? 'gpt-image-2')
+  const gptImageModel = computed(() => serverState.value?.gptImageModel ?? settings.value.gptImageModel ?? 'gpt-image-2')
   const gptImageStatus = computed(() => serverState.value?.gptImageConfigured ? '已配置' : '等待服务端 Key')
-  const geminiStatus = computed(() => gptImageStatus.value)
-  const geminiWebStatus = computed(() => serverState.value?.geminiWebStatus ?? '已停用')
-  const geminiWebSessionLabel = computed(() => '已改用 GPT 图像')
-  const geminiWebSessionStatus = computed(() => '无需预登录')
   const serverConfigStatus = computed(() =>
     serverState.value?.openaiConfigured && serverState.value?.gptImageConfigured ? '已就绪' : '待补齐'
   )
@@ -111,7 +108,7 @@ export const useAppStore = defineStore('app', () => {
       compose: `生成文章：${task.theme ?? ''}`,
       'generate-image': '生成封面图',
       'wechat-login': '公众号登录',
-      'gemini-web-login': '旧图像通道预登录',
+      'gemini-web-login': '旧图像通道（已停用）',
       publish: `发布文章：${task.title ?? ''}`,
       batch: `批量任务 [${task.index ?? 0}/${task.total ?? 0}]`,
     }
@@ -183,12 +180,11 @@ export const useAppStore = defineStore('app', () => {
     serverState, settings, coverObjectUrl, coverPreviewSrc,
     templates, activeTemplateId,
     batchQueue, batchRunning, batchStopRequested, batchSequence,
-    composeForm, publishForm, geminiPrompt, packageResult,
+    composeForm, publishForm, gptImagePrompt, packageResult,
     history,
     activeTask, isRunning, sessionStatus, browserChannel,
-    openaiModelBadge, openaiStatus, geminiStatus,
+    openaiModelBadge, openaiStatus,
     gptImageStatus, serverConfigStatus,
-    geminiWebStatus, geminiWebSessionLabel, geminiWebSessionStatus,
     providerLabel,
     batchPendingCount, batchRunningCount, batchDoneCount,
     loadSettings, saveSettings, fetchState, startPolling, stopPolling,

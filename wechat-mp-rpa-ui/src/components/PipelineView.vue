@@ -355,7 +355,8 @@ async function doCompose() {
       openaiBaseUrl: store.settings.openaiBaseUrl,
       openaiModel: store.settings.openaiModel || 'gpt-5.4',
       imageProvider: 'gpt',
-      geminiAspectRatio: store.settings.geminiAspectRatio,
+      // Backend keeps this compatibility field while the UI has moved to GPT image naming.
+      geminiAspectRatio: store.settings.gptImageAspectRatio,
     }
     const res = await fetch('/api/compose', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     const data = await res.json()
@@ -363,7 +364,7 @@ async function doCompose() {
       if (data.title) store.publishForm.title = data.title
       if (data.content) store.publishForm.content = data.content
       if (data.digest) store.publishForm.digest = data.digest
-      if (data.geminiPrompt) store.geminiPrompt = data.geminiPrompt
+      if (data.geminiPrompt) store.gptImagePrompt = data.geminiPrompt
       if (data.theme) store.packageResult.theme = data.theme
       if (data.model) store.packageResult.model = data.model
       if (data.keywords) store.packageResult.keywords = data.keywords
@@ -400,7 +401,8 @@ async function runBatch() {
         openaiBaseUrl: store.settings.openaiBaseUrl,
         openaiModel: store.settings.openaiModel || 'gpt-5.4',
         imageProvider: 'gpt',
-        geminiAspectRatio: store.settings.geminiAspectRatio,
+        // Backend compatibility: compose still accepts the legacy aspect-ratio key.
+        geminiAspectRatio: store.settings.gptImageAspectRatio,
         autoGenerateCover: store.composeForm.autoGenerateCover,
       }
       const res = await fetch('/api/compose', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
