@@ -11,10 +11,12 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  Raycaster,
   RingGeometry,
   SphereGeometry,
   Sprite,
   SpriteMaterial,
+  Vector2,
   Vector3,
 } from 'three'
 import { useThreeScene } from '../../composables/useThreeScene.js'
@@ -38,6 +40,9 @@ const safeNodes = computed(() => props.nodes.length ? props.nodes : [
   { label: 'SOP', value: '流程补齐', tone: 'mint' },
 ])
 
+const hoveredNode = ref(null)
+const hoveredIndex = ref(-1)
+
 const toneColor = {
   green: 0x0ecb81,
   amber: 0xf59e0b,
@@ -54,9 +59,11 @@ const disposeObject = (object) => {
   object.material?.dispose?.()
 }
 
-const { isFallback } = useThreeScene(containerRef, ({ scene, camera, prefersReducedMotion }) => {
+const { isFallback } = useThreeScene(containerRef, ({ scene, camera, prefersReducedMotion, renderer }) => {
   const group = new Group()
   scene.add(group)
+  const raycaster = new Raycaster()
+  const pointer = new Vector2()
 
   const base = new Mesh(
     new CylinderGeometry(3.15, 3.15, 0.025, 96),
@@ -90,6 +97,32 @@ const { isFallback } = useThreeScene(containerRef, ({ scene, camera, prefersRedu
   const spokes = []
   const endpointMeshes = []
   const labelSprites = []
+  const clearHover = () => {
+    hoveredIndex.value = -1
+    hoveredNode.value = null
+  }
+
+  const updateHover = (event) => {
+    if (!renderer?.domElement) return
+    const rect = renderer.domElement.getBoundingClientRect()
+    const width = Math.max(rect.width, 1)
+    const height = Math.max(rect.height, 1)
+    pointer.x = ((event.clientX - rect.left) / width) * 2 - 1
+    pointer.y = -(((event.clientY - rect.top) / height) * 2 - 1)
+    raycaster.setFromCamera(pointer, camera)
+    const hit = raycaster.intersectObjects(endpointMeshes, false)[0]?.object
+    if (hit?.userData?.node) {
+      hoveredIndex.value = hit.userData.index ?? -1
+      hoveredNode.value = hit.userData.node
+    } else {
+      clearHover()
+    }
+  }
+
+  renderer.domElement.addEventListener('pointermove', updateHover, { passive: true })
+  renderer.domElement.addEventListener('pointerleave', clearHover)
+  renderer.domElement.addEventListener('pointerdown', updateHover)
+
   const center = new Mesh(
     new SphereGeometry(0.34, 32, 16),
     new MeshStandardMaterial({
@@ -124,6 +157,7 @@ const { isFallback } = useThreeScene(containerRef, ({ scene, camera, prefersRedu
   }
 
   const rebuildNodes = () => {
+    clearHover()
     endpointMeshes.splice(0).forEach((mesh) => {
       group.remove(mesh)
       disposeObject(mesh)
@@ -155,6 +189,8 @@ const { isFallback } = useThreeScene(containerRef, ({ scene, camera, prefersRedu
         }),
       )
       endpoint.position.set(x, 0.38 + (index % 2) * 0.16, z)
+      endpoint.userData.node = node
+      endpoint.userData.index = index
       group.add(endpoint)
       endpointMeshes.push(endpoint)
 
@@ -166,6 +202,7 @@ const { isFallback } = useThreeScene(containerRef, ({ scene, camera, prefersRedu
         new BufferGeometry().setFromPoints(points),
         new LineBasicMaterial({ color, transparent: true, opacity: 0.55 }),
       )
+      line.userData.index = index
       group.add(line)
       spokes.push(line)
 
@@ -185,17 +222,28 @@ const { isFallback } = useThreeScene(containerRef, ({ scene, camera, prefersRedu
   return {
     animate(time) {
       if (!prefersReducedMotion) {
+        const activeHover = hoveredIndex.value >= 0
         group.rotation.y = Math.sin(time * 0.18) * 0.12
-        center.scale.setScalar(1 + Math.sin(time * 1.8) * 0.035)
+        center.scale.setScalar(1 + Math.sin(time * 1.8) * 0.035 + (activeHover ? 0.045 : 0))
         rings.forEach((ring, index) => {
           ring.rotation.z = time * (0.06 + index * 0.025)
         })
         endpointMeshes.forEach((mesh, index) => {
           mesh.position.y += Math.sin(time * 1.4 + index) * 0.0016
+          const isActive = hoveredIndex.value === index
+          mesh.scale.setScalar(isActive ? 1.28 : 1)
+          mesh.material.emissiveIntensity = isActive ? 0.36 : 0.18
+        })
+        spokes.forEach((line, index) => {
+          line.material.opacity = hoveredIndex.value === index ? 0.92 : 0.55
         })
       }
     },
     dispose() {
+      renderer.domElement.removeEventListener('pointermove', updateHover)
+      renderer.domElement.removeEventListener('pointerleave', clearHover)
+      renderer.domElement.removeEventListener('pointerdown', updateHover)
+      clearHover()
       scene.traverse((object) => {
         object.geometry?.dispose?.()
         object.material?.map?.dispose?.()
@@ -224,6 +272,10 @@ watch(safeNodes, () => {
         <b>{{ node.label }}</b>
         <small>{{ node.value }}</small>
       </span>
+    </div>
+    <div v-else class="three-graph__tooltip">
+      <span>{{ hoveredNode?.label || '悬停节点查看详情' }}</span>
+      <strong>{{ hoveredNode?.value || '实时态势' }}</strong>
     </div>
     <div class="three-graph__center">
       <strong>{{ score }}</strong>
@@ -284,6 +336,39 @@ watch(safeNodes, () => {
   font-weight: 900;
 }
 
+.three-graph__tooltip {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  z-index: 3;
+  min-width: 150px;
+  padding: 10px 12px;
+  border: 1px solid rgba(14, 203, 129, 0.18);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 16px 28px rgba(14, 203, 129, 0.12);
+  backdrop-filter: blur(18px);
+  pointer-events: none;
+}
+
+.three-graph__tooltip span,
+.three-graph__tooltip strong {
+  display: block;
+}
+
+.three-graph__tooltip span {
+  color: rgba(94, 102, 115, 0.74);
+  font-size: 11px;
+  font-weight: 850;
+}
+
+.three-graph__tooltip strong {
+  margin-top: 4px;
+  color: #111827;
+  font-size: 13px;
+  font-weight: 950;
+}
+
 .three-graph__fallback {
   position: absolute;
   inset: 30px;
@@ -320,6 +405,13 @@ watch(safeNodes, () => {
 @media (max-width: 767px) {
   .three-graph {
     min-height: 280px;
+  }
+
+  .three-graph__tooltip {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    min-width: 0;
   }
 }
 </style>
