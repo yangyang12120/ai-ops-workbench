@@ -6,7 +6,9 @@ import {
   Group,
   Mesh,
   MeshStandardMaterial,
+  Raycaster,
   SphereGeometry,
+  Vector2,
 } from 'three'
 import { useThreeScene } from '../../composables/useThreeScene.js'
 
@@ -24,6 +26,9 @@ const safeSegments = computed(() => props.segments.length ? props.segments : [
   { label: '舆情节点', value: 18, color: 'amber' },
   { label: 'SOP 缺口', value: 9, color: 'rose' },
 ])
+
+const hoveredSegment = ref(null)
+const hoveredIndex = ref(-1)
 
 const colorMap = {
   green: 0x0ecb81,
@@ -44,9 +49,11 @@ const disposeObject = (object) => {
   object.material?.dispose?.()
 }
 
-const { isFallback } = useThreeScene(containerRef, ({ scene, camera, prefersReducedMotion }) => {
+const { isFallback } = useThreeScene(containerRef, ({ scene, camera, prefersReducedMotion, renderer }) => {
   const group = new Group()
   scene.add(group)
+  const raycaster = new Raycaster()
+  const pointer = new Vector2()
 
   const base = new Mesh(
     new BoxGeometry(5.8, 0.04, 3.8),
@@ -61,7 +68,44 @@ const { isFallback } = useThreeScene(containerRef, ({ scene, camera, prefersRedu
   group.add(base)
 
   const bars = []
+  const clearHover = () => {
+    hoveredIndex.value = -1
+    hoveredSegment.value = null
+  }
+
+  const findSegmentTarget = (object) => {
+    let current = object
+    while (current) {
+      if (current.userData?.segment) return current
+      current = current.parent
+    }
+    return null
+  }
+
+  const updateHover = (event) => {
+    if (!renderer?.domElement) return
+    const rect = renderer.domElement.getBoundingClientRect()
+    const width = Math.max(rect.width, 1)
+    const height = Math.max(rect.height, 1)
+    pointer.x = ((event.clientX - rect.left) / width) * 2 - 1
+    pointer.y = -(((event.clientY - rect.top) / height) * 2 - 1)
+    raycaster.setFromCamera(pointer, camera)
+    const hit = raycaster.intersectObjects(bars, true)[0]?.object
+    const target = hit ? findSegmentTarget(hit) : null
+    if (target?.userData?.segment) {
+      hoveredIndex.value = target.userData.index ?? -1
+      hoveredSegment.value = target.userData.segment
+    } else {
+      clearHover()
+    }
+  }
+
+  renderer.domElement.addEventListener('pointermove', updateHover, { passive: true })
+  renderer.domElement.addEventListener('pointerleave', clearHover)
+  renderer.domElement.addEventListener('pointerdown', updateHover)
+
   const rebuildBars = () => {
+    clearHover()
     bars.splice(0).forEach((bar) => {
       group.remove(bar)
       disposeObject(bar)
@@ -75,6 +119,8 @@ const { isFallback } = useThreeScene(containerRef, ({ scene, camera, prefersRedu
       const height = 0.36 + (value / max) * 2.15
       const color = colorMap[item.color] || 0x0ecb81
       const bar = new Group()
+      bar.userData.segment = item
+      bar.userData.index = index
       const column = new Mesh(
         new CylinderGeometry(0.28, 0.34, height, 6),
         new MeshStandardMaterial({
@@ -85,6 +131,8 @@ const { isFallback } = useThreeScene(containerRef, ({ scene, camera, prefersRedu
           roughness: 0.38,
         }),
       )
+      column.userData.segment = item
+      column.userData.index = index
       column.position.y = height / 2
       bar.add(column)
 
@@ -97,6 +145,8 @@ const { isFallback } = useThreeScene(containerRef, ({ scene, camera, prefersRedu
           roughness: 0.42,
         }),
       )
+      cap.userData.segment = item
+      cap.userData.index = index
       cap.position.y = height + 0.06
       cap.scale.y = 0.22
       bar.add(cap)
@@ -118,11 +168,20 @@ const { isFallback } = useThreeScene(containerRef, ({ scene, camera, prefersRedu
       if (!prefersReducedMotion) {
         group.rotation.y = Math.sin(time * 0.22) * 0.12
         bars.forEach((bar, index) => {
+          const isActive = hoveredIndex.value === index
           bar.rotation.y = time * 0.16 + index * 0.18
+          bar.scale.setScalar(isActive ? 1.12 : 1)
+          bar.children.forEach((child) => {
+            if (child.material) child.material.emissiveIntensity = isActive ? 0.22 : 0.08
+          })
         })
       }
     },
     dispose() {
+      renderer.domElement.removeEventListener('pointermove', updateHover)
+      renderer.domElement.removeEventListener('pointerleave', clearHover)
+      renderer.domElement.removeEventListener('pointerdown', updateHover)
+      clearHover()
       scene.traverse((object) => {
         object.geometry?.dispose?.()
         object.material?.dispose?.()
@@ -140,6 +199,10 @@ watch(safeSegments, () => {
 <template>
   <div class="ops-bar-field">
     <div ref="containerRef" class="ops-bar-field__canvas" />
+    <div v-if="!isFallback" class="ops-bar-field__tooltip">
+      <span>{{ hoveredSegment?.label || '悬停柱阵查看分布' }}</span>
+      <strong>{{ hoveredSegment ? `${hoveredSegment.value}%` : '风险事项占比' }}</strong>
+    </div>
     <div v-if="isFallback" class="ops-bar-field__fallback">
       <div v-for="item in safeSegments" :key="item.label" class="ops-bar-field__row">
         <span>{{ item.label }}</span>
@@ -173,6 +236,39 @@ watch(safeSegments, () => {
   display: block;
   width: 100% !important;
   height: 100% !important;
+}
+
+.ops-bar-field__tooltip {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 3;
+  min-width: 140px;
+  padding: 10px 12px;
+  border: 1px solid rgba(14, 203, 129, 0.18);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 16px 28px rgba(14, 203, 129, 0.12);
+  backdrop-filter: blur(18px);
+  pointer-events: none;
+}
+
+.ops-bar-field__tooltip span,
+.ops-bar-field__tooltip strong {
+  display: block;
+}
+
+.ops-bar-field__tooltip span {
+  color: rgba(94, 102, 115, 0.74);
+  font-size: 11px;
+  font-weight: 850;
+}
+
+.ops-bar-field__tooltip strong {
+  margin-top: 4px;
+  color: #111827;
+  font-size: 15px;
+  font-weight: 950;
 }
 
 .ops-bar-field__fallback {
