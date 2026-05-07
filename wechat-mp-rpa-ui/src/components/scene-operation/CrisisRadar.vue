@@ -159,7 +159,7 @@ onBeforeUnmount(() => {
     <!-- ═══ 总览卡片 ═══ -->
     <div class="crisis-radar__overview">
       <!-- 情绪指数 -->
-      <div class="crisis-radar__stat-card glass-card hover-lift">
+      <div class="crisis-radar__stat-card glass-card hover-lift operation-depth-surface">
         <div class="crisis-radar__stat-label">情绪指数</div>
         <div class="crisis-radar__stat-value" :style="{ color: overviewStats.sentimentIndex < 30 ? 'var(--crisis-red)' : overviewStats.sentimentIndex < 50 ? 'var(--crisis-orange)' : 'var(--crisis-green)' }">
           {{ overviewStats.sentimentIndex }}
@@ -170,7 +170,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- 活跃预警 -->
-      <div class="crisis-radar__stat-card glass-card hover-lift card-accent-top card-accent-danger">
+      <div class="crisis-radar__stat-card glass-card hover-lift card-accent-top card-accent-danger operation-alert-surface">
         <div class="crisis-radar__stat-label">活跃预警</div>
         <div class="crisis-radar__stat-value" :style="{ color: overviewStats.redCount > 0 ? 'var(--crisis-red)' : 'var(--crisis-green)' }">
           {{ overviewStats.totalAlerts }}
@@ -179,14 +179,14 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- 媒体声量 -->
-      <div class="crisis-radar__stat-card glass-card hover-lift card-accent-top card-accent-info">
+      <div class="crisis-radar__stat-card glass-card hover-lift card-accent-top card-accent-info operation-depth-surface">
         <div class="crisis-radar__stat-label">媒体声量</div>
         <div class="crisis-radar__stat-value">{{ formatNumber(overviewStats.totalMentions) }}</div>
         <div class="crisis-radar__stat-sub">{{ mediaSources.length }} 个平台</div>
       </div>
 
       <!-- 最紧急事件 -->
-      <div v-if="overviewStats.topCrisis" class="crisis-radar__stat-card crisis-radar__stat-card--wide glass-card hover-lift card-accent-top card-accent-warning">
+      <div v-if="overviewStats.topCrisis" class="crisis-radar__stat-card crisis-radar__stat-card--wide glass-card hover-lift card-accent-top card-accent-warning operation-alert-surface alert-ripple alert-ripple--danger">
         <div class="crisis-radar__stat-label">最紧急事件</div>
         <div class="crisis-radar__stat-crisis-title">{{ overviewStats.topCrisis.title }}</div>
         <div class="crisis-radar__stat-sub">{{ overviewStats.topCrisis.assignedTo }}</div>
@@ -196,7 +196,7 @@ onBeforeUnmount(() => {
     <!-- ═══ 主内容区 ═══ -->
     <div class="crisis-radar__grid">
       <!-- ━━ 左栏：危机预警列表 ━━ -->
-      <section class="crisis-radar__section glass-card hover-lift card-accent-top card-accent-danger">
+      <section class="crisis-radar__section glass-card hover-lift card-accent-top card-accent-danger operation-alert-surface">
         <div class="crisis-radar__section-head">
           <h2 class="crisis-radar__section-title">
             <svg class="w-[18px] h-[18px]" style="color: var(--crisis-red);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -211,7 +211,7 @@ onBeforeUnmount(() => {
           <article
             v-for="item in sortedCrisisItems"
             :key="item.id"
-            class="crisis-radar__crisis-card hover-lift"
+            class="crisis-radar__crisis-card hover-lift operation-depth-surface"
             :class="{ 'crisis-radar__crisis-card--expanded': expandedCrisisId === item.id }"
             @click="toggleExpand(item.id)"
           >
@@ -284,7 +284,7 @@ onBeforeUnmount(() => {
       <!-- ━━ 右栏：媒体监控 + 预警流 ━━ -->
       <aside class="crisis-radar__aside">
         <!-- 媒体监控 -->
-        <section class="crisis-radar__section glass-card hover-lift card-accent-top card-accent-info">
+        <section class="crisis-radar__section glass-card hover-lift card-accent-top card-accent-info operation-depth-surface">
           <div class="crisis-radar__section-head">
             <h2 class="crisis-radar__section-title">
               <svg class="w-[18px] h-[18px]" style="color: var(--brand);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -319,7 +319,7 @@ onBeforeUnmount(() => {
         </section>
 
         <!-- 实时预警流 -->
-        <section class="crisis-radar__section crisis-radar__section--alert glass-card hover-lift card-accent-top card-accent-warning">
+        <section class="crisis-radar__section crisis-radar__section--alert glass-card hover-lift card-accent-top card-accent-warning operation-alert-surface alert-ripple">
           <div class="crisis-radar__section-head">
             <h2 class="crisis-radar__section-title">
               <svg class="w-[18px] h-[18px]" style="color: var(--crisis-orange);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -334,7 +334,7 @@ onBeforeUnmount(() => {
             <div
               v-for="alert in alertItems"
               :key="alert.id"
-              class="crisis-radar__alert-item"
+              class="crisis-radar__alert-item operation-depth-surface"
               :class="{ 'crisis-radar__alert-item--critical': alert.level === 'CRITICAL' }"
             >
               <span class="crisis-radar__alert-level" :style="getAlertLevelStyle(alert.level)">{{ getAlertLevelLabel(alert.level) }}</span>
@@ -350,7 +350,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- ═══ 事件时间线（选中时展示） ═══ -->
-    <section v-if="selectedCrisisId" class="crisis-radar__timeline-section glass-card hover-lift card-accent-top card-accent-info">
+    <section v-if="selectedCrisisId" class="crisis-radar__timeline-section glass-card hover-lift card-accent-top card-accent-info operation-depth-surface">
       <div class="crisis-radar__section-head">
         <h2 class="crisis-radar__section-title">
           <svg class="w-[18px] h-[18px]" style="color: var(--brand);" fill="none" stroke="currentColor" viewBox="0 0 24 24">

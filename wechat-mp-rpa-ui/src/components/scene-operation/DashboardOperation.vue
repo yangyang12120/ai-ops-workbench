@@ -98,7 +98,7 @@ const activityItems = computed(() => {
 
 <template>
   <div class="dashboard-op anim-fade-up">
-    <section class="dashboard-op__hero">
+    <section class="dashboard-op__hero operation-ambient-surface operation-depth-surface">
       <ParticleField />
       <div class="dashboard-op__hero-grid">
         <div class="dashboard-op__hero-copy">
@@ -195,7 +195,7 @@ const activityItems = computed(() => {
         <SentimentTerrain :data="weeklyOpsData" :labels="['一','二','三','四','五','六','日']" />
       </GlassCard>
 
-      <GlassCard class="dashboard-op__chart-card breathing-highlight" :tilt="true">
+      <GlassCard class="dashboard-op__chart-card breathing-highlight operation-alert-surface alert-ripple" :tilt="true">
         <div class="dashboard-op__section-head">
           <div>
             <p class="kicker">Risk Distribution</p>
@@ -208,7 +208,7 @@ const activityItems = computed(() => {
     </section>
 
     <section class="dashboard-op__bottom-grid">
-      <GlassCard class="dashboard-op__activity-card">
+      <GlassCard class="dashboard-op__activity-card operation-depth-surface">
         <div class="dashboard-op__section-head">
           <div>
             <p class="kicker">Activity Feed</p>
@@ -219,7 +219,7 @@ const activityItems = computed(() => {
         <ActivityFeed :items="activityItems" :max-items="6" />
       </GlassCard>
 
-      <GlassCard class="dashboard-op__strategy-card" :tilt="true">
+      <GlassCard class="dashboard-op__strategy-card operation-ambient-surface" :tilt="true">
         <p class="kicker">Next Best Actions</p>
         <h2>AI 建议动作</h2>
         <div class="dashboard-op__next-list">
