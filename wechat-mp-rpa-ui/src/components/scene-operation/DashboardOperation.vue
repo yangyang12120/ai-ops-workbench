@@ -252,7 +252,7 @@ const activityItems = computed(() => {
     radial-gradient(circle at 72% 12%, rgba(59, 130, 246, 0.16), transparent 32%),
     linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(239, 255, 248, 0.86) 52%, rgba(238, 247, 255, 0.96));
   box-shadow:
-    0 30px 80px rgba(14, 203, 129, 0.14),
+    0 24px 64px rgba(14, 203, 129, 0.1),
     inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
@@ -283,7 +283,7 @@ const activityItems = computed(() => {
   margin-top: 8px;
   color: #101827;
   font-size: clamp(34px, 5vw, 64px);
-  font-weight: 950;
+  font-weight: 700;
   line-height: 0.98;
   letter-spacing: -0.065em;
 }
@@ -311,7 +311,7 @@ const activityItems = computed(() => {
   border: 1px solid rgba(14, 203, 129, 0.24);
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.74);
-  box-shadow: 0 12px 28px rgba(14, 203, 129, 0.12);
+  box-shadow: 0 10px 24px rgba(14, 203, 129, 0.08);
 }
 
 .dashboard-op__phase-label span {
@@ -320,14 +320,14 @@ const activityItems = computed(() => {
   background: linear-gradient(135deg, #0ecb81, #14b8a6);
   color: #fff;
   font-size: 10px;
-  font-weight: 950;
+  font-weight: 700;
   letter-spacing: 0.12em;
 }
 
 .dashboard-op__phase-label b {
   color: #0f766e;
   font-size: 12px;
-  font-weight: 950;
+  font-weight: 700;
 }
 
 .dashboard-op__phase-cards {
@@ -347,7 +347,7 @@ const activityItems = computed(() => {
   background:
     radial-gradient(circle at 100% 0%, var(--phase-glow, rgba(14, 203, 129, 0.18)), transparent 52%),
     rgba(255, 255, 255, 0.72);
-  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.045);
 }
 
 .dashboard-op__phase-card b,
@@ -358,7 +358,7 @@ const activityItems = computed(() => {
 .dashboard-op__phase-card b {
   color: #111827;
   font-size: 13px;
-  font-weight: 950;
+  font-weight: 700;
 }
 
 .dashboard-op__phase-card small {

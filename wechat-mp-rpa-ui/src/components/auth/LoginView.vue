@@ -263,16 +263,21 @@ async function handleLogin() {
 .lv--operation .lv__orb--3 { background: radial-gradient(circle, rgba(14,203,129,0.15) 0%, transparent 65%); }
 .lv--operation .lv__hero-text h1 em { color: #0ECB81; }
 .lv--operation .lv__dot { background: #0ECB81; box-shadow: 0 0 8px rgba(14,203,129,0.7); }
-.lv--operation .lv__panel { background: linear-gradient(160deg, #f0f5f1 0%, #e8f0ec 35%, #f2f6f4 70%, #eef3f0 100%); }
-.lv--operation .lv__panel::before { background: radial-gradient(circle, rgba(14,203,129,0.12) 0%, transparent 65%); }
-.lv--operation .lv__panel::after { background: radial-gradient(circle, rgba(14,203,129,0.08) 0%, transparent 65%); }
-.lv--operation .lv__form-wrap { border-color: rgba(14,203,129,0.10); box-shadow: 0 2px 8px rgba(0,0,0,0.04), 0 12px 40px rgba(0,0,0,0.06), 0 0 80px rgba(14,203,129,0.06); }
-.lv--operation .lv__form-wrap:hover { border-color: rgba(14,203,129,0.18); box-shadow: 0 2px 8px rgba(0,0,0,0.04), 0 16px 48px rgba(0,0,0,0.07), 0 0 100px rgba(14,203,129,0.10); }
+.lv--operation .lv__panel {
+  background:
+    radial-gradient(circle at 22% 16%, rgba(14,203,129,0.055), transparent 30%),
+    radial-gradient(circle at 88% 82%, rgba(96,165,250,0.04), transparent 32%),
+    linear-gradient(160deg, #ffffff 0%, #fbfefd 56%, #f7fbff 100%);
+}
+.lv--operation .lv__panel::before { background: radial-gradient(circle, rgba(14,203,129,0.06) 0%, transparent 65%); }
+.lv--operation .lv__panel::after { background: radial-gradient(circle, rgba(96,165,250,0.04) 0%, transparent 65%); }
+.lv--operation .lv__form-wrap { border-color: rgba(14,203,129,0.10); box-shadow: 0 2px 8px rgba(15,23,42,0.035), 0 14px 36px rgba(15,23,42,0.055), 0 0 44px rgba(14,203,129,0.045); }
+.lv--operation .lv__form-wrap:hover { border-color: rgba(14,203,129,0.16); box-shadow: 0 2px 8px rgba(15,23,42,0.035), 0 18px 42px rgba(15,23,42,0.06), 0 0 56px rgba(14,203,129,0.07); }
 .lv--operation .lv__input-wrap input:focus { border-color: #0ECB81; box-shadow: 0 0 0 3px rgba(14,203,129,0.12); }
 .lv--operation .lv__checkbox-wrap input[type="checkbox"]:checked ~ .lv__checkbox-box { background: #0ECB81; border-color: #0ECB81; box-shadow: 0 0 0 3px rgba(14,203,129,0.15); }
 .lv--operation .lv__checkbox-wrap:hover .lv__checkbox-box { border-color: #0ECB81; }
-.lv--operation .lv__submit { background: linear-gradient(135deg, #0ECB81 0%, #0ab874 100%); box-shadow: 0 3px 12px rgba(14,203,129,0.28); }
-.lv--operation .lv__submit:hover:not(:disabled) { box-shadow: 0 6px 20px rgba(14,203,129,0.36); }
+.lv--operation .lv__submit { background: linear-gradient(135deg, #0ECB81 0%, #0ab874 100%); box-shadow: 0 3px 10px rgba(14,203,129,0.22); }
+.lv--operation .lv__submit:hover:not(:disabled) { box-shadow: 0 5px 16px rgba(14,203,129,0.28); }
 
 /* ── 新媒体运营 (晨间运营台：暖白 + 琥珀 + 青绿) ── */
 .lv--investment .lv__hero {
@@ -407,7 +412,7 @@ async function handleLogin() {
 
 .lv__hero-text h1 {
   font-size: clamp(42px, 5.2vw, 72px);
-  font-weight: 900;
+  font-weight: 700;
   color: #fff;
   margin: 0 0 14px;
   line-height: 1.02;
@@ -432,7 +437,7 @@ async function handleLogin() {
   background: rgba(255,255,255,0.08);
   color: rgba(255,255,255,0.78);
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 500;
   letter-spacing: 0.16em;
   text-transform: uppercase;
 }
@@ -442,7 +447,7 @@ async function handleLogin() {
   align-items: center;
   gap: 8px;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   color: rgba(255,255,255,0.45);
 }
 .lv__dot {
@@ -492,7 +497,7 @@ async function handleLogin() {
   transition: box-shadow 0.4s ease, border-color 0.4s ease;
 }
 .lv__form-wrap:hover {
-  transform: translateY(-2px);
+  transform: translateY(-1px);
   transition: box-shadow 0.4s ease, border-color 0.4s ease, transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -520,7 +525,7 @@ async function handleLogin() {
   background: transparent;
   cursor: pointer;
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 700;
   color: #848e9c;
   font-family: inherit;
   transition: color 0.25s ease;
@@ -553,7 +558,7 @@ async function handleLogin() {
 }
 .lv__form-head h2 {
   font-size: 26px;
-  font-weight: 900;
+  font-weight: 700;
   color: var(--text-primary);
   margin: 0 0 6px;
   letter-spacing: -0.3px;

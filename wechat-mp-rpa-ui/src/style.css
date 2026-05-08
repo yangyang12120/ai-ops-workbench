@@ -25,6 +25,8 @@ body.scene-investment {
   /* 背景色系 — 暖白纸面 */
   --bg-base:           #FFFBF5;
   --bg-panel:          #FEF7ED;
+  --bg-panel-rgb:      254, 247, 237;
+  --bg-panel-glass:    rgba(var(--bg-panel-rgb), 0.88);
   --bg-elevated:       #FFFFFF;
   --bg-surface:        rgba(0, 0, 0, 0.02);
   --bg-input:          rgba(0, 0, 0, 0.03);
@@ -173,6 +175,8 @@ body.scene-operation {
   /* 背景色 */
   --bg-base:           #FFFFFF;
   --bg-panel:          #FAFBFC;
+  --bg-panel-rgb:      250, 251, 252;
+  --bg-panel-glass:    rgba(var(--bg-panel-rgb), 0.9);
   --bg-elevated:       #FFFFFF;
   --bg-surface:        rgba(0, 0, 0, 0.03);
   --bg-input:          rgba(0, 0, 0, 0.04);
@@ -264,9 +268,9 @@ body.scene-operation .glass-card {
 body.scene-operation .glass-card:hover {
   border-color: rgba(14, 203, 129, 0.2);
   box-shadow:
-    0 2px 12px rgba(0, 0, 0, 0.08),
-    0 6px 20px rgba(0, 0, 0, 0.05);
-  transform: translateY(-2px);
+    0 2px 10px rgba(15, 23, 42, 0.055),
+    0 8px 18px rgba(14, 203, 129, 0.045);
+  transform: translateY(-1px);
 }
 body.scene-operation .glass-card:active {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
@@ -305,7 +309,7 @@ body.scene-operation .btn-primary {
   border: 1px solid rgba(14, 203, 129, 0.3);
 }
 body.scene-operation .btn-primary:hover:not(:disabled) {
-  box-shadow: 0 0 24px rgba(14, 203, 129, 0.25), 0 0 60px rgba(14, 203, 129, 0.08);
+  box-shadow: 0 8px 20px rgba(14, 203, 129, 0.16), 0 0 36px rgba(14, 203, 129, 0.06);
 }
 
 /* 亮色模式 — 次按钮 */
@@ -404,7 +408,7 @@ body.scene-operation .file-empty-state__text {
 
 /* 亮色模式 — Header */
 body.scene-operation .app-header {
-  background: rgba(255, 255, 255, 0.88);
+  background: var(--bg-panel-glass);
   backdrop-filter: blur(20px) saturate(140%);
   border-bottom: 1px solid rgba(0, 0, 0, 0.08);
 }
@@ -1400,10 +1404,10 @@ body.scene-operation .alert-ripple--danger::after {
 }
 
 body.scene-operation .tilt-card:hover {
-  border-color: rgba(14, 203, 129, 0.26);
+  border-color: rgba(14, 203, 129, 0.22);
   box-shadow:
-    0 18px 42px rgba(14, 203, 129, 0.12),
-    0 10px 28px rgba(15, 23, 42, 0.08);
+    0 12px 28px rgba(14, 203, 129, 0.08),
+    0 8px 20px rgba(15, 23, 42, 0.055);
 }
 
 body.scene-operation .app-main,
@@ -1597,7 +1601,7 @@ body.scene-operation .app-workspace {
 
 /* ── 亮色模式：动画交互覆写 ──────────────────────── */
 body.scene-operation .hover-lift:hover {
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.055);
 }
 body.scene-operation .hover-lift:active {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);

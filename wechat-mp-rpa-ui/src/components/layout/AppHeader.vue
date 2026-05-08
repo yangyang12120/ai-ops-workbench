@@ -48,7 +48,7 @@ bindWindowScroll()
   right: 0;
   z-index: 100;
   height: 56px;
-  background: rgba(255, 251, 245, 0.88);
+  background: var(--bg-panel-glass, rgba(255, 251, 245, 0.88));
   backdrop-filter: blur(24px) saturate(200%);
   -webkit-backdrop-filter: blur(24px) saturate(200%);
   border-bottom: 1px solid rgba(0, 0, 0, 0.06);
@@ -168,7 +168,7 @@ bindWindowScroll()
    亮色模式（舆情公关）
    ══════════════════════════════════════════════════ */
 body.scene-operation .app-header {
-  background: rgba(255, 255, 255, 0.88);
+  background: var(--bg-panel-glass, rgba(250, 251, 252, 0.9));
   border-bottom-color: rgba(0, 0, 0, 0.08);
 }
 body.scene-operation .app-header__brand {
