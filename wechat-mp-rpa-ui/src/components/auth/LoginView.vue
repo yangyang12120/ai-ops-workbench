@@ -19,12 +19,12 @@
         <Transition name="lv-hero-text" mode="out-in">
           <div class="lv__hero-text lv__anim lv__anim--1" :key="selectedScene">
             <template v-if="selectedScene === 'operation'">
-              <span class="lv__scene-chip">PR Desk</span>
+              <span class="lv__scene-chip">公关工作台</span>
               <h1>舆情公关<br /><em>智能工作台</em></h1>
               <p>客户、舆情、SOP 与任务闭环集中处理。</p>
             </template>
             <template v-else>
-              <span class="lv__scene-chip">Creative Studio</span>
+              <span class="lv__scene-chip">内容创作台</span>
               <h1>新媒体运营<br /><em>创作中心</em></h1>
               <p>选题、转写、素材与发布排期从这里开始。</p>
             </template>
@@ -439,7 +439,6 @@ async function handleLogin() {
   font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.16em;
-  text-transform: uppercase;
 }
 
 .lv__badge {

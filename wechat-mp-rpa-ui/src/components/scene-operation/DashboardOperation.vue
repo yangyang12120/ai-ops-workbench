@@ -103,7 +103,7 @@ const activityItems = computed(() => {
       <div class="dashboard-op__hero-grid">
         <div class="dashboard-op__hero-copy">
           <div class="dashboard-op__phase-label">
-            <span>PHASE 3 LIVE</span>
+            <span>三维态势已上线</span>
             <b>真实 3D 数据可视化已接入</b>
           </div>
           <h1>{{ greeting }}，进入舆情公关态势舱</h1>
@@ -187,7 +187,7 @@ const activityItems = computed(() => {
       <GlassCard class="dashboard-op__terrain-card" :tilt="true">
         <div class="dashboard-op__section-head">
           <div>
-            <p class="kicker">Sentiment Terrain</p>
+            <p class="kicker">运营地形</p>
             <h2>本周运营地形</h2>
           </div>
           <span class="meta-pill">WebGL 3D / 7 天</span>
@@ -198,7 +198,7 @@ const activityItems = computed(() => {
       <GlassCard class="dashboard-op__chart-card breathing-highlight operation-alert-surface alert-ripple" :tilt="true">
         <div class="dashboard-op__section-head">
           <div>
-            <p class="kicker">Risk Distribution</p>
+            <p class="kicker">风险分布</p>
             <h2>事项分布</h2>
           </div>
           <span class="meta-pill">3D 柱阵 / {{ operationStats.risk }} 风险分</span>
@@ -211,7 +211,7 @@ const activityItems = computed(() => {
       <GlassCard class="dashboard-op__activity-card operation-depth-surface">
         <div class="dashboard-op__section-head">
           <div>
-            <p class="kicker">Activity Feed</p>
+            <p class="kicker">实时动态</p>
             <h2>实时动态</h2>
           </div>
           <span class="meta-pill">{{ activityItems.length }} 条</span>
@@ -220,7 +220,7 @@ const activityItems = computed(() => {
       </GlassCard>
 
       <GlassCard class="dashboard-op__strategy-card operation-ambient-surface" :tilt="true">
-        <p class="kicker">Next Best Actions</p>
+        <p class="kicker">下一步建议</p>
         <h2>AI 建议动作</h2>
         <div class="dashboard-op__next-list">
           <button @click="ws.setPage('customers')">优先检查续费意向低的客户</button>
@@ -365,7 +365,7 @@ const activityItems = computed(() => {
   margin-top: 6px;
   color: rgba(94, 102, 115, 0.72);
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 500;
   line-height: 1.5;
 }
 
@@ -412,14 +412,14 @@ const activityItems = computed(() => {
 .dashboard-op__radar-core strong {
   color: #0ab874;
   font-size: 34px;
-  font-weight: 950;
+  font-weight: 700;
   line-height: 1;
 }
 
 .dashboard-op__radar-core span {
   color: rgba(30, 35, 41, 0.58);
   font-size: 12px;
-  font-weight: 900;
+  font-weight: 500;
 }
 
 .dashboard-op__radar-orbit {
@@ -454,14 +454,14 @@ const activityItems = computed(() => {
 .dashboard-op__radar-node b {
   color: #111827;
   font-size: 13px;
-  font-weight: 950;
+  font-weight: 700;
 }
 
 .dashboard-op__radar-node small {
   margin-top: 2px;
   color: rgba(94, 102, 115, 0.78);
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 500;
 }
 
 .dashboard-op__radar-node--green { border-color: rgba(14, 203, 129, 0.28); }
@@ -495,14 +495,14 @@ const activityItems = computed(() => {
 .dashboard-op__stat-chip span {
   color: rgba(94, 102, 115, 0.82);
   font-size: 12px;
-  font-weight: 850;
+  font-weight: 500;
 }
 
 .dashboard-op__stat-chip strong {
   margin-top: 4px;
   color: #101827;
   font-size: 30px;
-  font-weight: 950;
+  font-weight: 700;
 }
 
 .dashboard-op__overview,
@@ -526,13 +526,13 @@ const activityItems = computed(() => {
 .dashboard-op__ring-card p {
   color: var(--text-secondary);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 500;
 }
 
 .dashboard-op__ring-card strong {
   color: var(--text-primary);
   font-size: 24px;
-  font-weight: 950;
+  font-weight: 700;
 }
 
 .dashboard-op__command-grid {
@@ -590,7 +590,7 @@ const activityItems = computed(() => {
 .dashboard-op__command-card b {
   color: #111827;
   font-size: 15px;
-  font-weight: 950;
+  font-weight: 700;
 }
 
 .dashboard-op__command-card small {
@@ -632,7 +632,7 @@ const activityItems = computed(() => {
 .dashboard-op__strategy-card h2 {
   color: #111827;
   font-size: 18px;
-  font-weight: 950;
+  font-weight: 700;
   letter-spacing: -0.03em;
 }
 
@@ -672,7 +672,7 @@ const activityItems = computed(() => {
   color: #0f766e;
   font-size: 12px;
   font-style: normal;
-  font-weight: 900;
+  font-weight: 700;
 }
 
 .dashboard-op__terrain-bar b {
@@ -695,7 +695,7 @@ const activityItems = computed(() => {
   gap: 10px;
   color: var(--text-secondary);
   font-size: 12px;
-  font-weight: 850;
+  font-weight: 500;
 }
 
 .dashboard-op__risk-row strong {
@@ -743,7 +743,7 @@ const activityItems = computed(() => {
   background: rgba(255, 255, 255, 0.8);
   color: var(--text-primary);
   font-size: 14px;
-  font-weight: 850;
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
   transition: transform 0.22s var(--ease-emphasis), box-shadow 0.22s var(--ease-emphasis);

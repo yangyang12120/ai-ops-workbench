@@ -316,8 +316,10 @@ body.scene-investment .app-sidebar {
 
 /* ── 底部 ── */
 .app-sidebar__footer {
-  padding-top: 8px;
-  border-top: 1px solid rgba(255, 255, 255, 0.04);
+  position: relative;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(120, 113, 108, 0.14);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -491,7 +493,7 @@ body.scene-operation .app-sidebar__item--active {
   box-shadow: 0 0 16px rgba(14, 203, 129, 0.06) !important;
 }
 body.scene-operation .app-sidebar__footer {
-  border-top-color: rgba(0, 0, 0, 0.06);
+  border-top-color: rgba(15, 23, 42, 0.1);
 }
 body.scene-operation .app-sidebar__ai-entry {
   color: #0ab874;
