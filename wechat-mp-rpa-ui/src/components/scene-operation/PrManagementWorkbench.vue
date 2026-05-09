@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useWorkspaceStore } from '../../stores/workspace.js'
 import { saveOperationTaskSync } from '../../services/operationTaskSync.js'
 import ParticleField from './ParticleField.vue'
+import ScheduleBoard from './ScheduleBoard.vue'
 
 const props = defineProps({
   /** 由路由指定初始 tab，为空则显示全部 tab 切换 */
@@ -129,6 +130,17 @@ const billingCycleOptions = [
 const scheduleTypeOptions = [
   { value: 'monitoring', label: '舆情排班' },
   { value: 'operations', label: '运营排班' },
+]
+
+const defaultShiftTemplates = [
+  { id: 'early-late-1', name: '早晚班 1', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00' },
+  { id: 'early-late-2', name: '早晚班 2', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00' },
+  { id: 'early-late-3', name: '早晚班 3', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00' },
+  { id: 'day-1', name: '白班 1', shiftType: 'day', time: '09:00-18:00' },
+  { id: 'day-2', name: '白班 2', shiftType: 'day', time: '09:00-18:00' },
+  { id: 'day-3', name: '白班 3', shiftType: 'day', time: '09:00-18:00' },
+  { id: 'day-4', name: '白班 4', shiftType: 'day', time: '09:00-18:00' },
+  { id: 'day-5', name: '白班 5', shiftType: 'day', time: '09:00-18:00' },
 ]
 
 const activeTab = ref('products')
@@ -442,10 +454,15 @@ function createEmptyStaff() {
 }
 
 function createEmptyShift(index = 0) {
+  const template = defaultShiftTemplates[index] || { id: `custom-${index}`, name: `班次 ${index + 1}`, shiftType: 'custom', time: '' }
   return {
-    id: `shift-${index}-${nowStamp()}`,
-    time: index === 0 ? '09:00-18:00' : '18:00-22:00',
+    id: `${template.id}-${nowStamp()}`,
+    name: template.name,
+    shiftType: template.shiftType,
+    time: template.time,
     staff: '',
+    staffId: '',
+    staffName: '',
     role: '',
     notes: '',
   }
@@ -457,19 +474,86 @@ function createEmptyScheduleDay(dateText = '', index = 0) {
     date: dateText,
     dayName: getWeekdayLabel(dateText),
     handoverNotes: '',
-    shifts: [createEmptyShift(0)],
+    shifts: defaultShiftTemplates.map((_, shiftIndex) => createEmptyShift(shiftIndex)),
   }
+}
+
+function createWeeklyScheduleDays(weekStart = getThisWeekRange().weekStart) {
+  return Array.from({ length: 7 }, (_, index) => createEmptyScheduleDay(addDays(weekStart, index), index))
 }
 
 function createEmptySchedule(scheduleType = 'monitoring') {
   const range = getThisWeekRange()
+  const days = createWeeklyScheduleDays(range.weekStart)
   return {
     id: '',
     scheduleType,
     summary: '',
     weekStart: range.weekStart,
     weekEnd: range.weekEnd,
-    shifts: [createEmptyScheduleDay(range.weekStart, 0)],
+    days,
+    shifts: days,
+  }
+}
+
+function normalizeShiftForDraft(shift = {}, index = 0) {
+  const template = defaultShiftTemplates[index] || {}
+  const staffName = shift.staffName || shift.staff || ''
+  return {
+    ...createEmptyShift(index),
+    ...shift,
+    id: shift.id || `${template.id || `shift-${index}`}-${nowStamp()}`,
+    name: shift.name || template.name || `班次 ${index + 1}`,
+    shiftType: shift.shiftType || template.shiftType || 'custom',
+    time: shift.time || template.time || '',
+    staff: staffName,
+    staffName,
+    staffId: shift.staffId || '',
+    role: shift.role || '',
+    notes: shift.notes || '',
+  }
+}
+
+function normalizeScheduleDayForDraft(day = {}, index = 0, weekStart = '') {
+  const date = day.date || addDays(weekStart, index)
+  const explicitShifts = Array.isArray(day.shifts) ? day.shifts : []
+  const shifts = defaultShiftTemplates.map((_, shiftIndex) => {
+    const existing = explicitShifts[shiftIndex] || {}
+    return normalizeShiftForDraft(existing, shiftIndex)
+  })
+  if (explicitShifts.length > defaultShiftTemplates.length) {
+    shifts.push(...explicitShifts.slice(defaultShiftTemplates.length).map((shift, shiftIndex) => (
+      normalizeShiftForDraft(shift, defaultShiftTemplates.length + shiftIndex)
+    )))
+  }
+  return {
+    id: day.id || `day-${index}-${nowStamp()}`,
+    date,
+    dayName: day.dayName || getWeekdayLabel(date),
+    handoverNotes: day.handoverNotes || '',
+    shifts,
+  }
+}
+
+function normalizeScheduleForDraft(schedule = {}, scheduleType = 'monitoring') {
+  const range = getThisWeekRange()
+  const weekStart = schedule.weekStart || range.weekStart
+  const sourceDays = Array.isArray(schedule.days) && schedule.days.length
+    ? schedule.days
+    : Array.isArray(schedule.shifts) && schedule.shifts.length
+      ? schedule.shifts
+      : createWeeklyScheduleDays(weekStart)
+  const days = Array.from({ length: 7 }, (_, index) => (
+    normalizeScheduleDayForDraft(sourceDays[index] || {}, index, weekStart)
+  ))
+  return {
+    ...createEmptySchedule(scheduleType),
+    ...cloneDeep(schedule),
+    scheduleType,
+    weekStart,
+    weekEnd: schedule.weekEnd || addDays(weekStart, 6),
+    days,
+    shifts: days,
   }
 }
 
@@ -1026,12 +1110,15 @@ function getLatestFollowUp(customer) {
 }
 
 function countHandoverNotes(schedules) {
-  return schedules.reduce((count, schedule) => count + (schedule.shifts || []).filter((day) => day.handoverNotes).length, 0)
+  return schedules.reduce((count, schedule) => {
+    const days = Array.isArray(schedule.days) && schedule.days.length ? schedule.days : schedule.shifts || []
+    return count + days.filter((day) => day.handoverNotes).length
+  }, 0)
 }
 
 function sumScheduleShifts(schedules) {
   return schedules.reduce((count, schedule) => {
-    const days = Array.isArray(schedule.shifts) ? schedule.shifts : []
+    const days = Array.isArray(schedule.days) && schedule.days.length ? schedule.days : schedule.shifts || []
     return count + days.reduce((dayCount, day) => dayCount + (day.shifts?.length || 0), 0)
   }, 0)
 }
@@ -1070,10 +1157,7 @@ function selectSchedule(kind, id) {
   const draftKey = kind === 'monitoring' ? 'monitoringSchedule' : 'operationsSchedule'
   selections[key] = id
   const target = source.find((item) => item.id === id)
-  drafts[draftKey] = target ? cloneDeep(target) : createEmptySchedule(kind)
-  if (!drafts[draftKey].shifts?.length) {
-    drafts[draftKey].shifts = [createEmptyScheduleDay(drafts[draftKey].weekStart, 0)]
-  }
+  drafts[draftKey] = target ? normalizeScheduleForDraft(target, kind) : createEmptySchedule(kind)
 }
 
 function createNewProduct() {
@@ -1297,25 +1381,35 @@ function normalizeSchedulePayload(kind) {
   const draft = cloneDeep(drafts[draftKey])
   const weekStart = String(draft.weekStart || '').trim() || getThisWeekRange().weekStart
   const weekEnd = String(draft.weekEnd || '').trim() || addDays(weekStart, 6)
+  const sourceDays = Array.isArray(draft.days) && draft.days.length ? draft.days : draft.shifts || []
+  const days = sourceDays.map((day, index) => ({
+    id: day.id || `day-${index}-${nowStamp()}`,
+    date: String(day.date || addDays(weekStart, index) || '').trim(),
+    dayName: String(day.dayName || '').trim() || getWeekdayLabel(day.date || addDays(weekStart, index)),
+    handoverNotes: String(day.handoverNotes || '').trim(),
+    shifts: (day.shifts || []).map((shift, shiftIndex) => {
+      const staffName = String(shift.staffName || shift.staff || '').trim()
+      return {
+        id: shift.id || `shift-${shiftIndex}-${nowStamp()}`,
+        name: String(shift.name || defaultShiftTemplates[shiftIndex]?.name || `班次 ${shiftIndex + 1}`).trim(),
+        shiftType: String(shift.shiftType || defaultShiftTemplates[shiftIndex]?.shiftType || 'custom').trim(),
+        time: String(shift.time || '').trim(),
+        staff: staffName,
+        staffId: String(shift.staffId || '').trim(),
+        staffName,
+        role: String(shift.role || '').trim(),
+        notes: String(shift.notes || '').trim(),
+      }
+    }),
+  }))
   return {
     ...draft,
     scheduleType: kind,
     summary: String(draft.summary || '').trim(),
     weekStart,
     weekEnd,
-    shifts: (draft.shifts || []).map((day, index) => ({
-      id: day.id || `day-${index}-${nowStamp()}`,
-      date: String(day.date || '').trim(),
-      dayName: String(day.dayName || '').trim() || getWeekdayLabel(day.date),
-      handoverNotes: String(day.handoverNotes || '').trim(),
-      shifts: (day.shifts || []).map((shift, shiftIndex) => ({
-        id: shift.id || `shift-${shiftIndex}-${nowStamp()}`,
-        time: String(shift.time || '').trim(),
-        staff: String(shift.staff || '').trim(),
-        role: String(shift.role || '').trim(),
-        notes: String(shift.notes || '').trim(),
-      })),
-    })),
+    days,
+    shifts: days,
   }
 }
 
@@ -1450,6 +1544,66 @@ async function saveSchedule(kind) {
   }
 }
 
+function scheduleRowsForClipboard(kind) {
+  const payload = normalizeSchedulePayload(kind)
+  const rows = [['日期', '班次名称', '班次类型', '值班人', '职责', '备注']]
+  for (const day of payload.days || []) {
+    for (const shift of day.shifts || []) {
+      rows.push([
+        day.date,
+        shift.name || shift.time,
+        shift.shiftType,
+        shift.staffName || shift.staff,
+        shift.role,
+        shift.notes || day.handoverNotes,
+      ])
+    }
+  }
+  return rows
+}
+
+function scheduleRowsToTsv(rows) {
+  return rows.map((row) => row.map((cell) => String(cell || '').replace(/\t/g, ' ').replace(/\r?\n/g, ' ')).join('\t')).join('\n')
+}
+
+async function copyScheduleForFeishu(kind) {
+  try {
+    const text = scheduleRowsToTsv(scheduleRowsForClipboard(kind))
+    await navigator.clipboard.writeText(text)
+    showFeedback('success', '已复制为飞书表格格式，可直接粘贴到飞书表格或文档')
+  } catch (error) {
+    showFeedback('error', error.message || '复制失败，请检查浏览器剪贴板权限')
+  }
+}
+
+async function exportScheduleCsv(kind) {
+  const payload = normalizeSchedulePayload(kind)
+  if (!payload.weekStart) {
+    showFeedback('error', '请先填写周起始日')
+    return
+  }
+  try {
+    const params = new URLSearchParams({ weekStart: payload.weekStart, type: kind })
+    const response = await fetch(`/api/pr/schedule/export?${params.toString()}`, { credentials: 'include' })
+    if (!response.ok) {
+      const errorPayload = await response.json().catch(() => ({}))
+      throw new Error(errorPayload?.error || '请先保存当前排班后再导出')
+    }
+    const blob = await response.blob()
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${kind}-schedule-${payload.weekStart}.csv`
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+    showFeedback('success', '排班 CSV 已生成下载')
+  } catch (error) {
+    showFeedback('error', error.message || '导出失败，请先保存排班')
+  }
+}
+
 async function deleteSchedule(kind) {
   const draftKey = kind === 'monitoring' ? 'monitoringSchedule' : 'operationsSchedule'
   if (!drafts[draftKey].id) return createNewSchedule(kind)
@@ -1546,18 +1700,25 @@ function toggleContractProduct(contract, productId) {
 
 function addScheduleDay(kind) {
   const draftKey = kind === 'monitoring' ? 'monitoringSchedule' : 'operationsSchedule'
-  const days = drafts[draftKey].shifts || []
+  const days = drafts[draftKey].days || drafts[draftKey].shifts || []
   const lastDate = days[days.length - 1]?.date || drafts[draftKey].weekStart
   days.push(createEmptyScheduleDay(lastDate ? addDays(lastDate, 1) : '', days.length))
+  drafts[draftKey].days = days
+  drafts[draftKey].shifts = days
 }
 
 function removeScheduleDay(kind, index) {
   const draftKey = kind === 'monitoring' ? 'monitoringSchedule' : 'operationsSchedule'
-  if (drafts[draftKey].shifts.length === 1) {
-    drafts[draftKey].shifts = [createEmptyScheduleDay(drafts[draftKey].weekStart, 0)]
+  const days = drafts[draftKey].days || drafts[draftKey].shifts || []
+  if (days.length === 1) {
+    const nextDays = [createEmptyScheduleDay(drafts[draftKey].weekStart, 0)]
+    drafts[draftKey].days = nextDays
+    drafts[draftKey].shifts = nextDays
     return
   }
-  drafts[draftKey].shifts.splice(index, 1)
+  days.splice(index, 1)
+  drafts[draftKey].days = days
+  drafts[draftKey].shifts = days
 }
 
 function addScheduleShift(day) {
@@ -1576,10 +1737,12 @@ function syncScheduleWeek(kind) {
   const draftKey = kind === 'monitoring' ? 'monitoringSchedule' : 'operationsSchedule'
   if (!drafts[draftKey].weekStart) return
   drafts[draftKey].weekEnd = addDays(drafts[draftKey].weekStart, 6)
-  drafts[draftKey].shifts = (drafts[draftKey].shifts || []).map((day, index) => {
+  const days = (drafts[draftKey].days || drafts[draftKey].shifts || createWeeklyScheduleDays(drafts[draftKey].weekStart)).map((day, index) => {
     const nextDate = addDays(drafts[draftKey].weekStart, index)
-    return { ...day, date: day.date || nextDate, dayName: day.dayName || getWeekdayLabel(day.date || nextDate) }
+    return { ...day, date: nextDate, dayName: getWeekdayLabel(nextDate) }
   })
+  drafts[draftKey].days = days
+  drafts[draftKey].shifts = days
 }
 
 function openReminder(reminder) {
@@ -2239,6 +2402,8 @@ onMounted(() => {
             </div>
             <div class="pr-detail-head__actions">
               <button type="button" class="pr-button" :disabled="pending.monitoring" @click="deleteSchedule('monitoring')">删除</button>
+              <button type="button" class="pr-button" @click="copyScheduleForFeishu('monitoring')">复制到飞书</button>
+              <button type="button" class="pr-button" @click="exportScheduleCsv('monitoring')">导出 Excel/CSV</button>
               <button type="button" class="pr-button pr-button--primary" :disabled="pending.monitoring" @click="saveSchedule('monitoring')">
                 {{ pending.monitoring ? '保存中...' : '保存排班' }}
               </button>
@@ -2261,37 +2426,12 @@ onMounted(() => {
 
           <div class="pr-block">
             <div class="pr-block__head">
-              <h3>每日值班安排</h3>
-              <button type="button" class="pr-link-btn" @click="addScheduleDay('monitoring')">新增日期</button>
+              <div>
+                <h3>周排班拖拽看板</h3>
+                <p class="pr-block__hint">从左侧成员池拖到班次格，也可以直接在格子里手动选择或输入。</p>
+              </div>
             </div>
-            <div class="pr-stack">
-              <article v-for="(day, index) in drafts.monitoringSchedule.shifts" :key="day.id || index" class="pr-card-sub">
-                <div class="pr-block__head">
-                  <strong>{{ day.dayName || `第 ${index + 1} 天` }}</strong>
-                  <button type="button" class="pr-icon-btn" @click="removeScheduleDay('monitoring', index)">移除日期</button>
-                </div>
-                <div class="pr-form-grid">
-                  <label class="pr-field"><span>日期</span><input v-model="day.date" class="pr-input" type="date" /></label>
-                  <label class="pr-field"><span>星期</span><input v-model="day.dayName" class="pr-input" type="text" placeholder="例如：星期二" /></label>
-                </div>
-                <label class="pr-field"><span>交接备注</span><textarea v-model="day.handoverNotes" class="pr-input pr-textarea" rows="2" placeholder="记录当天热点、预警和交接事项" /></label>
-                <div class="pr-inline-head">
-                  <h4>班次</h4>
-                  <button type="button" class="pr-link-btn" @click="addScheduleShift(day)">新增班次</button>
-                </div>
-                <div class="pr-stack">
-                  <div v-for="(shift, shiftIndex) in day.shifts" :key="shift.id || shiftIndex" class="pr-shift-row">
-                    <div class="pr-form-grid">
-                      <label class="pr-field"><span>时段</span><input v-model="shift.time" class="pr-input" type="text" placeholder="08:00-16:00" /></label>
-                      <label class="pr-field"><span>值班人</span><input v-model="shift.staff" class="pr-input" type="text" placeholder="填写成员姓名" /></label>
-                      <label class="pr-field"><span>职责</span><input v-model="shift.role" class="pr-input" type="text" placeholder="例如：监测、复核、响应" /></label>
-                    </div>
-                    <label class="pr-field"><span>班次备注</span><input v-model="shift.notes" class="pr-input" type="text" placeholder="补充重点平台、品牌或联动说明" /></label>
-                    <button type="button" class="pr-icon-btn" @click="removeScheduleShift(day, shiftIndex)">移除班次</button>
-                  </div>
-                </div>
-              </article>
-            </div>
+            <ScheduleBoard v-model="drafts.monitoringSchedule.days" :staff="store.staff" />
           </div>
         </template>
 
@@ -2389,6 +2529,8 @@ onMounted(() => {
                 </div>
                 <div class="pr-detail-head__actions">
                   <button type="button" class="pr-button" :disabled="pending.operations" @click="deleteSchedule('operations')">删除</button>
+                  <button type="button" class="pr-button" @click="copyScheduleForFeishu('operations')">复制到飞书</button>
+                  <button type="button" class="pr-button" @click="exportScheduleCsv('operations')">导出 Excel/CSV</button>
                   <button type="button" class="pr-button pr-button--primary" :disabled="pending.operations" @click="saveSchedule('operations')">
                     {{ pending.operations ? '保存中...' : '保存排班' }}
                   </button>
@@ -2421,37 +2563,12 @@ onMounted(() => {
 
               <div class="pr-block">
                 <div class="pr-block__head">
-                  <h3>运营值班安排</h3>
-                  <button type="button" class="pr-link-btn" @click="addScheduleDay('operations')">新增日期</button>
+                  <div>
+                    <h3>运营周排班</h3>
+                    <p class="pr-block__hint">8 个标准班次默认生成，拖拽成员即可分配，也支持手动补录。</p>
+                  </div>
                 </div>
-                <div class="pr-stack">
-                  <article v-for="(day, index) in drafts.operationsSchedule.shifts" :key="day.id || index" class="pr-card-sub pr-card-sub--nested">
-                    <div class="pr-block__head">
-                      <strong>{{ day.dayName || `第 ${index + 1} 天` }}</strong>
-                      <button type="button" class="pr-icon-btn" @click="removeScheduleDay('operations', index)">移除日期</button>
-                    </div>
-                    <div class="pr-form-grid">
-                      <label class="pr-field"><span>日期</span><input v-model="day.date" class="pr-input" type="date" /></label>
-                      <label class="pr-field"><span>星期</span><input v-model="day.dayName" class="pr-input" type="text" placeholder="例如：星期三" /></label>
-                    </div>
-                    <label class="pr-field"><span>交接备注</span><textarea v-model="day.handoverNotes" class="pr-input pr-textarea" rows="2" placeholder="记录活动节奏、协同依赖和风险点" /></label>
-                    <div class="pr-inline-head">
-                      <h4>班次</h4>
-                      <button type="button" class="pr-link-btn" @click="addScheduleShift(day)">新增班次</button>
-                    </div>
-                    <div class="pr-stack">
-                      <div v-for="(shift, shiftIndex) in day.shifts" :key="shift.id || shiftIndex" class="pr-shift-row">
-                        <div class="pr-form-grid">
-                          <label class="pr-field"><span>时段</span><input v-model="shift.time" class="pr-input" type="text" placeholder="09:00-18:00" /></label>
-                          <label class="pr-field"><span>值班人</span><input v-model="shift.staff" class="pr-input" type="text" placeholder="填写成员姓名" /></label>
-                          <label class="pr-field"><span>职责</span><input v-model="shift.role" class="pr-input" type="text" placeholder="例如：排班、复盘、活动执行" /></label>
-                        </div>
-                        <label class="pr-field"><span>班次备注</span><input v-model="shift.notes" class="pr-input" type="text" placeholder="补充任务、协同对象和交付物" /></label>
-                        <button type="button" class="pr-icon-btn" @click="removeScheduleShift(day, shiftIndex)">移除班次</button>
-                      </div>
-                    </div>
-                  </article>
-                </div>
+                <ScheduleBoard v-model="drafts.operationsSchedule.days" :staff="store.staff" />
               </div>
             </section>
           </div>

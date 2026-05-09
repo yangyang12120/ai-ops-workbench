@@ -6952,11 +6952,68 @@ function extractScheduleItems(body) {
     return [body.schedule];
   }
 
-  if (body && typeof body === "object" && !Array.isArray(body) && (body.weekStart || body.weekEnd || body.shifts)) {
+  if (body && typeof body === "object" && !Array.isArray(body) && (body.weekStart || body.weekEnd || body.days || body.shifts)) {
     return [body];
   }
 
   return null;
+}
+
+function csvEscape(value) {
+  const text = ensureString(value);
+  if (/[",\r\n]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+function scheduleExportRows(schedule) {
+  const days = ensureArray(schedule?.days).length ? ensureArray(schedule.days) : ensureArray(schedule?.shifts);
+  const rows = [["日期", "班次名称", "班次类型", "值班人", "职责", "备注"]];
+  for (const day of days) {
+    const shifts = ensureArray(day?.shifts);
+    for (const shift of shifts) {
+      rows.push([
+        ensureString(day?.date),
+        ensureString(shift?.name || shift?.time),
+        ensureString(shift?.shiftType),
+        ensureString(shift?.staffName || shift?.staff),
+        ensureString(shift?.role),
+        ensureString(shift?.notes || day?.handoverNotes),
+      ]);
+    }
+  }
+  return rows;
+}
+
+function scheduleRowsToCsv(rows) {
+  return `\uFEFF${rows.map((row) => row.map(csvEscape).join(",")).join("\r\n")}\r\n`;
+}
+
+async function handleScheduleExport(req, res) {
+  const weekStart = ensureString(req.query?.weekStart);
+  const scheduleType = ensureString(req.query?.type, "monitoring") || "monitoring";
+  if (!weekStart) {
+    throw createHttpError(400, "weekStart is required");
+  }
+
+  const payload = await readPrCollection("schedule");
+  const schedules = ensureArray(payload.schedules);
+  const target = schedules.find((item) => (
+    ensureString(item?.weekStart) === weekStart
+    && ensureString(item?.scheduleType, "monitoring") === scheduleType
+  ));
+  if (!target) {
+    throw createHttpError(404, "schedule not found");
+  }
+
+  const csv = scheduleRowsToCsv(scheduleExportRows(target));
+  const safeType = scheduleType === "operations" ? "operations" : "monitoring";
+  const fileName = `${safeType}-schedule-${weekStart}.csv`;
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`);
+  res.send(csv);
 }
 
 app.get("/api/pr/products", async (req, res) => {
@@ -7058,6 +7115,14 @@ app.delete("/api/pr/staff/:id", async (req, res) => {
 app.get("/api/pr/schedule", async (req, res) => {
   try {
     await handlePrCollectionGet("schedule", res);
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.get("/api/pr/schedule/export", async (req, res) => {
+  try {
+    await handleScheduleExport(req, res);
   } catch (err) {
     res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
   }
