@@ -42,6 +42,7 @@ const uploadsDir = path.join(workspaceDir, "uploads");
 const generatedDir = path.join(workspaceDir, "generated");
 const feishuImportDir = path.join(uploadsDir, "feishu-share-imports");
 const aiMemoryDir = path.join(workspaceDir, "ai-memory");
+const archiveIndexPath = path.join(workspaceDir, "archive-index.json");
 // ── UI 偏好：按 session token 隔离存储 ────────────────
 // 每个浏览器登录后拿到独立 token，偏好互不干扰
 const uiPrefsByToken = new Map(); // token → { sceneId: string }
@@ -2451,6 +2452,180 @@ async function handleViewWorkspaceFile(req, res) {
   }
 }
 
+async function readArchiveIndex() {
+  try {
+    const parsed = JSON.parse(await fs.readFile(archiveIndexPath, "utf8"));
+    const items = Array.isArray(parsed?.items) ? parsed.items : [];
+    return {
+      version: 1,
+      updatedAt: ensureString(parsed?.updatedAt),
+      items: items.map((item) => ({
+        id: ensureString(item.id),
+        fileId: ensureString(item.fileId),
+        name: ensureString(item.name),
+        module: ensureString(item.module, "archive") || "archive",
+        relatedObjectType: ensureString(item.relatedObjectType),
+        relatedObjectId: ensureString(item.relatedObjectId),
+        tags: normalizeStringArray(item.tags, []),
+        text: normalizeImportedText(item.text).slice(0, 120000),
+        summary: ensureString(item.summary),
+        keywords: normalizeStringArray(item.keywords, []),
+        url: ensureString(item.url),
+        indexedAt: ensureString(item.indexedAt),
+      })).filter((item) => item.fileId && item.name),
+    };
+  } catch {
+    return { version: 1, updatedAt: "", items: [] };
+  }
+}
+
+async function writeArchiveIndex(items) {
+  await fs.mkdir(path.dirname(archiveIndexPath), { recursive: true });
+  const payload = {
+    version: 1,
+    updatedAt: new Date().toISOString(),
+    items,
+  };
+  await fs.writeFile(archiveIndexPath, JSON.stringify(payload, null, 2), "utf8");
+  return payload;
+}
+
+function buildArchiveKeywords(text, name = "") {
+  const source = normalizeImportedText(`${name}\n${text}`);
+  const matches = source.match(/[\p{Script=Han}A-Za-z0-9][\p{Script=Han}A-Za-z0-9_-]{1,24}/gu) || [];
+  const stopWords = new Set(["the", "and", "for", "with", "this", "that", "from", "html", "file"]);
+  const counts = new Map();
+  for (const raw of matches) {
+    const keyword = raw.toLowerCase();
+    if (stopWords.has(keyword)) continue;
+    counts.set(raw, (counts.get(raw) || 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort((left, right) => right[1] - left[1])
+    .map(([keyword]) => keyword)
+    .slice(0, 20);
+}
+
+function buildArchiveSnippet(text, query = "") {
+  const compact = normalizeImportedText(text).replace(/\s+/g, " ");
+  if (!compact) return "";
+  const needle = ensureString(query).toLowerCase();
+  const index = needle ? compact.toLowerCase().indexOf(needle) : -1;
+  if (index < 0) {
+    return compact.slice(0, 180);
+  }
+  const start = Math.max(0, index - 70);
+  const end = Math.min(compact.length, index + needle.length + 110);
+  return `${start > 0 ? "..." : ""}${compact.slice(start, end)}${end < compact.length ? "..." : ""}`;
+}
+
+function scoreArchiveIndexItem(item, query) {
+  const needle = ensureString(query).toLowerCase();
+  if (!needle) return 1;
+  const haystacks = [
+    item.name,
+    item.summary,
+    item.text,
+    ...(Array.isArray(item.keywords) ? item.keywords : []),
+    ...(Array.isArray(item.tags) ? item.tags : []),
+  ].map((value) => ensureString(value).toLowerCase());
+  let score = 0;
+  haystacks.forEach((value, index) => {
+    if (!value.includes(needle)) return;
+    score += index === 0 ? 8 : index === 1 ? 5 : index === 2 ? 3 : 2;
+  });
+  return score;
+}
+
+async function rebuildArchiveIndex(limit = 300) {
+  const files = await scanFiles(limit);
+  const indexedAt = new Date().toISOString();
+  const items = [];
+
+  for (const file of files) {
+    const localPath = resolveWorkspaceServedFilePath(file.url);
+    if (!localPath || !(await fileExists(localPath))) {
+      continue;
+    }
+
+    let text = "";
+    let summary = "";
+    try {
+      const parsed = await parseImportedFile(localPath, {
+        title: file.name,
+        fileUrl: file.url,
+      });
+      text = normalizeImportedText(parsed.text || stripHtmlToText(parsed.html || ""));
+      summary = summarizeFeishuFolderChildText(text, file.name);
+    } catch {
+      text = file.name;
+      summary = file.name;
+    }
+
+    const keywords = buildArchiveKeywords(text, file.name);
+    items.push({
+      id: `file_index_${crypto.createHash("sha1").update(file.id).digest("hex").slice(0, 16)}`,
+      fileId: file.id,
+      name: file.name,
+      module: "archive",
+      relatedObjectType: "",
+      relatedObjectId: "",
+      tags: [file.type, file.dir].filter(Boolean),
+      text: text.slice(0, 120000),
+      summary,
+      keywords,
+      url: file.url,
+      indexedAt,
+    });
+  }
+
+  return writeArchiveIndex(items);
+}
+
+async function handleArchiveIndexGet(req, res) {
+  try {
+    const payload = await readArchiveIndex();
+    res.json({ ok: true, data: payload, items: payload.items, lastUpdated: payload.updatedAt });
+  } catch (error) {
+    res.status(500).json({ ok: false, error: error.message });
+  }
+}
+
+async function handleArchiveIndexRebuild(req, res) {
+  try {
+    const limit = Math.min(Number(req.body?.limit || req.query.limit) || 300, 500);
+    const payload = await rebuildArchiveIndex(limit);
+    res.json({ ok: true, data: payload, items: payload.items, lastUpdated: payload.updatedAt });
+  } catch (error) {
+    res.status(500).json({ ok: false, error: error.message });
+  }
+}
+
+async function handleArchiveSearch(req, res) {
+  try {
+    const query = ensureString(req.query.q || req.query.keyword);
+    const limit = Math.min(Number(req.query.limit) || 50, 100);
+    const payload = await readArchiveIndex();
+    const results = payload.items
+      .map((item) => ({
+        fileId: item.fileId,
+        name: item.name,
+        url: item.url,
+        tags: item.tags,
+        summary: item.summary,
+        snippet: buildArchiveSnippet(`${item.name}\n${item.summary}\n${item.text}`, query),
+        score: scoreArchiveIndexItem(item, query),
+        indexedAt: item.indexedAt,
+      }))
+      .filter((item) => !query || item.score > 0)
+      .sort((left, right) => right.score - left.score || String(right.indexedAt).localeCompare(String(left.indexedAt)))
+      .slice(0, limit);
+    res.json({ ok: true, data: { query, items: results, lastUpdated: payload.updatedAt }, items: results });
+  } catch (error) {
+    res.status(500).json({ ok: false, error: error.message });
+  }
+}
+
 app.get("/api/files", handleListFiles);
 app.get("/api/v1/files", handleListFiles);
 app.get("/api/files/open", handleOpenWorkspaceFile);
@@ -2458,6 +2633,9 @@ app.get("/api/v1/files/open", handleOpenWorkspaceFile);
 app.get("/api/files/view", handleViewWorkspaceFile);
 app.get("/api/v1/files/view", handleViewWorkspaceFile);
 app.get("/archive-reader", handleViewWorkspaceFile);
+app.get("/api/archive/index", handleArchiveIndexGet);
+app.post("/api/archive/index/rebuild", handleArchiveIndexRebuild);
+app.get("/api/archive/search", handleArchiveSearch);
 app.post("/api/files/upload", upload.array("files", 20), handleUploadFiles);
 app.post("/api/v1/files/upload", upload.array("files", 20), handleUploadFiles);
 app.delete("/api/files/:id", handleDeleteFile);
@@ -6231,16 +6409,87 @@ function normalizePrice(value, legacyPriceCode = "") {
   };
 }
 
+function normalizeFileIdArray(value) {
+  return normalizeStringArray(value, []);
+}
+
+function normalizeProductLibrary(value = {}) {
+  const source = ensureObject(value, {});
+  return {
+    introFileIds: normalizeFileIdArray(source.introFileIds ?? source.introFiles),
+    quoteFileIds: normalizeFileIdArray(source.quoteFileIds ?? source.quoteFiles),
+    followUpFileIds: normalizeFileIdArray(source.followUpFileIds ?? source.followUpFiles),
+    issueFileIds: normalizeFileIdArray(source.issueFileIds ?? source.issueFiles),
+  };
+}
+
+function normalizeSalesIssue(issue, index = 0) {
+  const source = ensureObject(issue, {});
+  return {
+    id: ensureString(source.id) || `issue-${index + 1}-${crypto.randomUUID()}`,
+    title: ensureString(source.title ?? source.problem),
+    scenario: ensureString(source.scenario),
+    customerId: ensureString(source.customerId),
+    solution: ensureString(source.solution),
+    owner: ensureString(source.owner),
+    status: ensureString(source.status, "open") || "open",
+    createdAt: ensureString(source.createdAt) || new Date().toISOString(),
+  };
+}
+
 function normalizeFollowUpRecord(record, index = 0) {
   const source = ensureObject(record, {});
   return {
     id: ensureString(source.id) || `follow-${index + 1}-${crypto.randomUUID()}`,
-    date: ensureString(source.date),
-    result: ensureString(source.result),
-    nextStep: ensureString(source.nextStep),
+    date: ensureString(source.date ?? source.contactDate),
+    contactDate: ensureString(source.contactDate ?? source.date),
+    result: ensureString(source.result ?? source.feedback),
+    feedback: ensureString(source.feedback ?? source.result ?? source.notes),
+    nextStep: ensureString(source.nextStep ?? source.nextAction),
+    nextAction: ensureString(source.nextAction ?? source.nextStep),
     notes: ensureString(source.notes),
     owner: ensureString(source.owner),
     status: ensureString(source.status),
+    intent: ensureString(source.intent),
+    productId: ensureString(source.productId),
+  };
+}
+
+function normalizeProductRelation(relation, index = 0) {
+  const source = ensureObject(relation, {});
+  const lifecycleStatus = ensureString(
+    source.lifecycleStatus ?? source.status,
+    source.isTrial ? "trial" : "potential",
+  ) || "potential";
+
+  return {
+    id: ensureString(source.id) || `relation-${index + 1}-${crypto.randomUUID()}`,
+    productId: ensureString(source.productId ?? source.id),
+    lifecycleStatus,
+    usageStatus: ensureString(source.usageStatus, source.isTrial ? "trial" : "unknown") || "unknown",
+    trialStart: ensureString(source.trialStart),
+    trialEnd: ensureString(source.trialEnd ?? source.trialEndDate),
+    purchaseNeeds: normalizeStringArray(source.purchaseNeeds, []),
+    renewalIntent: ensureString(source.renewalIntent),
+    feedback: ensureString(source.feedback),
+  };
+}
+
+function normalizeContract(contract, index = 0) {
+  const source = ensureObject(contract, {});
+  const amountRaw = source.amount ?? source.price ?? "";
+  const amountText = String(amountRaw ?? "").trim();
+  const amount = amountText ? Number(amountText) : Number.NaN;
+
+  return {
+    id: ensureString(source.id) || `contract-${index + 1}-${crypto.randomUUID()}`,
+    productIds: normalizeStringArray(source.productIds ?? source.products, []),
+    periodType: ensureString(source.periodType, "year") || "year",
+    startDate: ensureString(source.startDate),
+    endDate: ensureString(source.endDate),
+    amount: Number.isFinite(amount) ? amount : null,
+    serviceItems: normalizeStringArray(source.serviceItems, []),
+    paymentStatus: ensureString(source.paymentStatus),
   };
 }
 
@@ -6274,6 +6523,38 @@ function normalizeWorkStatus(value) {
   };
 }
 
+function normalizeStaffDirection(value) {
+  const source = ensureObject(value, {});
+  return {
+    personalWish: ensureString(source.personalWish),
+    managerExpectation: ensureString(source.managerExpectation),
+    nextReviewDate: ensureString(source.nextReviewDate),
+  };
+}
+
+function normalizeStaffOnboarding(value) {
+  const source = ensureObject(value, {});
+  return {
+    trainingStatus: ensureString(source.trainingStatus),
+    adaptationStatus: ensureString(source.adaptationStatus),
+    abilityMatch: ensureString(source.abilityMatch),
+    proposedRole: ensureString(source.proposedRole),
+  };
+}
+
+function normalizeStaffIssue(issue, index = 0) {
+  const source = ensureObject(issue, {});
+  return {
+    id: ensureString(source.id) || `staff-issue-${index + 1}-${crypto.randomUUID()}`,
+    date: ensureString(source.date),
+    type: ensureString(source.type),
+    description: ensureString(source.description),
+    impact: ensureString(source.impact),
+    resolution: ensureString(source.resolution),
+    performanceImpact: ensureString(source.performanceImpact),
+  };
+}
+
 function inferScheduleType(payload) {
   const direct = ensureString(payload.scheduleType);
   if (direct) return direct;
@@ -6282,12 +6563,51 @@ function inferScheduleType(payload) {
   return "monitoring";
 }
 
+function dateFromWeekStart(weekStart, offset) {
+  const base = ensureString(weekStart);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(base)) {
+    return "";
+  }
+  const date = new Date(`${base}T00:00:00`);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+  date.setDate(date.getDate() + offset);
+  return date.toISOString().slice(0, 10);
+}
+
+function inferWeekdayLabel(dateText, index = 0) {
+  const labels = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+  const date = new Date(`${ensureString(dateText)}T00:00:00`);
+  if (!Number.isNaN(date.getTime())) {
+    return labels[date.getDay()];
+  }
+  return ["周一", "周二", "周三", "周四", "周五", "周六", "周日"][index % 7];
+}
+
+function defaultShiftTemplates() {
+  return [
+    { id: "early_late_1", name: "早晚班 1", shiftType: "earlyLate", time: "07:00-09:00 / 18:00-22:00" },
+    { id: "early_late_2", name: "早晚班 2", shiftType: "earlyLate", time: "07:00-09:00 / 18:00-22:00" },
+    { id: "early_late_3", name: "早晚班 3", shiftType: "earlyLate", time: "07:00-09:00 / 18:00-22:00" },
+    { id: "day_1", name: "白班 1", shiftType: "day", time: "09:00-18:00" },
+    { id: "day_2", name: "白班 2", shiftType: "day", time: "09:00-18:00" },
+    { id: "day_3", name: "白班 3", shiftType: "day", time: "09:00-18:00" },
+    { id: "day_4", name: "白班 4", shiftType: "day", time: "09:00-18:00" },
+    { id: "day_5", name: "白班 5", shiftType: "day", time: "09:00-18:00" },
+  ];
+}
+
 function normalizeScheduleShift(shift, index = 0) {
   const source = ensureObject(shift, {});
   return {
     id: ensureString(source.id) || `shift-${index + 1}-${crypto.randomUUID()}`,
+    name: ensureString(source.name),
+    shiftType: ensureString(source.shiftType),
     time: ensureString(source.time),
-    staff: ensureString(source.staff),
+    staff: ensureString(source.staff ?? source.staffName),
+    staffId: ensureString(source.staffId),
+    staffName: ensureString(source.staffName ?? source.staff),
     role: ensureString(source.role),
     notes: ensureString(source.notes),
   };
@@ -6299,10 +6619,48 @@ function normalizeScheduleDay(day, index = 0) {
   return {
     id: ensureString(source.id) || `day-${index + 1}-${crypto.randomUUID()}`,
     date: ensureString(source.date),
-    dayName: ensureString(source.dayName),
+    dayName: ensureString(source.dayName) || inferWeekdayLabel(source.date, index),
     handoverNotes: ensureString(source.handoverNotes),
     shifts: shifts.length ? shifts : [normalizeScheduleShift({}, 0)],
   };
+}
+
+function createDefaultScheduleDays(weekStart = "") {
+  const templates = defaultShiftTemplates();
+  return Array.from({ length: 7 }, (_, dayIndex) => {
+    const date = dateFromWeekStart(weekStart, dayIndex);
+    return {
+      id: `day-${dayIndex + 1}-${crypto.randomUUID()}`,
+      date,
+      dayName: inferWeekdayLabel(date, dayIndex),
+      handoverNotes: "",
+      shifts: templates.map((template, shiftIndex) => ({
+        id: `${template.id}-${crypto.randomUUID()}`,
+        name: template.name,
+        shiftType: template.shiftType,
+        time: template.time,
+        staff: "",
+        staffId: "",
+        staffName: "",
+        role: "",
+        notes: "",
+      })),
+    };
+  });
+}
+
+function normalizeScheduleDays(payload) {
+  const directDays = ensureArray(payload.days);
+  if (directDays.length) {
+    return directDays.map((item, index) => normalizeScheduleDay(item, index));
+  }
+
+  const legacyDays = ensureArray(payload.shifts);
+  if (legacyDays.length) {
+    return legacyDays.map((item, index) => normalizeScheduleDay(item, index));
+  }
+
+  return createDefaultScheduleDays(payload.weekStart);
 }
 
 function shapePrRecord(kind, payload, options = {}) {
@@ -6327,6 +6685,11 @@ function shapePrRecord(kind, payload, options = {}) {
     merged.type = ensureString(merged.type, "service") || "service";
     merged.status = ensureString(merged.status, "active") || "active";
     merged.priceCode = ensureString(merged.priceCode);
+    merged.quoteFileIds = normalizeFileIdArray(merged.quoteFileIds);
+    merged.library = normalizeProductLibrary({
+      ...merged.library,
+      quoteFileIds: merged.library?.quoteFileIds ?? merged.quoteFileIds,
+    });
     merged.mainFunctions = normalizeStringArray(
       merged.mainFunctions,
       ensureString(merged.description) ? [ensureString(merged.description)] : [],
@@ -6336,6 +6699,9 @@ function shapePrRecord(kind, payload, options = {}) {
       merged.description,
       merged.mainFunctions.length ? merged.mainFunctions.join("、") : "",
     );
+    merged.salesIssues = ensureArray(merged.salesIssues)
+      .map((item, index) => normalizeSalesIssue(item, index))
+      .filter((item) => item.title || item.scenario || item.solution || item.customerId || item.owner);
   }
 
   if (kind === "customers") {
@@ -6353,9 +6719,27 @@ function shapePrRecord(kind, payload, options = {}) {
     merged.products = normalizeStringArray(merged.products, []);
     merged.status = ensureString(merged.status, merged.isTrial ? "trial" : "active") || "active";
     merged.isTrial = Boolean(merged.isTrial);
+    merged.owner = ensureString(merged.owner);
+    merged.contactName = ensureString(merged.contactName ?? merged.contact);
+    merged.contactPhone = ensureString(merged.contactPhone ?? merged.phone);
     merged.followUpRecords = normalizedFollowUps;
     merged.followUp = normalizedFollowUps[0] || normalizeFollowUpRecord({}, 0);
     merged.renewalIntent = inferRenewalIntent(merged, normalizedFollowUps);
+    const explicitRelations = ensureArray(merged.productRelations);
+    const legacyRelations = merged.products.map((productId, index) => ({
+      productId,
+      lifecycleStatus: merged.status,
+      usageStatus: merged.isTrial ? "trial" : "unknown",
+      trialEnd: merged.trialEndDate,
+      renewalIntent: merged.renewalIntent,
+      id: `legacy-relation-${index + 1}-${productId}`,
+    }));
+    merged.productRelations = (explicitRelations.length ? explicitRelations : legacyRelations)
+      .map((item, index) => normalizeProductRelation(item, index))
+      .filter((item) => item.productId);
+    merged.contracts = ensureArray(merged.contracts)
+      .map((item, index) => normalizeContract(item, index))
+      .filter((item) => item.productIds.length || item.startDate || item.endDate || item.amount != null || item.serviceItems.length);
   }
 
   if (kind === "staff") {
@@ -6363,8 +6747,17 @@ function shapePrRecord(kind, payload, options = {}) {
     merged.position = ensureString(merged.position);
     merged.department = ensureString(merged.department);
     merged.entryDate = ensureString(merged.entryDate);
+    merged.probationDate = ensureString(merged.probationDate);
     merged.status = ensureString(merged.status, "active") || "active";
+    merged.strengths = normalizeStringArray(merged.strengths, []);
+    merged.focusAreas = normalizeStringArray(merged.focusAreas, []);
+    merged.capableModules = normalizeStringArray(merged.capableModules, []);
     merged.workStatus = normalizeWorkStatus(merged.workStatus);
+    merged.direction = normalizeStaffDirection(merged.direction);
+    merged.onboarding = normalizeStaffOnboarding(merged.onboarding);
+    merged.issues = ensureArray(merged.issues)
+      .map((item, index) => normalizeStaffIssue(item, index))
+      .filter((item) => item.date || item.type || item.description || item.impact || item.resolution);
     merged.performance = {
       month: ensureString(performance.month),
       score: Number.isFinite(Number(performance.score)) ? Number(performance.score) : 0,
@@ -6402,10 +6795,18 @@ function shapePrRecord(kind, payload, options = {}) {
     }
     merged.weekEnd = ensureString(merged.weekEnd);
     merged.summary = ensureString(merged.summary);
-    merged.shifts = ensureArray(merged.shifts).map((item, index) => normalizeScheduleDay(item, index));
-    if (!merged.shifts.length) {
-      merged.shifts = [normalizeScheduleDay({}, 0)];
-    }
+    merged.days = normalizeScheduleDays(merged);
+    merged.shifts = merged.days;
+    merged.warnings = ensureArray(merged.warnings)
+      .map((item, index) => ({
+        id: ensureString(item?.id) || `warning-${index + 1}-${crypto.randomUUID()}`,
+        type: ensureString(item?.type),
+        message: ensureString(item?.message ?? item?.text),
+        staffId: ensureString(item?.staffId),
+        date: ensureString(item?.date),
+        severity: ensureString(item?.severity, "info") || "info",
+      }))
+      .filter((item) => item.type || item.message || item.staffId || item.date);
   }
 
   merged.id = ensureString(existing?.id ?? merged.id) || `${config.idPrefix}-${crypto.randomUUID()}`;
