@@ -22,7 +22,7 @@ const PRIORITY_META = {
 const AREA_META = {
   products: '产品管理',
   customers: '客户管理',
-  monitoring: '舆情监测',
+  monitoring: '监测管理',
   operations: '运营工作',
   crisis: '危机响应',
   ai: 'AI 系统',

@@ -1,7 +1,7 @@
 ﻿<script setup>
 /**
  * DocEditorInline.vue
- * 可内嵌引用的轻量富文本编辑器（供 SOP 引擎 / 危机雷达 / 看板等页面复用）
+ * 可内嵌引用的轻量富文本编辑器（供 AI 流程引擎 / 危机雷达 / 看板等页面复用）
  *
  * Props:
  *  - modelValue: string (HTML 内容，v-model 双向绑定)

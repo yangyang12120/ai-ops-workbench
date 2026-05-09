@@ -14,7 +14,7 @@ const ws = useWorkspaceStore()
 const tabOptions = [
   { key: 'products', label: '产品管理', eyebrow: 'Product Matrix', desc: '维护产品核心功能、价格体系和售卖状态，让客户跟进时信息不再散落。' },
   { key: 'customers', label: '客户管理', eyebrow: 'Customer 360', desc: '聚合下单时间、试用状态、续费意向和跟进记录，优先处理高价值客户。' },
-  { key: 'monitoring', label: '舆情监测', eyebrow: 'Monitoring Desk', desc: '把每周排班、值班交接和重点监测节点整理成稳定的巡检节奏。' },
+  { key: 'monitoring', label: '监测管理', eyebrow: 'Monitoring Desk', desc: '把每周排班、值班交接和重点监测节点整理成稳定的巡检节奏。' },
   { key: 'operations', label: '运营工作', eyebrow: 'Operation Crew', desc: '管理同事工作状态、绩效、排班、考勤和晋升复盘，减少运营阻塞。' },
 ]
 
@@ -708,7 +708,7 @@ const taskPriorityRanking = computed(() => {
     },
     {
       key: 'monitoring',
-      label: '舆情监测',
+      label: '监测管理',
       score: snapshot.monitoring.reminderCount * 4 + (snapshot.monitoring.scheduleCount ? 0 : 6) + snapshot.monitoring.handoverCount,
       reason: snapshot.monitoring.reminderCount
         ? `当前有 ${snapshot.monitoring.reminderCount} 条舆情排班提醒`
@@ -1315,7 +1315,7 @@ onMounted(() => {
         <p class="pr-workbench__eyebrow">Business Control Center</p>
         <h1>业务协同工作台</h1>
         <p class="pr-workbench__hero-text">
-          产品、客户、舆情监测、运营工作统一管理，数据实时同步至共享盘。
+          产品、客户、监测管理、运营工作统一管理，数据实时同步至共享盘。
         </p>
         <div class="pr-workbench__hero-actions">
           <button type="button" class="pr-button pr-button--primary" @click="createNewProduct">新建产品</button>

@@ -7,7 +7,7 @@ import SopKanban from './SopKanban.vue'
 const AREA_LABELS = {
   products: '产品管理',
   customers: '客户管理',
-  monitoring: '舆情监测',
+  monitoring: '监测管理',
   operations: '运营工作',
   crisis: '危机响应',
 }
@@ -207,9 +207,9 @@ onMounted(async () => {
   <div class="sop-engine anim-fade-up">
     <header class="sop-engine__hero glass-card hover-lift card-accent-left card-gradient-overlay">
       <div class="sop-engine__hero-copy">
-        <p class="sop-engine__eyebrow">SOP Workflow</p>
-        <h2>SOP 引擎</h2>
-        <p>把上传文档、飞书资料和运营经验整理成可执行流程，再一键拆成任务看板。</p>
+        <p class="sop-engine__eyebrow">AI Workflow Engine</p>
+        <h2>AI 流程引擎</h2>
+        <p>把上传文档、飞书资料和工作经验转成 SOP，再一键拆成任务看板。</p>
         <div class="sop-engine__chips">
           <span>AI 分析</span>
           <span>结构化流程</span>

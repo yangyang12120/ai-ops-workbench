@@ -72,9 +72,9 @@ const commandCards = [
   { page: 'kanban', title: '任务中枢', desc: 'AI、提醒与预警统一汇总', icon: 'M12 8v5l3 2m6-3a9 9 0 11-18 0 9 9 0 0118 0z', tone: 'green' },
   { page: 'products', title: '产品管理', desc: '产品、价格、主功能', icon: 'M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10', tone: 'blue' },
   { page: 'customers', title: '客户管理', desc: '续费意向和跟进记录', icon: 'M17 20h5v-2a3 3 0 00-5.356-1.857M9 20H4v-2a3 3 0 015.356-1.857M15 7a3 3 0 11-6 0 3 3 0 016 0z', tone: 'amber' },
-  { page: 'monitoring', title: '舆情监测', desc: '排班、节点与异常波动', icon: 'M3 13h2l2-6 4 12 3-9 2 3h5', tone: 'rose' },
+  { page: 'monitoring', title: '监测管理', desc: '排班、节点与异常波动', icon: 'M3 13h2l2-6 4 12 3-9 2 3h5', tone: 'rose' },
   { page: 'operations', title: '运营工作', desc: '绩效、考勤、晋升、排班', icon: 'M9 17v-6h6v6m2 4H7a2 2 0 01-2-2V7a2 2 0 012-2h3l2-2h4l2 2h3a2 2 0 012 2v12a2 2 0 01-2 2z', tone: 'mint' },
-  { page: 'sop-engine', title: 'SOP 引擎', desc: '文件转流程和标准动作', icon: 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z', tone: 'green' },
+  { page: 'sop-engine', title: 'AI 流程引擎', desc: '文件转流程和标准动作', icon: 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z', tone: 'green' },
 ]
 
 const activityItems = computed(() => {

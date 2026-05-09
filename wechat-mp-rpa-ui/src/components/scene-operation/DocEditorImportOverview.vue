@@ -321,7 +321,7 @@ function buildDocumentIntelPrompt(item, contentText) {
   const title = item?.title || overview.value.title || '飞书导入文档'
   const fileName = item?.fileName || title
   return [
-    '你是一个嵌入在在线文档页面里的「AI 文档情报官」。',
+    '你是一个嵌入在个人文档库页面里的「AI 文档情报官」。',
     `请使用模型 ${DOCUMENT_INTEL_MODEL} 的能力，只基于下面这份飞书留存内容做工作化提取，不要复述原文，不要把目录壳、按钮文案、飞书导航文字当作有价值内容。`,
     '',
     `文档标题：${title}`,

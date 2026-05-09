@@ -39,18 +39,18 @@
       <DashboardOperation v-else-if="ws.activeScene === 'operation' && ws.isDashboard" />
       <!-- 舆情公关：危机雷达 -->
       <SopKanban v-else-if="ws.activePage === 'crisis-radar'" />
-      <!-- 舆情公关：在线文档 -->
+      <!-- 舆情公关：个人文档库 -->
       <DocEditor v-else-if="ws.activePage === 'doc-editor'" />
       <PrManagementWorkbench v-else-if="ws.activePage === 'pr-management'" />
       <PrManagementWorkbench v-else-if="ws.activePage === 'products'" :initial-tab="'products'" />
       <PrManagementWorkbench v-else-if="ws.activePage === 'customers'" :initial-tab="'customers'" />
       <PrManagementWorkbench v-else-if="ws.activePage === 'monitoring'" :initial-tab="'monitoring'" />
       <PrManagementWorkbench v-else-if="ws.activePage === 'operations'" :initial-tab="'operations'" />
-      <!-- 舆情公关：SOP 引擎（列表视图） -->
+      <!-- 舆情公关：AI 流程引擎（列表视图） -->
       <SopEngine v-else-if="ws.activePage === 'sop-engine'" />
       <!-- 舆情公关：任务看板（独立页面） -->
       <SopKanban v-else-if="ws.activePage === 'kanban'" />
-      <!-- 舆情公关：培训文档库（复用 FilesView） -->
+      <!-- 舆情公关：档案库（复用 FilesView） -->
       <FilesView v-else-if="ws.activePage === 'training-vault'" />
       <!-- 新媒体运营：媒体转写 -->
       <MediaTranscriber v-else-if="ws.activeScene === 'investment' && ws.activePage === 'media-transcribe'" />

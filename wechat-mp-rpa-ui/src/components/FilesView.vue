@@ -1,5 +1,5 @@
 ﻿<script setup>
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import GlassCard from './ui/GlassCard.vue'
 import ActionIcon from './ui/ActionIcon.vue'
 import FileListPanel from './FileListPanel.vue'
@@ -8,6 +8,12 @@ import AiCockpit from './ai/AiCockpit.vue'
 import { useWorkspaceStore } from '../stores/workspace.js'
 
 const ws = useWorkspaceStore()
+const pageTitle = computed(() => {
+  if (ws.activeScene === 'operation' && ws.activePage === 'training-vault') return '档案库'
+  if (ws.activeScene === 'operation' && ws.activePage === 'doc-editor') return '个人文档库'
+  return '个人库'
+})
+const pageKicker = computed(() => (ws.activeScene === 'operation' && ws.activePage === 'training-vault' ? 'Archive Library' : 'My Files'))
 
 const previewOpen = ref(false)
 const previewFiles = ref([])
@@ -86,8 +92,8 @@ watch(
     <GlassCard class="!p-6 card-accent-top card-accent-info">
       <div class="flex items-center justify-between mb-4">
         <div>
-          <p class="kicker">My Files</p>
-          <h2 class="section-title">个人库</h2>
+          <p class="kicker">{{ pageKicker }}</p>
+          <h2 class="section-title">{{ pageTitle }}</h2>
         </div>
         <div class="flex items-center gap-2">
           <span
