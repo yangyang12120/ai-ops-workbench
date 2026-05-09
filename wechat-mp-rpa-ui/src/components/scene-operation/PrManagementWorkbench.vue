@@ -33,10 +33,31 @@ const productStatusOptions = [
 ]
 
 const customerStatusOptions = [
-  { value: 'active', label: '合作中' },
+  { value: 'potential', label: '潜在客户' },
+  { value: 'pendingContact', label: '待联系' },
+  { value: 'pendingSign', label: '待签约' },
   { value: 'trial', label: '试用中' },
+  { value: 'signed', label: '已签约' },
+  { value: 'active', label: '合作中' },
   { value: 'pending', label: '待推进' },
   { value: 'lost', label: '已流失' },
+]
+
+const lifecycleStatusOptions = [
+  { value: 'potential', label: '潜在' },
+  { value: 'pendingContact', label: '待联系' },
+  { value: 'pendingSign', label: '待签约' },
+  { value: 'trial', label: '试用' },
+  { value: 'signed', label: '已签约' },
+  { value: 'lost', label: '流失' },
+]
+
+const usageStatusOptions = [
+  { value: 'unknown', label: '待确认' },
+  { value: 'trial', label: '试用中' },
+  { value: 'active', label: '实际使用' },
+  { value: 'idle', label: '暂未使用' },
+  { value: 'stopped', label: '已停用' },
 ]
 
 const renewalIntentOptions = [
@@ -44,6 +65,34 @@ const renewalIntentOptions = [
   { value: 'watching', label: '继续观察' },
   { value: 'risk', label: '存在风险' },
   { value: 'unknown', label: '待判断' },
+]
+
+const contractPeriodOptions = [
+  { value: 'month', label: '月度' },
+  { value: 'quarter', label: '季度' },
+  { value: 'year', label: '年度' },
+  { value: 'project', label: '项目制' },
+]
+
+const paymentStatusOptions = [
+  { value: '', label: '未设置' },
+  { value: 'unpaid', label: '待回款' },
+  { value: 'partial', label: '部分回款' },
+  { value: 'paid', label: '已回款' },
+]
+
+const salesIssueStatusOptions = [
+  { value: 'open', label: '待处理' },
+  { value: 'solving', label: '处理中' },
+  { value: 'resolved', label: '已解决' },
+  { value: 'archived', label: '已归档' },
+]
+
+const productLibrarySections = [
+  { key: 'introFileIds', title: '产品介绍资料', desc: '产品说明、演示稿、介绍文档等' },
+  { key: 'quoteFileIds', title: '报价资料', desc: '报价单、套餐表、价格说明等' },
+  { key: 'followUpFileIds', title: '客户跟进资料', desc: '跟进话术、沟通纪要、客户案例等' },
+  { key: 'issueFileIds', title: '问题与解决资料', desc: '常见异议、解决方案、复盘材料等' },
 ]
 
 const followStatusOptions = [
@@ -239,6 +288,28 @@ function showFeedback(type, text) {
   }
 }
 
+function createEmptyProductLibrary() {
+  return {
+    introFileIds: [''],
+    quoteFileIds: [''],
+    followUpFileIds: [''],
+    issueFileIds: [''],
+  }
+}
+
+function createEmptySalesIssue() {
+  return {
+    id: `issue-${nowStamp()}`,
+    title: '',
+    scenario: '',
+    customerId: '',
+    solution: '',
+    owner: '',
+    status: 'open',
+    createdAt: todayString(),
+  }
+}
+
 function createEmptyProduct() {
   return {
     id: '',
@@ -254,6 +325,9 @@ function createEmptyProduct() {
       billingCycle: 'month',
       notes: '',
     },
+    quoteFileIds: [],
+    library: createEmptyProductLibrary(),
+    salesIssues: [createEmptySalesIssue()],
   }
 }
 
@@ -261,11 +335,43 @@ function createEmptyFollowUp() {
   return {
     id: `follow-${nowStamp()}`,
     date: todayString(),
+    contactDate: todayString(),
     result: '',
+    feedback: '',
     nextStep: '',
+    nextAction: '',
     notes: '',
     owner: '',
     status: 'planned',
+    intent: '',
+    productId: '',
+  }
+}
+
+function createEmptyProductRelation(productId = '') {
+  return {
+    id: `relation-${nowStamp()}`,
+    productId,
+    lifecycleStatus: 'potential',
+    usageStatus: 'unknown',
+    trialStart: '',
+    trialEnd: '',
+    purchaseNeeds: ['product'],
+    renewalIntent: 'unknown',
+    feedback: '',
+  }
+}
+
+function createEmptyContract() {
+  return {
+    id: `contract-${nowStamp()}`,
+    productIds: [],
+    periodType: 'year',
+    startDate: todayString(),
+    endDate: '',
+    amount: '',
+    serviceItems: [''],
+    paymentStatus: '',
   }
 }
 
@@ -276,9 +382,15 @@ function createEmptyCustomer() {
     contact: '',
     phone: '',
     email: '',
+    owner: '',
+    contactName: '',
+    contactPhone: '',
     orderDate: todayString(),
     products: [],
+    productRelations: [],
+    contracts: [createEmptyContract()],
     isTrial: false,
+    trialStartDate: '',
     trialEndDate: '',
     status: 'pending',
     renewalIntent: 'unknown',
@@ -361,6 +473,85 @@ function createEmptySchedule(scheduleType = 'monitoring') {
   }
 }
 
+function ensureProductLibrary(product = {}) {
+  const library = product.library && typeof product.library === 'object' ? product.library : {}
+  const next = createEmptyProductLibrary()
+  for (const section of productLibrarySections) {
+    const values = Array.isArray(library[section.key])
+      ? library[section.key]
+      : section.key === 'quoteFileIds' && Array.isArray(product.quoteFileIds)
+        ? product.quoteFileIds
+        : []
+    next[section.key] = values.length ? [...values] : ['']
+  }
+  return next
+}
+
+function normalizeProductForDraft(product = {}) {
+  const next = {
+    ...createEmptyProduct(),
+    ...cloneDeep(product),
+  }
+  next.mainFunctions = Array.isArray(next.mainFunctions) && next.mainFunctions.length ? next.mainFunctions : ['']
+  next.price = {
+    ...createEmptyProduct().price,
+    ...(next.price || {}),
+  }
+  next.library = ensureProductLibrary(next)
+  next.quoteFileIds = normalizeTextList(next.library.quoteFileIds, [])
+  next.salesIssues = Array.isArray(next.salesIssues) && next.salesIssues.length
+    ? next.salesIssues.map((item) => ({ ...createEmptySalesIssue(), ...item }))
+    : [createEmptySalesIssue()]
+  return next
+}
+
+function normalizeCustomerRelations(customer = {}) {
+  const explicit = Array.isArray(customer.productRelations) ? customer.productRelations : []
+  if (explicit.length) return explicit
+  const products = Array.isArray(customer.products) ? customer.products : []
+  return products.map((productId) => ({
+    ...createEmptyProductRelation(productId),
+    lifecycleStatus: customer.status || (customer.isTrial ? 'trial' : 'potential'),
+    usageStatus: customer.isTrial ? 'trial' : 'unknown',
+    trialStart: customer.trialStartDate || '',
+    trialEnd: customer.trialEndDate || '',
+    renewalIntent: customer.renewalIntent || 'unknown',
+  }))
+}
+
+function normalizeCustomerForDraft(customer = {}) {
+  const next = {
+    ...createEmptyCustomer(),
+    ...cloneDeep(customer),
+  }
+  next.contact = next.contact || next.contactName || ''
+  next.phone = next.phone || next.contactPhone || ''
+  next.contactName = next.contactName || next.contact || ''
+  next.contactPhone = next.contactPhone || next.phone || ''
+  next.productRelations = normalizeCustomerRelations(next)
+    .map((item) => ({
+      ...createEmptyProductRelation(item.productId),
+      ...item,
+      purchaseNeeds: Array.isArray(item.purchaseNeeds) && item.purchaseNeeds.length ? item.purchaseNeeds : [''],
+    }))
+  next.products = [...new Set([
+    ...(Array.isArray(next.products) ? next.products : []),
+    ...next.productRelations.map((item) => item.productId).filter(Boolean),
+  ])]
+  next.contracts = Array.isArray(next.contracts) && next.contracts.length
+    ? next.contracts.map((item) => ({
+      ...createEmptyContract(),
+      ...item,
+      productIds: Array.isArray(item.productIds) ? item.productIds : [],
+      serviceItems: Array.isArray(item.serviceItems) && item.serviceItems.length ? item.serviceItems : [''],
+    }))
+    : [createEmptyContract()]
+  next.followUpRecords = Array.isArray(next.followUpRecords) && next.followUpRecords.length
+    ? next.followUpRecords.map((item) => ({ ...createEmptyFollowUp(), ...item }))
+    : [createEmptyFollowUp()]
+  return next
+}
+
 function extractItems(payload, key) {
   if (Array.isArray(payload?.data?.items)) return payload.data.items
   if (Array.isArray(payload?.[key])) return payload[key]
@@ -416,6 +607,41 @@ const filteredCustomers = computed(() =>
     const inIntent = !filters.customers.renewalIntent || item.renewalIntent === filters.customers.renewalIntent
     const inTrial = !filters.customers.trialOnly || item.isTrial
     return inKeyword && inStatus && inIntent && inTrial
+  }),
+)
+
+const productCustomerMatrix = computed(() =>
+  store.products.map((product) => {
+    const relations = store.customers
+      .map((customer) => {
+        const explicit = Array.isArray(customer.productRelations)
+          ? customer.productRelations.find((relation) => relation.productId === product.id)
+          : null
+        if (explicit) return { customer, relation: explicit }
+        if ((customer.products || []).includes(product.id)) {
+          return {
+            customer,
+            relation: {
+              lifecycleStatus: customer.status || (customer.isTrial ? 'trial' : 'potential'),
+              usageStatus: customer.isTrial ? 'trial' : 'unknown',
+              renewalIntent: customer.renewalIntent || 'unknown',
+            },
+          }
+        }
+        return null
+      })
+      .filter(Boolean)
+
+    const countBy = (predicate) => relations.filter(({ relation, customer }) => predicate(relation, customer)).length
+    return {
+      product,
+      total: relations.length,
+      signed: countBy((relation) => ['signed', 'active'].includes(relation.lifecycleStatus)),
+      trial: countBy((relation, customer) => relation.lifecycleStatus === 'trial' || relation.usageStatus === 'trial' || customer.isTrial),
+      intent: countBy((relation, customer) => ['potential', 'pendingContact', 'pendingSign'].includes(relation.lifecycleStatus) || ['interested', 'watching'].includes(relation.renewalIntent || customer.renewalIntent)),
+      pendingContact: countBy((relation) => relation.lifecycleStatus === 'pendingContact'),
+      actualUsage: countBy((relation) => ['active', 'using'].includes(relation.usageStatus)),
+    }
   }),
 )
 
@@ -811,21 +1037,23 @@ function sumScheduleShifts(schedules) {
 }
 
 function customerProductNames(customer) {
-  return (customer.products || []).map((id) => productMap.value.get(id)?.name || id).filter(Boolean)
+  const ids = [
+    ...(customer.products || []),
+    ...((customer.productRelations || []).map((item) => item.productId).filter(Boolean)),
+  ]
+  return [...new Set(ids)].map((id) => productMap.value.get(id)?.name || id).filter(Boolean)
 }
 
 function selectProduct(id) {
   selections.productId = id
   const target = store.products.find((item) => item.id === id)
-  drafts.product = target ? cloneDeep(target) : createEmptyProduct()
-  if (!drafts.product.mainFunctions?.length) drafts.product.mainFunctions = ['']
+  drafts.product = target ? normalizeProductForDraft(target) : createEmptyProduct()
 }
 
 function selectCustomer(id) {
   selections.customerId = id
   const target = store.customers.find((item) => item.id === id)
-  drafts.customer = target ? cloneDeep(target) : createEmptyCustomer()
-  if (!drafts.customer.followUpRecords?.length) drafts.customer.followUpRecords = [createEmptyFollowUp()]
+  drafts.customer = target ? normalizeCustomerForDraft(target) : createEmptyCustomer()
 }
 
 function selectStaff(id) {
@@ -933,6 +1161,10 @@ async function loadAllData() {
 
 function normalizeProductPayload() {
   const draft = cloneDeep(drafts.product)
+  const library = createEmptyProductLibrary()
+  for (const section of productLibrarySections) {
+    library[section.key] = normalizeTextList(draft.library?.[section.key], [])
+  }
   return {
     ...draft,
     name: String(draft.name || '').trim(),
@@ -945,29 +1177,75 @@ function normalizeProductPayload() {
       billingCycle: draft.price?.billingCycle || 'month',
       notes: String(draft.price?.notes || '').trim(),
     },
+    quoteFileIds: library.quoteFileIds,
+    library,
+    salesIssues: (draft.salesIssues || []).map((item) => ({
+      id: item.id || `issue-${nowStamp()}`,
+      title: String(item.title || '').trim(),
+      scenario: String(item.scenario || '').trim(),
+      customerId: String(item.customerId || '').trim(),
+      solution: String(item.solution || '').trim(),
+      owner: String(item.owner || '').trim(),
+      status: item.status || 'open',
+      createdAt: String(item.createdAt || todayString()).trim(),
+    })).filter((item) => item.title || item.scenario || item.solution || item.customerId || item.owner),
   }
 }
 
 function normalizeCustomerPayload() {
   const draft = cloneDeep(drafts.customer)
+  const productRelations = (draft.productRelations || []).map((item) => ({
+    id: item.id || `relation-${nowStamp()}`,
+    productId: String(item.productId || '').trim(),
+    lifecycleStatus: item.lifecycleStatus || draft.status || 'potential',
+    usageStatus: item.usageStatus || 'unknown',
+    trialStart: String(item.trialStart || draft.trialStartDate || '').trim(),
+    trialEnd: String(item.trialEnd || draft.trialEndDate || '').trim(),
+    purchaseNeeds: normalizeTextList(item.purchaseNeeds, []),
+    renewalIntent: item.renewalIntent || draft.renewalIntent || 'unknown',
+    feedback: String(item.feedback || '').trim(),
+  })).filter((item) => item.productId)
+  const products = [...new Set([
+    ...(draft.products || []).filter(Boolean),
+    ...productRelations.map((item) => item.productId),
+  ])]
   return {
     ...draft,
     name: String(draft.name || '').trim(),
     contact: String(draft.contact || '').trim(),
     phone: String(draft.phone || '').trim(),
     email: String(draft.email || '').trim(),
+    owner: String(draft.owner || '').trim(),
+    contactName: String(draft.contactName || draft.contact || '').trim(),
+    contactPhone: String(draft.contactPhone || draft.phone || '').trim(),
     status: draft.status || (draft.isTrial ? 'trial' : 'pending'),
     renewalIntent: draft.renewalIntent || 'unknown',
-    products: [...new Set((draft.products || []).filter(Boolean))],
+    products,
+    productRelations,
+    contracts: (draft.contracts || []).map((item) => ({
+      id: item.id || `contract-${nowStamp()}`,
+      productIds: [...new Set((item.productIds || []).filter(Boolean))],
+      periodType: item.periodType || 'year',
+      startDate: String(item.startDate || '').trim(),
+      endDate: String(item.endDate || '').trim(),
+      amount: String(item.amount ?? '').trim() === '' ? null : Number(item.amount),
+      serviceItems: normalizeTextList(item.serviceItems, []),
+      paymentStatus: item.paymentStatus || '',
+    })).filter((item) => item.productIds.length || item.startDate || item.endDate || item.amount !== null || item.serviceItems.length),
     followUpRecords: (draft.followUpRecords || []).map((item) => ({
       id: item.id || `follow-${nowStamp()}`,
       date: String(item.date || '').trim(),
+      contactDate: String(item.contactDate || item.date || '').trim(),
       result: String(item.result || '').trim(),
+      feedback: String(item.feedback || item.result || '').trim(),
       nextStep: String(item.nextStep || '').trim(),
+      nextAction: String(item.nextAction || item.nextStep || '').trim(),
       notes: String(item.notes || '').trim(),
       owner: String(item.owner || '').trim(),
       status: item.status || 'planned',
-    })).filter((item) => item.date || item.result || item.nextStep || item.notes || item.owner),
+      intent: item.intent || '',
+      productId: item.productId || '',
+    })).filter((item) => item.date || item.result || item.nextStep || item.notes || item.owner || item.feedback || item.nextAction),
   }
 }
 
@@ -1193,8 +1471,19 @@ async function deleteSchedule(kind) {
 
 function toggleCustomerProduct(productId) {
   const set = new Set(drafts.customer.products || [])
-  if (set.has(productId)) set.delete(productId)
-  else set.add(productId)
+  if (set.has(productId)) {
+    set.delete(productId)
+    drafts.customer.productRelations = (drafts.customer.productRelations || []).filter((item) => item.productId !== productId)
+    drafts.customer.contracts = (drafts.customer.contracts || []).map((contract) => ({
+      ...contract,
+      productIds: (contract.productIds || []).filter((id) => id !== productId),
+    }))
+  } else {
+    set.add(productId)
+    if (!(drafts.customer.productRelations || []).some((item) => item.productId === productId)) {
+      drafts.customer.productRelations.push(createEmptyProductRelation(productId))
+    }
+  }
   drafts.customer.products = [...set]
 }
 
@@ -1222,6 +1511,37 @@ function removeFollowUpRecord(index) {
     return
   }
   drafts.customer.followUpRecords.splice(index, 1)
+}
+
+function addSalesIssue() {
+  drafts.product.salesIssues.push(createEmptySalesIssue())
+}
+
+function removeSalesIssue(index) {
+  if (drafts.product.salesIssues.length === 1) {
+    drafts.product.salesIssues = [createEmptySalesIssue()]
+    return
+  }
+  drafts.product.salesIssues.splice(index, 1)
+}
+
+function addCustomerContract() {
+  drafts.customer.contracts.push(createEmptyContract())
+}
+
+function removeCustomerContract(index) {
+  if (drafts.customer.contracts.length === 1) {
+    drafts.customer.contracts = [createEmptyContract()]
+    return
+  }
+  drafts.customer.contracts.splice(index, 1)
+}
+
+function toggleContractProduct(contract, productId) {
+  const set = new Set(contract.productIds || [])
+  if (set.has(productId)) set.delete(productId)
+  else set.add(productId)
+  contract.productIds = [...set]
 }
 
 function addScheduleDay(kind) {
@@ -1591,6 +1911,37 @@ onMounted(() => {
 
       <section class="pr-panel pr-detail-panel">
         <template v-if="activeTab === 'products'">
+          <section class="pr-matrix">
+            <div class="pr-block__head">
+              <div>
+                <p class="pr-section-kicker">Product Customer Matrix</p>
+                <h3>产品客户矩阵</h3>
+              </div>
+              <span class="pr-section-tag">{{ productCustomerMatrix.length }} 个产品</span>
+            </div>
+            <div class="pr-matrix__table">
+              <div class="pr-matrix__row pr-matrix__row--head">
+                <span>产品</span>
+                <span>客户</span>
+                <span>签约</span>
+                <span>试用</span>
+                <span>意向</span>
+                <span>待联系</span>
+                <span>实际使用</span>
+              </div>
+              <div v-for="row in productCustomerMatrix" :key="row.product.id" class="pr-matrix__row">
+                <strong>{{ row.product.name }}</strong>
+                <span>{{ row.total }}</span>
+                <span>{{ row.signed }}</span>
+                <span>{{ row.trial }}</span>
+                <span>{{ row.intent }}</span>
+                <span>{{ row.pendingContact }}</span>
+                <span>{{ row.actualUsage }}</span>
+              </div>
+              <div v-if="!productCustomerMatrix.length" class="pr-empty pr-empty--compact">创建产品后自动生成矩阵。</div>
+            </div>
+          </section>
+
           <div class="pr-detail-head">
             <div>
               <p class="pr-section-kicker">Structured Form</p>
@@ -1653,6 +2004,60 @@ onMounted(() => {
               <label class="pr-field"><span>价格备注</span><input v-model="drafts.product.price.notes" class="pr-input" type="text" placeholder="例如：含基础服务包" /></label>
             </div>
           </div>
+
+          <div class="pr-block">
+            <div class="pr-block__head">
+              <div>
+                <h3>产品资料库</h3>
+                <p class="pr-block__hint">先用文件 ID / 文件链接占位，后续可接上传与档案库。</p>
+              </div>
+              <span class="pr-section-tag">4 类资料</span>
+            </div>
+            <div class="pr-material-grid">
+              <article v-for="section in productLibrarySections" :key="section.key" class="pr-material-card">
+                <div class="pr-block__head">
+                  <div>
+                    <strong>{{ section.title }}</strong>
+                    <p>{{ section.desc }}</p>
+                  </div>
+                  <span class="pr-section-tag">{{ normalizeTextList(drafts.product.library?.[section.key], []).length }}</span>
+                </div>
+                <div class="pr-repeater">
+                  <div v-for="(fileId, index) in drafts.product.library[section.key]" :key="`${section.key}-${index}`" class="pr-inline-row">
+                    <input v-model="drafts.product.library[section.key][index]" class="pr-input" type="text" placeholder="填写文件 ID 或链接" />
+                    <button type="button" class="pr-icon-btn" @click="removeListRow(drafts.product.library, section.key, index)">移除</button>
+                  </div>
+                </div>
+                <button type="button" class="pr-link-btn" @click="addListRow(drafts.product.library, section.key)">新增资料</button>
+              </article>
+            </div>
+          </div>
+
+          <div class="pr-block">
+            <div class="pr-block__head">
+              <h3>销售问题与解决方案</h3>
+              <button type="button" class="pr-link-btn" @click="addSalesIssue">新增问题</button>
+            </div>
+            <div class="pr-stack">
+              <article v-for="(issue, index) in drafts.product.salesIssues" :key="issue.id || index" class="pr-card-sub">
+                <div class="pr-block__head">
+                  <strong>问题 {{ index + 1 }}</strong>
+                  <button type="button" class="pr-icon-btn" @click="removeSalesIssue(index)">移除</button>
+                </div>
+                <div class="pr-form-grid">
+                  <label class="pr-field"><span>问题标题</span><input v-model="issue.title" class="pr-input" type="text" placeholder="客户常问的问题或异议" /></label>
+                  <label class="pr-field"><span>关联客户</span><input v-model="issue.customerId" class="pr-input" type="text" placeholder="客户 ID / 名称" /></label>
+                  <label class="pr-field"><span>负责人</span><input v-model="issue.owner" class="pr-input" type="text" placeholder="负责人" /></label>
+                  <label class="pr-field">
+                    <span>状态</span>
+                    <select v-model="issue.status" class="pr-input"><option v-for="item in salesIssueStatusOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
+                  </label>
+                </div>
+                <label class="pr-field"><span>场景</span><input v-model="issue.scenario" class="pr-input" type="text" placeholder="出现在哪类客户/哪类沟通场景" /></label>
+                <label class="pr-field"><span>解决方案</span><textarea v-model="issue.solution" class="pr-input pr-textarea" rows="2" placeholder="沉淀可复用的解决口径、材料或动作" /></label>
+              </article>
+            </div>
+          </div>
         </template>
 
         <template v-else-if="activeTab === 'customers'">
@@ -1674,6 +2079,7 @@ onMounted(() => {
             <label class="pr-field"><span>联系人</span><input v-model="drafts.customer.contact" class="pr-input" type="text" placeholder="联系人姓名" /></label>
             <label class="pr-field"><span>联系电话</span><input v-model="drafts.customer.phone" class="pr-input" type="text" placeholder="联系电话" /></label>
             <label class="pr-field"><span>联系邮箱</span><input v-model="drafts.customer.email" class="pr-input" type="email" placeholder="联系人邮箱" /></label>
+            <label class="pr-field"><span>客户负责人</span><input v-model="drafts.customer.owner" class="pr-input" type="text" placeholder="内部负责人" /></label>
             <label class="pr-field"><span>下单日期</span><input v-model="drafts.customer.orderDate" class="pr-input" type="date" /></label>
             <label class="pr-field">
               <span>合作状态</span>
@@ -1683,6 +2089,7 @@ onMounted(() => {
               <span>续费意向</span>
               <select v-model="drafts.customer.renewalIntent" class="pr-input"><option v-for="item in renewalIntentOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
             </label>
+            <label class="pr-field"><span>试用开始</span><input v-model="drafts.customer.trialStartDate" class="pr-input" type="date" /></label>
             <label class="pr-field"><span>试用到期</span><input v-model="drafts.customer.trialEndDate" class="pr-input" type="date" /></label>
           </div>
 
@@ -1693,7 +2100,7 @@ onMounted(() => {
 
           <div class="pr-block">
             <div class="pr-block__head">
-              <h3>已购产品</h3>
+              <h3>关联产品</h3>
               <span class="pr-section-tag">{{ drafts.customer.products.length }} 项</span>
             </div>
             <div class="pr-chip-grid">
@@ -1708,6 +2115,80 @@ onMounted(() => {
                 {{ product.name }}
               </button>
               <div v-if="!store.products.length" class="pr-empty pr-empty--compact">请先创建产品后再关联客户。</div>
+            </div>
+          </div>
+
+          <div class="pr-block" v-if="drafts.customer.productRelations.length">
+            <div class="pr-block__head">
+              <h3>产品生命周期</h3>
+              <span class="pr-section-tag">{{ drafts.customer.productRelations.length }} 条关系</span>
+            </div>
+            <div class="pr-stack">
+              <article v-for="relation in drafts.customer.productRelations" :key="relation.id || relation.productId" class="pr-card-sub">
+                <div class="pr-block__head">
+                  <strong>{{ productMap.get(relation.productId)?.name || relation.productId || '未选择产品' }}</strong>
+                  <span class="pr-section-tag">{{ relation.usageStatus || 'unknown' }}</span>
+                </div>
+                <div class="pr-form-grid">
+                  <label class="pr-field">
+                    <span>生命周期</span>
+                    <select v-model="relation.lifecycleStatus" class="pr-input"><option v-for="item in lifecycleStatusOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
+                  </label>
+                  <label class="pr-field">
+                    <span>使用状态</span>
+                    <select v-model="relation.usageStatus" class="pr-input"><option v-for="item in usageStatusOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
+                  </label>
+                  <label class="pr-field"><span>试用开始</span><input v-model="relation.trialStart" class="pr-input" type="date" /></label>
+                  <label class="pr-field"><span>试用结束</span><input v-model="relation.trialEnd" class="pr-input" type="date" /></label>
+                  <label class="pr-field">
+                    <span>续费意向</span>
+                    <select v-model="relation.renewalIntent" class="pr-input"><option v-for="item in renewalIntentOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
+                  </label>
+                  <label class="pr-field"><span>购买诉求</span><input v-model="relation.purchaseNeeds[0]" class="pr-input" type="text" placeholder="例如：产品、服务、续费、增购" /></label>
+                </div>
+                <label class="pr-field"><span>客户反馈</span><textarea v-model="relation.feedback" class="pr-input pr-textarea" rows="2" placeholder="记录实际使用反馈、意向或阻碍" /></label>
+              </article>
+            </div>
+          </div>
+
+          <div class="pr-block">
+            <div class="pr-block__head">
+              <h3>合同与服务项</h3>
+              <button type="button" class="pr-link-btn" @click="addCustomerContract">新增合同</button>
+            </div>
+            <div class="pr-stack">
+              <article v-for="(contract, index) in drafts.customer.contracts" :key="contract.id || index" class="pr-card-sub">
+                <div class="pr-block__head">
+                  <strong>合同 {{ index + 1 }}</strong>
+                  <button type="button" class="pr-icon-btn" @click="removeCustomerContract(index)">移除</button>
+                </div>
+                <div class="pr-chip-grid pr-chip-grid--dense">
+                  <button
+                    v-for="product in store.products"
+                    :key="`${contract.id}-${product.id}`"
+                    type="button"
+                    class="pr-chip"
+                    :class="{ 'is-active': contract.productIds.includes(product.id) }"
+                    @click="toggleContractProduct(contract, product.id)"
+                  >
+                    {{ product.name }}
+                  </button>
+                </div>
+                <div class="pr-form-grid">
+                  <label class="pr-field">
+                    <span>周期类型</span>
+                    <select v-model="contract.periodType" class="pr-input"><option v-for="item in contractPeriodOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
+                  </label>
+                  <label class="pr-field"><span>合同金额</span><input v-model="contract.amount" class="pr-input" type="number" min="0" placeholder="金额" /></label>
+                  <label class="pr-field"><span>开始日期</span><input v-model="contract.startDate" class="pr-input" type="date" /></label>
+                  <label class="pr-field"><span>结束日期</span><input v-model="contract.endDate" class="pr-input" type="date" /></label>
+                  <label class="pr-field">
+                    <span>回款状态</span>
+                    <select v-model="contract.paymentStatus" class="pr-input"><option v-for="item in paymentStatusOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
+                  </label>
+                  <label class="pr-field"><span>服务项</span><input v-model="contract.serviceItems[0]" class="pr-input" type="text" placeholder="例如：系统使用、舆情服务、培训支持" /></label>
+                </div>
+              </article>
             </div>
           </div>
 
@@ -1729,9 +2210,21 @@ onMounted(() => {
                     <span>跟进状态</span>
                     <select v-model="record.status" class="pr-input"><option v-for="item in followStatusOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
                   </label>
+                  <label class="pr-field">
+                    <span>关联产品</span>
+                    <select v-model="record.productId" class="pr-input">
+                      <option value="">不指定</option>
+                      <option v-for="product in store.products" :key="product.id" :value="product.id">{{ product.name }}</option>
+                    </select>
+                  </label>
+                  <label class="pr-field">
+                    <span>意向判断</span>
+                    <select v-model="record.intent" class="pr-input"><option v-for="item in renewalIntentOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
+                  </label>
                   <label class="pr-field"><span>跟进结果</span><input v-model="record.result" class="pr-input" type="text" placeholder="本次沟通结果" /></label>
                 </div>
                 <label class="pr-field"><span>下一步计划</span><input v-model="record.nextStep" class="pr-input" type="text" placeholder="下一步动作与计划时间" /></label>
+                <label class="pr-field"><span>客户反馈</span><input v-model="record.feedback" class="pr-input" type="text" placeholder="客户原话、顾虑或需求" /></label>
                 <label class="pr-field"><span>备注</span><textarea v-model="record.notes" class="pr-input pr-textarea" rows="2" placeholder="补充背景、风险和机会点" /></label>
               </article>
             </div>
@@ -2615,6 +3108,14 @@ onMounted(() => {
   color: var(--text-primary, #1e2329);
 }
 
+.pr-block__hint,
+.pr-material-card p {
+  margin: 4px 0 0;
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
 .pr-block__head--compact {
   margin-top: 2px;
 }
@@ -2653,6 +3154,61 @@ onMounted(() => {
 .pr-chip--ghost {
   background: rgba(15, 159, 110, 0.12);
   color: #0f9f6e;
+}
+
+.pr-matrix {
+  padding: 18px;
+  border-radius: 22px;
+  border: 1px solid rgba(15, 159, 110, 0.12);
+  background:
+    radial-gradient(circle at top right, rgba(15, 159, 110, 0.12), transparent 34%),
+    rgba(255, 255, 255, 0.74);
+}
+
+.pr-matrix__table {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  overflow-x: auto;
+}
+
+.pr-matrix__row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.6fr) repeat(6, minmax(70px, 0.7fr));
+  min-width: 760px;
+  gap: 8px;
+  align-items: center;
+  padding: 11px 12px;
+  border-radius: 16px;
+  background: rgba(248, 250, 252, 0.88);
+  color: var(--text-secondary, #5e6673);
+  font-size: 13px;
+}
+
+.pr-matrix__row strong {
+  color: var(--text-primary, #1e2329);
+}
+
+.pr-matrix__row--head {
+  background: rgba(15, 159, 110, 0.1);
+  color: #0f766e;
+  font-weight: 800;
+}
+
+.pr-material-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pr-material-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 20px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(248, 250, 252, 0.82);
 }
 
 .pr-toggle {
@@ -2735,6 +3291,10 @@ onMounted(() => {
   .pr-list-panel {
     position: static;
   }
+
+  .pr-material-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 767px) {
@@ -2779,6 +3339,10 @@ onMounted(() => {
 
   .pr-workbench__single-copy h1 {
     font-size: 30px;
+  }
+
+  .pr-matrix__row {
+    min-width: 680px;
   }
 }
 </style>
