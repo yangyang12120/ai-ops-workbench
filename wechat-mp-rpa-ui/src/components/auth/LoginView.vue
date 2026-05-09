@@ -126,7 +126,16 @@
               </span>
               <span class="lv__checkbox-label">记住密码</span>
             </label>
+            <button type="button" class="lv__help-link" @click="showRecoveryHint = !showRecoveryHint">
+              无法登录？
+            </button>
           </div>
+
+          <Transition name="lv-head-desc">
+            <div v-if="showRecoveryHint" class="lv__recovery-hint">
+              请联系管理员重置账号或确认当前场景权限；为安全起见，页面不直接找回密码。
+            </div>
+          </Transition>
 
           <!-- 错误提示 -->
           <Transition name="lv-err">
@@ -151,7 +160,7 @@
           </button>
         </form>
 
-        <p class="lv__footer">Content Ops Studio · 内容运营与发布平台</p>
+        <p class="lv__footer">XY Workspace · 内容运营工作台</p>
       </div>
     </div>
   </div>
@@ -167,6 +176,7 @@ const username = ref('')
 const password = ref('')
 const rememberMe = ref(false)
 const showPwd = ref(false)
+const showRecoveryHint = ref(false)
 const loading = ref(false)
 const errorMsg = ref('')
 const selectedScene = ref('operation')
@@ -524,14 +534,14 @@ async function handleLogin() {
   background: transparent;
   cursor: pointer;
   font-size: 13px;
-  font-weight: 700;
-  color: #848e9c;
+  font-weight: 500;
+  color: #6b7280;
   font-family: inherit;
   transition: color 0.25s ease;
   position: relative;
   z-index: 1;
 }
-.lv__scene-tab:hover { color: #5e6673; }
+.lv__scene-tab:hover { color: #334155; background: rgba(255, 255, 255, 0.46); }
 .lv__scene-tab--active { color: #fff; }
 
 /* 滑动指示条 */
@@ -627,7 +637,13 @@ async function handleLogin() {
 .lv__eye svg { width: 16px; height: 16px; }
 
 /* ── 记住密码 ─────────────────────────────────────────── */
-.lv__remember { display: flex; align-items: center; margin-top: -4px; }
+.lv__remember {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: -4px;
+}
 .lv__checkbox-wrap {
   display: flex;
   align-items: center;
@@ -663,6 +679,31 @@ async function handleLogin() {
 }
 .lv__checkbox-wrap input[type="checkbox"]:checked ~ .lv__checkbox-box svg { opacity: 1; transform: scale(1); }
 .lv__checkbox-label { font-size: 14px; color: var(--text-secondary); font-weight: 500; }
+
+.lv__help-link {
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary, #848e9c);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 4px 0;
+  transition: color 0.18s ease;
+}
+.lv__help-link:hover {
+  color: var(--brand, #0ecb81);
+}
+.lv__recovery-hint {
+  margin-top: -2px;
+  padding: 10px 12px;
+  border: 1px solid rgba(14, 203, 129, 0.14);
+  border-radius: 12px;
+  background: rgba(14, 203, 129, 0.055);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
 
 /* ── 错误提示 ─────────────────────────────────────────── */
 .lv__error {
@@ -712,7 +753,7 @@ async function handleLogin() {
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ── 底部说明 ─────────────────────────────────────────── */
-.lv__footer { text-align: center; font-size: 12px; color: #b7bdc6; margin: 20px 0 0; }
+.lv__footer { text-align: center; font-size: 12px; color: #9aa3af; margin: 20px 0 0; }
 
 /* ── 响应式 ──────────────────────────────────────────── */
 @media (max-width: 1023px) {

@@ -140,7 +140,12 @@
               </div>
             </article>
             <Transition name="fade">
-              <p v-if="!store.templates.length" class="text-xs text-center py-6 text-disabled">暂无模板</p>
+              <EmptyState
+                v-if="!store.templates.length"
+                compact
+                title="还没有标题模板"
+                description="先输入主题并生成一次内容，后续可沉淀为可复用模板。"
+              />
             </Transition>
           </div>
         </GlassCard>
@@ -303,7 +308,12 @@
             <a v-if="run.screenshotPath" :href="run.screenshotPath" target="_blank" rel="noreferrer" class="text-yellow-400 mt-0.5 inline-block hover:underline">查看截图</a>
           </article>
           <Transition name="fade">
-            <p v-if="!store.history.length" class="text-xs text-center py-6 text-disabled">暂无记录</p>
+            <EmptyState
+              v-if="!store.history.length"
+              compact
+              title="还没有运行追踪"
+              description="完成选题生成或批量队列后，运行状态会自动留存在这里。"
+            />
           </Transition>
         </div>
       </GlassCard>
@@ -314,6 +324,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import GlassCard from './ui/GlassCard.vue'
+import EmptyState from './ui/EmptyState.vue'
 import StatusBadge from './ui/StatusBadge.vue'
 import { useAppStore } from '../stores/app.js'
 
