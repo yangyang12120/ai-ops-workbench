@@ -3202,6 +3202,7 @@ const prResourceConfigs = {
     idPrefix: "schedule",
   },
 };
+const attendanceReportsFileName = "attendance-reports.json";
 let prManagementDirPromise;
 
 // 飞书开放平台配置
@@ -6990,6 +6991,201 @@ function scheduleRowsToCsv(rows) {
   return `\uFEFF${rows.map((row) => row.map(csvEscape).join(",")).join("\r\n")}\r\n`;
 }
 
+function normalizeMonth(value) {
+  const text = ensureString(value);
+  return /^\d{4}-\d{2}$/.test(text) ? text : new Date().toISOString().slice(0, 7);
+}
+
+function toFiniteNumber(value, fallback = 0) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : fallback;
+}
+
+function countLegalWorkDays(month) {
+  const normalized = normalizeMonth(month);
+  const [year, monthNumber] = normalized.split("-").map((item) => Number(item));
+  const date = new Date(Date.UTC(year, monthNumber - 1, 1));
+  let count = 0;
+  while (date.getUTCMonth() === monthNumber - 1) {
+    const day = date.getUTCDay();
+    if (day !== 0 && day !== 6) count += 1;
+    date.setUTCDate(date.getUTCDate() + 1);
+  }
+  return count;
+}
+
+async function attendanceReportsPath() {
+  const targetDir = await ensurePrManagementDir();
+  return path.join(targetDir, attendanceReportsFileName);
+}
+
+function normalizeAttendanceRow(row, context = {}) {
+  const source = ensureObject(row, {});
+  const legalWorkDays = toFiniteNumber(source.legalWorkDays, context.legalWorkDays || 0);
+  const scheduledDays = toFiniteNumber(source.scheduledDays, 0);
+  const actualDays = toFiniteNumber(source.actualDays, scheduledDays);
+  return {
+    id: ensureString(source.id) || `attendance-row-${ensureString(source.staffId) || context.index || 0}`,
+    staffId: ensureString(source.staffId),
+    name: ensureString(source.name),
+    position: ensureString(source.position),
+    scheduledDays,
+    scheduledShifts: toFiniteNumber(source.scheduledShifts, 0),
+    actualDays,
+    restDays: Math.max(0, toFiniteNumber(source.restDays, legalWorkDays - actualDays)),
+    legalWorkDays,
+    lateCount: toFiniteNumber(source.lateCount, 0),
+    absenceCount: toFiniteNumber(source.absenceCount, 0),
+    leaveDays: toFiniteNumber(source.leaveDays, 0),
+    notes: ensureString(source.notes),
+  };
+}
+
+function normalizeAttendanceReport(report) {
+  const source = ensureObject(report, {});
+  const month = normalizeMonth(source.month);
+  const legalWorkDays = toFiniteNumber(source.legalWorkDays, countLegalWorkDays(month));
+  const rows = ensureArray(source.rows).map((row, index) => normalizeAttendanceRow(row, { legalWorkDays, index }));
+  const now = new Date().toISOString();
+  return {
+    id: ensureString(source.id) || `attendance-${month}`,
+    month,
+    legalWorkDays,
+    generatedAt: ensureString(source.generatedAt) || now,
+    updatedAt: ensureString(source.updatedAt) || now,
+    rows,
+  };
+}
+
+async function readAttendanceReports() {
+  const filePath = await attendanceReportsPath();
+  try {
+    const raw = await fs.readFile(filePath, "utf-8");
+    const parsed = JSON.parse(raw);
+    const reports = ensureArray(parsed?.reports).map((item) => normalizeAttendanceReport(item));
+    return {
+      reports,
+      lastUpdated: ensureString(parsed?.lastUpdated),
+    };
+  } catch (error) {
+    if (error?.code === "ENOENT") {
+      return { reports: [], lastUpdated: null };
+    }
+    throw error;
+  }
+}
+
+async function writeAttendanceReports(reports) {
+  const filePath = await attendanceReportsPath();
+  const payload = {
+    reports: ensureArray(reports).map((item) => ({
+      ...normalizeAttendanceReport(item),
+      updatedAt: new Date().toISOString(),
+    })),
+    lastUpdated: new Date().toISOString(),
+  };
+  await fs.writeFile(filePath, JSON.stringify(payload, null, 2), "utf-8");
+  return payload;
+}
+
+function monthMatchesDate(dateText, month) {
+  return ensureString(dateText).startsWith(`${normalizeMonth(month)}-`);
+}
+
+function collectScheduledStatsForStaff(staff, schedules, month) {
+  const dates = new Set();
+  let scheduledShifts = 0;
+  const staffId = ensureString(staff?.id);
+  const staffName = ensureString(staff?.name);
+  for (const schedule of ensureArray(schedules)) {
+    const days = ensureArray(schedule?.days).length ? ensureArray(schedule.days) : ensureArray(schedule?.shifts);
+    for (const day of days) {
+      if (!monthMatchesDate(day?.date, month)) continue;
+      for (const shift of ensureArray(day?.shifts)) {
+        const shiftStaffId = ensureString(shift?.staffId);
+        const shiftStaffName = ensureString(shift?.staffName || shift?.staff);
+        if ((staffId && shiftStaffId === staffId) || (staffName && shiftStaffName === staffName)) {
+          dates.add(ensureString(day.date));
+          scheduledShifts += 1;
+        }
+      }
+    }
+  }
+  return { scheduledDays: dates.size, scheduledShifts };
+}
+
+function generateAttendanceReportFromData({ month, staff, schedules, existingReport }) {
+  const normalizedMonth = normalizeMonth(month);
+  const legalWorkDays = countLegalWorkDays(normalizedMonth);
+  const existingRows = new Map(ensureArray(existingReport?.rows).map((row) => [ensureString(row.staffId) || ensureString(row.name), row]));
+  const rows = ensureArray(staff).map((member, index) => {
+    const key = ensureString(member?.id) || ensureString(member?.name);
+    const existing = existingRows.get(key) || {};
+    const scheduled = collectScheduledStatsForStaff(member, schedules, normalizedMonth);
+    const memberAttendance = ensureObject(member?.attendance, {});
+    const sameMonth = ensureString(memberAttendance.month) === normalizedMonth;
+    const fallbackActual = sameMonth ? toFiniteNumber(memberAttendance.actualDays, scheduled.scheduledDays) : scheduled.scheduledDays;
+    return normalizeAttendanceRow({
+      ...existing,
+      id: ensureString(existing.id) || `attendance-${normalizedMonth}-${key || index}`,
+      staffId: ensureString(member?.id),
+      name: ensureString(member?.name),
+      position: ensureString(member?.position),
+      scheduledDays: scheduled.scheduledDays,
+      scheduledShifts: scheduled.scheduledShifts,
+      actualDays: existing.actualDays ?? fallbackActual,
+      restDays: existing.restDays ?? Math.max(0, legalWorkDays - fallbackActual),
+      legalWorkDays,
+      lateCount: existing.lateCount ?? (sameMonth ? memberAttendance.lateCount : 0),
+      absenceCount: existing.absenceCount ?? (sameMonth ? memberAttendance.absenceCount : 0),
+      leaveDays: existing.leaveDays ?? (sameMonth ? memberAttendance.leaveDays : 0),
+      notes: existing.notes,
+    }, { legalWorkDays, index });
+  });
+  return normalizeAttendanceReport({
+    ...(existingReport || {}),
+    id: `attendance-${normalizedMonth}`,
+    month: normalizedMonth,
+    legalWorkDays,
+    generatedAt: existingReport?.generatedAt || new Date().toISOString(),
+    rows,
+  });
+}
+
+async function handleAttendanceGet(req, res) {
+  const month = normalizeMonth(req.query?.month);
+  const payload = await readAttendanceReports();
+  const report = payload.reports.find((item) => item.month === month) || null;
+  res.json({ ok: true, data: { report, lastUpdated: payload.lastUpdated }, report, lastUpdated: payload.lastUpdated });
+}
+
+async function handleAttendanceGenerate(req, res) {
+  const month = normalizeMonth(req.body?.month || req.query?.month);
+  const [attendancePayload, staffPayload, schedulePayload] = await Promise.all([
+    readAttendanceReports(),
+    readPrCollection("staff"),
+    readPrCollection("schedule"),
+  ]);
+  const existingReport = attendancePayload.reports.find((item) => item.month === month) || null;
+  const report = generateAttendanceReportFromData({
+    month,
+    staff: staffPayload.staff || staffPayload.items || [],
+    schedules: schedulePayload.schedules || [],
+    existingReport,
+  });
+  const reports = [report, ...attendancePayload.reports.filter((item) => item.month !== month)];
+  const nextPayload = await writeAttendanceReports(reports);
+  res.status(201).json({ ok: true, data: { report, lastUpdated: nextPayload.lastUpdated }, report, lastUpdated: nextPayload.lastUpdated });
+}
+
+async function handleAttendanceSave(req, res) {
+  const report = normalizeAttendanceReport(req.body?.report || req.body);
+  const payload = await readAttendanceReports();
+  const reports = [report, ...payload.reports.filter((item) => item.month !== report.month)];
+  const nextPayload = await writeAttendanceReports(reports);
+  res.json({ ok: true, data: { report, lastUpdated: nextPayload.lastUpdated }, report, lastUpdated: nextPayload.lastUpdated });
+}
+
 async function handleScheduleExport(req, res) {
   const weekStart = ensureString(req.query?.weekStart);
   const scheduleType = ensureString(req.query?.type, "monitoring") || "monitoring";
@@ -7123,6 +7319,30 @@ app.get("/api/pr/schedule", async (req, res) => {
 app.get("/api/pr/schedule/export", async (req, res) => {
   try {
     await handleScheduleExport(req, res);
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.get("/api/pr/attendance", async (req, res) => {
+  try {
+    await handleAttendanceGet(req, res);
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.post("/api/pr/attendance", async (req, res) => {
+  try {
+    await handleAttendanceSave(req, res);
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.post("/api/pr/attendance/generate", async (req, res) => {
+  try {
+    await handleAttendanceGenerate(req, res);
   } catch (err) {
     res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
   }

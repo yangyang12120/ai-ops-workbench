@@ -89,6 +89,14 @@ const salesIssueStatusOptions = [
   { value: 'archived', label: '已归档' },
 ]
 
+const staffIssueTypeOptions = [
+  { value: 'quality', label: '质量问题' },
+  { value: 'attendance', label: '考勤异常' },
+  { value: 'collaboration', label: '协作问题' },
+  { value: 'process', label: '流程问题' },
+  { value: 'other', label: '其他' },
+]
+
 const productLibrarySections = [
   { key: 'introFileIds', title: '产品介绍资料', desc: '产品说明、演示稿、介绍文档等' },
   { key: 'quoteFileIds', title: '报价资料', desc: '报价单、套餐表、价格说明等' },
@@ -167,6 +175,7 @@ const store = reactive({
     customers: null,
     staff: null,
     schedule: null,
+    attendance: null,
   },
 })
 
@@ -199,6 +208,13 @@ const drafts = reactive({
   staff: createEmptyStaff(),
   monitoringSchedule: createEmptySchedule('monitoring'),
   operationsSchedule: createEmptySchedule('operations'),
+  attendanceReport: createEmptyAttendanceReport(currentMonthString()),
+})
+
+const attendanceControls = reactive({
+  month: currentMonthString(),
+  loading: false,
+  saving: false,
 })
 
 function cloneDeep(value) {
@@ -417,7 +433,11 @@ function createEmptyStaff() {
     position: '',
     department: '',
     entryDate: todayString(),
+    probationDate: '',
     status: 'active',
+    strengths: [''],
+    focusAreas: [''],
+    capableModules: [''],
     workStatus: {
       currentFocus: '',
       currentProjects: [''],
@@ -443,6 +463,18 @@ function createEmptyStaff() {
       absenceCount: 0,
       leaveDays: 0,
     },
+    direction: {
+      personalWish: '',
+      managerExpectation: '',
+      nextReviewDate: '',
+    },
+    onboarding: {
+      trainingStatus: '',
+      adaptationStatus: '',
+      abilityMatch: '',
+      proposedRole: '',
+    },
+    issues: [createEmptyStaffIssue()],
     promotion: {
       currentLevel: '',
       targetLevel: '',
@@ -450,6 +482,29 @@ function createEmptyStaff() {
       nextReview: '',
       requirements: [''],
     },
+  }
+}
+
+function createEmptyStaffIssue() {
+  return {
+    id: `staff-issue-${nowStamp()}`,
+    date: todayString(),
+    type: 'quality',
+    description: '',
+    impact: '',
+    resolution: '',
+    performanceImpact: '',
+  }
+}
+
+function createEmptyAttendanceReport(month = currentMonthString()) {
+  return {
+    id: `attendance-${month}`,
+    month,
+    legalWorkDays: 0,
+    generatedAt: '',
+    updatedAt: '',
+    rows: [],
   }
 }
 
@@ -633,6 +688,79 @@ function normalizeCustomerForDraft(customer = {}) {
   next.followUpRecords = Array.isArray(next.followUpRecords) && next.followUpRecords.length
     ? next.followUpRecords.map((item) => ({ ...createEmptyFollowUp(), ...item }))
     : [createEmptyFollowUp()]
+  return next
+}
+
+function normalizeStaffForDraft(staff = {}) {
+  const empty = createEmptyStaff()
+  const next = {
+    ...empty,
+    ...cloneDeep(staff),
+  }
+  next.workStatus = {
+    ...empty.workStatus,
+    ...(next.workStatus || {}),
+    currentProjects: Array.isArray(next.workStatus?.currentProjects) && next.workStatus.currentProjects.length
+      ? next.workStatus.currentProjects
+      : [''],
+  }
+  next.performance = {
+    ...empty.performance,
+    ...(next.performance || {}),
+    metrics: {
+      ...empty.performance.metrics,
+      ...(next.performance?.metrics || {}),
+    },
+  }
+  next.attendance = {
+    ...empty.attendance,
+    ...(next.attendance || {}),
+  }
+  next.promotion = {
+    ...empty.promotion,
+    ...(next.promotion || {}),
+    requirements: Array.isArray(next.promotion?.requirements) && next.promotion.requirements.length
+      ? next.promotion.requirements
+      : [''],
+  }
+  next.strengths = Array.isArray(next.strengths) && next.strengths.length ? next.strengths : ['']
+  next.focusAreas = Array.isArray(next.focusAreas) && next.focusAreas.length ? next.focusAreas : ['']
+  next.capableModules = Array.isArray(next.capableModules) && next.capableModules.length ? next.capableModules : ['']
+  next.direction = {
+    ...empty.direction,
+    ...(next.direction || {}),
+  }
+  next.onboarding = {
+    ...empty.onboarding,
+    ...(next.onboarding || {}),
+  }
+  next.issues = Array.isArray(next.issues) && next.issues.length
+    ? next.issues.map((item) => ({ ...createEmptyStaffIssue(), ...item }))
+    : [createEmptyStaffIssue()]
+  return next
+}
+
+function normalizeAttendanceReportForDraft(report = {}, month = attendanceControls?.month || currentMonthString()) {
+  const next = {
+    ...createEmptyAttendanceReport(month),
+    ...cloneDeep(report || {}),
+  }
+  next.month = next.month || month
+  next.rows = Array.isArray(next.rows) ? next.rows.map((row, index) => ({
+    id: row.id || `attendance-row-${index}-${nowStamp()}`,
+    staffId: row.staffId || '',
+    name: row.name || '',
+    position: row.position || '',
+    scheduledDays: Number(row.scheduledDays || 0),
+    scheduledShifts: Number(row.scheduledShifts || 0),
+    actualDays: Number(row.actualDays || 0),
+    restDays: Number(row.restDays || 0),
+    legalWorkDays: Number(row.legalWorkDays || next.legalWorkDays || 0),
+    lateCount: Number(row.lateCount || 0),
+    absenceCount: Number(row.absenceCount || 0),
+    leaveDays: Number(row.leaveDays || 0),
+    notes: row.notes || '',
+  })) : []
   return next
 }
 
@@ -1146,9 +1274,7 @@ function selectCustomer(id) {
 function selectStaff(id) {
   selections.staffId = id
   const target = store.staff.find((item) => item.id === id)
-  drafts.staff = target ? cloneDeep(target) : createEmptyStaff()
-  if (!drafts.staff.workStatus?.currentProjects?.length) drafts.staff.workStatus.currentProjects = ['']
-  if (!drafts.staff.promotion?.requirements?.length) drafts.staff.promotion.requirements = ['']
+  drafts.staff = target ? normalizeStaffForDraft(target) : createEmptyStaff()
 }
 
 function selectSchedule(kind, id) {
@@ -1226,6 +1352,12 @@ async function loadResource(kind) {
     store.lastUpdated.staff = payload?.data?.lastUpdated || payload?.lastUpdated || null
     return
   }
+  if (kind === 'attendance') {
+    const payload = await requestJson(`/api/pr/attendance?month=${encodeURIComponent(attendanceControls.month)}`)
+    drafts.attendanceReport = normalizeAttendanceReportForDraft(payload?.data?.report || payload?.report || null, attendanceControls.month)
+    store.lastUpdated.attendance = payload?.data?.lastUpdated || payload?.lastUpdated || null
+    return
+  }
   const payload = await requestJson('/api/pr/schedule')
   store.schedules = extractItems(payload, 'schedules')
   store.lastUpdated.schedule = payload?.data?.lastUpdated || payload?.lastUpdated || null
@@ -1236,6 +1368,7 @@ async function loadAllData() {
   try {
     await Promise.all([loadResource('products'), loadResource('customers'), loadResource('staff'), loadResource('schedule')])
     ensureSelections()
+    await loadResource('attendance')
   } catch (error) {
     showFeedback('error', error.message || '加载失败，请稍后重试')
   } finally {
@@ -1340,7 +1473,11 @@ function normalizeStaffPayload() {
     name: String(draft.name || '').trim(),
     position: String(draft.position || '').trim(),
     department: String(draft.department || '').trim(),
+    probationDate: String(draft.probationDate || '').trim(),
     status: draft.status || 'active',
+    strengths: normalizeTextList(draft.strengths, []),
+    focusAreas: normalizeTextList(draft.focusAreas, []),
+    capableModules: normalizeTextList(draft.capableModules, []),
     workStatus: {
       currentFocus: String(draft.workStatus?.currentFocus || '').trim(),
       currentProjects: normalizeTextList(draft.workStatus?.currentProjects, []),
@@ -1366,6 +1503,26 @@ function normalizeStaffPayload() {
       absenceCount: Number(draft.attendance?.absenceCount || 0),
       leaveDays: Number(draft.attendance?.leaveDays || 0),
     },
+    direction: {
+      personalWish: String(draft.direction?.personalWish || '').trim(),
+      managerExpectation: String(draft.direction?.managerExpectation || '').trim(),
+      nextReviewDate: String(draft.direction?.nextReviewDate || '').trim(),
+    },
+    onboarding: {
+      trainingStatus: String(draft.onboarding?.trainingStatus || '').trim(),
+      adaptationStatus: String(draft.onboarding?.adaptationStatus || '').trim(),
+      abilityMatch: String(draft.onboarding?.abilityMatch || '').trim(),
+      proposedRole: String(draft.onboarding?.proposedRole || '').trim(),
+    },
+    issues: (draft.issues || []).map((issue) => ({
+      id: issue.id || `staff-issue-${nowStamp()}`,
+      date: String(issue.date || '').trim(),
+      type: issue.type || 'other',
+      description: String(issue.description || '').trim(),
+      impact: String(issue.impact || '').trim(),
+      resolution: String(issue.resolution || '').trim(),
+      performanceImpact: String(issue.performanceImpact || '').trim(),
+    })).filter((issue) => issue.date || issue.description || issue.impact || issue.resolution || issue.performanceImpact),
     promotion: {
       currentLevel: String(draft.promotion?.currentLevel || '').trim(),
       targetLevel: String(draft.promotion?.targetLevel || '').trim(),
@@ -1373,6 +1530,29 @@ function normalizeStaffPayload() {
       nextReview: String(draft.promotion?.nextReview || '').trim(),
       requirements: normalizeTextList(draft.promotion?.requirements, []),
     },
+  }
+}
+
+function normalizeAttendancePayload() {
+  const draft = normalizeAttendanceReportForDraft(drafts.attendanceReport, attendanceControls.month)
+  return {
+    ...draft,
+    legalWorkDays: Number(draft.legalWorkDays || 0),
+    rows: (draft.rows || []).map((row, index) => ({
+      id: row.id || `attendance-row-${index}-${nowStamp()}`,
+      staffId: row.staffId || '',
+      name: String(row.name || '').trim(),
+      position: String(row.position || '').trim(),
+      scheduledDays: Number(row.scheduledDays || 0),
+      scheduledShifts: Number(row.scheduledShifts || 0),
+      actualDays: Number(row.actualDays || 0),
+      restDays: Number(row.restDays || 0),
+      legalWorkDays: Number(row.legalWorkDays || draft.legalWorkDays || 0),
+      lateCount: Number(row.lateCount || 0),
+      absenceCount: Number(row.absenceCount || 0),
+      leaveDays: Number(row.leaveDays || 0),
+      notes: String(row.notes || '').trim(),
+    })),
   }
 }
 
@@ -1518,6 +1698,52 @@ async function deleteStaff() {
     showFeedback('error', error.message || '运营成员删除失败')
   } finally {
     pending.staff = false
+  }
+}
+
+async function loadAttendanceReport() {
+  attendanceControls.loading = true
+  try {
+    await loadResource('attendance')
+    showFeedback('success', '考勤报表已加载')
+  } catch (error) {
+    showFeedback('error', error.message || '考勤报表加载失败')
+  } finally {
+    attendanceControls.loading = false
+  }
+}
+
+async function generateAttendanceReport() {
+  attendanceControls.loading = true
+  try {
+    const payload = await requestJson('/api/pr/attendance/generate', {
+      method: 'POST',
+      body: JSON.stringify({ month: attendanceControls.month }),
+    })
+    drafts.attendanceReport = normalizeAttendanceReportForDraft(payload?.data?.report || payload?.report || null, attendanceControls.month)
+    store.lastUpdated.attendance = payload?.data?.lastUpdated || payload?.lastUpdated || null
+    showFeedback('success', '考勤报表已根据排班生成')
+  } catch (error) {
+    showFeedback('error', error.message || '考勤报表生成失败')
+  } finally {
+    attendanceControls.loading = false
+  }
+}
+
+async function saveAttendanceReport() {
+  attendanceControls.saving = true
+  try {
+    const payload = await requestJson('/api/pr/attendance', {
+      method: 'POST',
+      body: JSON.stringify({ report: normalizeAttendancePayload() }),
+    })
+    drafts.attendanceReport = normalizeAttendanceReportForDraft(payload?.data?.report || payload?.report || null, attendanceControls.month)
+    store.lastUpdated.attendance = payload?.data?.lastUpdated || payload?.lastUpdated || null
+    showFeedback('success', '考勤报表已保存')
+  } catch (error) {
+    showFeedback('error', error.message || '考勤报表保存失败')
+  } finally {
+    attendanceControls.saving = false
   }
 }
 
@@ -1677,6 +1903,18 @@ function removeSalesIssue(index) {
     return
   }
   drafts.product.salesIssues.splice(index, 1)
+}
+
+function addStaffIssue() {
+  drafts.staff.issues.push(createEmptyStaffIssue())
+}
+
+function removeStaffIssue(index) {
+  if (drafts.staff.issues.length === 1) {
+    drafts.staff.issues = [createEmptyStaffIssue()]
+    return
+  }
+  drafts.staff.issues.splice(index, 1)
 }
 
 function addCustomerContract() {
@@ -2066,6 +2304,7 @@ onMounted(() => {
               </div>
               <p>{{ item.position || '未填写岗位' }}</p>
               <small>{{ item.workStatus?.currentFocus || '待补充本周重点' }}</small>
+              <small v-if="(item.issues || []).length">问题记录 {{ item.issues.length }} 条</small>
             </button>
             <div v-if="!filteredStaff.length" class="pr-empty">暂无匹配的运营成员。</div>
           </div>
@@ -2424,6 +2663,66 @@ onMounted(() => {
             <textarea v-model="drafts.monitoringSchedule.summary" class="pr-input pr-textarea" rows="3" placeholder="写明本周监测重点、重点品牌和风险窗口" />
           </label>
 
+          <div class="pr-block pr-attendance-report">
+            <div class="pr-block__head">
+              <div>
+                <h3>月度考勤报表</h3>
+                <p class="pr-block__hint">根据已保存排班和成员名单生成，实出勤和异常项可人工修正后保存。</p>
+              </div>
+              <span class="pr-section-tag">{{ drafts.attendanceReport.rows.length }} 人</span>
+            </div>
+            <div class="pr-attendance-toolbar">
+              <label class="pr-field">
+                <span>统计月份</span>
+                <input v-model="attendanceControls.month" class="pr-input" type="month" />
+              </label>
+              <div class="pr-detail-head__actions">
+                <button type="button" class="pr-button" :disabled="attendanceControls.loading" @click="loadAttendanceReport">
+                  {{ attendanceControls.loading ? '加载中...' : '读取报表' }}
+                </button>
+                <button type="button" class="pr-button" :disabled="attendanceControls.loading" @click="generateAttendanceReport">
+                  {{ attendanceControls.loading ? '生成中...' : '按排班生成' }}
+                </button>
+                <button type="button" class="pr-button pr-button--primary" :disabled="attendanceControls.saving" @click="saveAttendanceReport">
+                  {{ attendanceControls.saving ? '保存中...' : '保存考勤' }}
+                </button>
+              </div>
+            </div>
+            <div class="pr-attendance-summary">
+              <article><span>法定工作日</span><strong>{{ drafts.attendanceReport.legalWorkDays || 0 }}</strong></article>
+              <article><span>生成时间</span><strong>{{ formatDateTime(drafts.attendanceReport.generatedAt) }}</strong></article>
+              <article><span>最近保存</span><strong>{{ formatDateTime(store.lastUpdated.attendance || drafts.attendanceReport.updatedAt) }}</strong></article>
+            </div>
+            <div class="pr-attendance-table" v-if="drafts.attendanceReport.rows.length">
+              <div class="pr-attendance-row pr-attendance-row--head">
+                <span>成员</span>
+                <span>应排天</span>
+                <span>班次</span>
+                <span>实出勤</span>
+                <span>休息</span>
+                <span>迟到</span>
+                <span>缺勤</span>
+                <span>请假</span>
+                <span>备注</span>
+              </div>
+              <div v-for="row in drafts.attendanceReport.rows" :key="row.id" class="pr-attendance-row">
+                <div>
+                  <strong>{{ row.name || '未命名成员' }}</strong>
+                  <small>{{ row.position || '未填写岗位' }}</small>
+                </div>
+                <span>{{ row.scheduledDays }}</span>
+                <span>{{ row.scheduledShifts }}</span>
+                <input v-model.number="row.actualDays" class="pr-input" type="number" min="0" />
+                <input v-model.number="row.restDays" class="pr-input" type="number" min="0" />
+                <input v-model.number="row.lateCount" class="pr-input" type="number" min="0" />
+                <input v-model.number="row.absenceCount" class="pr-input" type="number" min="0" />
+                <input v-model.number="row.leaveDays" class="pr-input" type="number" min="0" />
+                <input v-model="row.notes" class="pr-input" type="text" placeholder="补充说明" />
+              </div>
+            </div>
+            <div v-else class="pr-empty pr-empty--compact">选择月份后点击“按排班生成”，系统会把本月排班转换成考勤初稿。</div>
+          </div>
+
           <div class="pr-block">
             <div class="pr-block__head">
               <div>
@@ -2456,6 +2755,7 @@ onMounted(() => {
                 <label class="pr-field"><span>岗位</span><input v-model="drafts.staff.position" class="pr-input" type="text" placeholder="岗位名称" /></label>
                 <label class="pr-field"><span>部门</span><input v-model="drafts.staff.department" class="pr-input" type="text" placeholder="所属部门" /></label>
                 <label class="pr-field"><span>入职日期</span><input v-model="drafts.staff.entryDate" class="pr-input" type="date" /></label>
+                <label class="pr-field"><span>转正日期</span><input v-model="drafts.staff.probationDate" class="pr-input" type="date" /></label>
                 <label class="pr-field">
                   <span>在岗状态</span>
                   <select v-model="drafts.staff.status" class="pr-input"><option v-for="item in staffStatusOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
@@ -2464,6 +2764,70 @@ onMounted(() => {
                   <span>优先级</span>
                   <select v-model="drafts.staff.workStatus.priority" class="pr-input"><option v-for="item in priorityOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
                 </label>
+              </div>
+
+              <div class="pr-block">
+                <div class="pr-block__head">
+                  <div>
+                    <h3>成员画像</h3>
+                    <p class="pr-block__hint">沉淀优势、待提升方向和可承担模块，后续可用于排班、绩效和培养建议。</p>
+                  </div>
+                  <span class="pr-section-tag">Profile</span>
+                </div>
+                <div class="pr-profile-grid">
+                  <article class="pr-card-sub pr-card-sub--nested">
+                    <div class="pr-block__head pr-block__head--compact">
+                      <h3>个人优势</h3>
+                      <button type="button" class="pr-link-btn" @click="addListRow(drafts.staff, 'strengths')">新增</button>
+                    </div>
+                    <div class="pr-repeater">
+                      <div v-for="(item, index) in drafts.staff.strengths" :key="`staff-strength-${index}`" class="pr-inline-row">
+                        <input v-model="drafts.staff.strengths[index]" class="pr-input" type="text" placeholder="例如：响应快、数据敏感、沟通稳定" />
+                        <button type="button" class="pr-icon-btn" @click="removeListRow(drafts.staff, 'strengths', index)">移除</button>
+                      </div>
+                    </div>
+                  </article>
+                  <article class="pr-card-sub pr-card-sub--nested">
+                    <div class="pr-block__head pr-block__head--compact">
+                      <h3>重点提升</h3>
+                      <button type="button" class="pr-link-btn" @click="addListRow(drafts.staff, 'focusAreas')">新增</button>
+                    </div>
+                    <div class="pr-repeater">
+                      <div v-for="(item, index) in drafts.staff.focusAreas" :key="`staff-focus-${index}`" class="pr-inline-row">
+                        <input v-model="drafts.staff.focusAreas[index]" class="pr-input" type="text" placeholder="例如：复盘深度、文档规范、风险预判" />
+                        <button type="button" class="pr-icon-btn" @click="removeListRow(drafts.staff, 'focusAreas', index)">移除</button>
+                      </div>
+                    </div>
+                  </article>
+                  <article class="pr-card-sub pr-card-sub--nested">
+                    <div class="pr-block__head pr-block__head--compact">
+                      <h3>可承担模块</h3>
+                      <button type="button" class="pr-link-btn" @click="addListRow(drafts.staff, 'capableModules')">新增</button>
+                    </div>
+                    <div class="pr-repeater">
+                      <div v-for="(item, index) in drafts.staff.capableModules" :key="`staff-module-${index}`" class="pr-inline-row">
+                        <input v-model="drafts.staff.capableModules[index]" class="pr-input" type="text" placeholder="例如：监测早班、客户复盘、SOP 整理" />
+                        <button type="button" class="pr-icon-btn" @click="removeListRow(drafts.staff, 'capableModules', index)">移除</button>
+                      </div>
+                    </div>
+                  </article>
+                </div>
+              </div>
+
+              <div class="pr-block">
+                <div class="pr-block__head">
+                  <h3>发展方向与入职适配</h3>
+                  <span class="pr-section-tag">Growth</span>
+                </div>
+                <div class="pr-form-grid">
+                  <label class="pr-field"><span>个人发展意愿</span><input v-model="drafts.staff.direction.personalWish" class="pr-input" type="text" placeholder="成员希望发展的方向" /></label>
+                  <label class="pr-field"><span>负责人期待</span><input v-model="drafts.staff.direction.managerExpectation" class="pr-input" type="text" placeholder="负责人对其下一步期待" /></label>
+                  <label class="pr-field"><span>方向复盘日期</span><input v-model="drafts.staff.direction.nextReviewDate" class="pr-input" type="date" /></label>
+                  <label class="pr-field"><span>建议角色</span><input v-model="drafts.staff.onboarding.proposedRole" class="pr-input" type="text" placeholder="例如：监测主责、客户跟进、流程整理" /></label>
+                  <label class="pr-field"><span>培训状态</span><input v-model="drafts.staff.onboarding.trainingStatus" class="pr-input" type="text" placeholder="已培训 / 需补课 / 跟练中" /></label>
+                  <label class="pr-field"><span>适应状态</span><input v-model="drafts.staff.onboarding.adaptationStatus" class="pr-input" type="text" placeholder="适应良好 / 需要帮扶 / 观察中" /></label>
+                  <label class="pr-field"><span>能力匹配</span><input v-model="drafts.staff.onboarding.abilityMatch" class="pr-input" type="text" placeholder="能力与当前岗位匹配情况" /></label>
+                </div>
               </div>
 
               <div class="pr-block">
@@ -2518,6 +2882,37 @@ onMounted(() => {
                     <input v-model="drafts.staff.promotion.requirements[index]" class="pr-input" type="text" placeholder="填写晋升要求或达成条件" />
                     <button type="button" class="pr-icon-btn" @click="removeListRow(drafts.staff.promotion, 'requirements', index)">移除</button>
                   </div>
+                </div>
+              </div>
+
+              <div class="pr-block">
+                <div class="pr-block__head">
+                  <div>
+                    <h3>问题统计与绩效影响</h3>
+                    <p class="pr-block__hint">只记录问题、影响和改进建议，不做薪资计算，便于复盘和辅导。</p>
+                  </div>
+                  <button type="button" class="pr-link-btn" @click="addStaffIssue">新增问题</button>
+                </div>
+                <div class="pr-stack">
+                  <article v-for="(issue, index) in drafts.staff.issues" :key="issue.id || index" class="pr-card-sub pr-card-sub--nested">
+                    <div class="pr-block__head">
+                      <strong>问题 {{ index + 1 }}</strong>
+                      <button type="button" class="pr-icon-btn" @click="removeStaffIssue(index)">移除</button>
+                    </div>
+                    <div class="pr-form-grid">
+                      <label class="pr-field"><span>发生日期</span><input v-model="issue.date" class="pr-input" type="date" /></label>
+                      <label class="pr-field">
+                        <span>问题类型</span>
+                        <select v-model="issue.type" class="pr-input">
+                          <option v-for="item in staffIssueTypeOptions" :key="item.value" :value="item.value">{{ item.label }}</option>
+                        </select>
+                      </label>
+                    </div>
+                    <label class="pr-field"><span>问题描述</span><textarea v-model="issue.description" class="pr-input pr-textarea" rows="2" placeholder="发生了什么，涉及哪个流程或交付" /></label>
+                    <label class="pr-field"><span>影响范围</span><input v-model="issue.impact" class="pr-input" type="text" placeholder="影响客户、排班、交付、数据或团队协作的范围" /></label>
+                    <label class="pr-field"><span>处理方案</span><input v-model="issue.resolution" class="pr-input" type="text" placeholder="已经处理或计划如何处理" /></label>
+                    <label class="pr-field"><span>绩效影响说明</span><textarea v-model="issue.performanceImpact" class="pr-input pr-textarea" rows="2" placeholder="记录是否影响月度复盘，避免直接做薪资计算" /></label>
+                  </article>
                 </div>
               </div>
             </section>
@@ -3326,6 +3721,91 @@ onMounted(() => {
   border-radius: 20px;
   border: 1px solid rgba(15, 23, 42, 0.08);
   background: rgba(248, 250, 252, 0.82);
+}
+
+.pr-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pr-attendance-report {
+  padding: 18px;
+  border: 1px solid rgba(15, 159, 110, 0.12);
+  border-radius: 24px;
+  background:
+    radial-gradient(circle at top left, rgba(15, 159, 110, 0.1), transparent 32%),
+    rgba(255, 255, 255, 0.74);
+}
+
+.pr-attendance-toolbar {
+  display: grid;
+  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
+  gap: 12px;
+  align-items: end;
+}
+
+.pr-attendance-toolbar .pr-detail-head__actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.pr-attendance-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pr-attendance-summary article {
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(248, 250, 252, 0.86);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.pr-attendance-summary span,
+.pr-attendance-row small {
+  display: block;
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+}
+
+.pr-attendance-summary strong {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-primary, #1e2329);
+  font-size: 15px;
+}
+
+.pr-attendance-table {
+  display: grid;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.pr-attendance-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.4fr) repeat(7, minmax(70px, 0.62fr)) minmax(160px, 1.3fr);
+  min-width: 960px;
+  gap: 8px;
+  align-items: center;
+  padding: 10px;
+  border-radius: 18px;
+  background: rgba(248, 250, 252, 0.88);
+  border: 1px solid rgba(15, 23, 42, 0.05);
+}
+
+.pr-attendance-row--head {
+  background: rgba(15, 159, 110, 0.1);
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.pr-attendance-row .pr-input {
+  padding: 9px 10px;
+  border-radius: 12px;
 }
 
 .pr-toggle {
