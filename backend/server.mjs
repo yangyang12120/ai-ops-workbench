@@ -6801,13 +6801,16 @@ function shapePrRecord(kind, payload, options = {}) {
     merged.warnings = ensureArray(merged.warnings)
       .map((item, index) => ({
         id: ensureString(item?.id) || `warning-${index + 1}-${crypto.randomUUID()}`,
-        type: ensureString(item?.type),
+        type: ensureString(item?.type ?? item?.rule),
+        rule: ensureString(item?.rule ?? item?.type),
         message: ensureString(item?.message ?? item?.text),
         staffId: ensureString(item?.staffId),
+        staffName: ensureString(item?.staffName),
         date: ensureString(item?.date),
+        count: Number.isFinite(Number(item?.count)) ? Number(item.count) : 0,
         severity: ensureString(item?.severity, "info") || "info",
       }))
-      .filter((item) => item.type || item.message || item.staffId || item.date);
+      .filter((item) => item.type || item.rule || item.message || item.staffId || item.date);
   }
 
   merged.id = ensureString(existing?.id ?? merged.id) || `${config.idPrefix}-${crypto.randomUUID()}`;

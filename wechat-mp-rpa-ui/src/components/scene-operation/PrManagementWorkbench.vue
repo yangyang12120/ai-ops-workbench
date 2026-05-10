@@ -4,6 +4,7 @@ import { useWorkspaceStore } from '../../stores/workspace.js'
 import { saveOperationTaskSync } from '../../services/operationTaskSync.js'
 import ParticleField from './ParticleField.vue'
 import ScheduleBoard from './ScheduleBoard.vue'
+import { scheduleWarningsToTasks, validateSchedule } from './scheduleUtils.js'
 
 const props = defineProps({
   /** 由路由指定初始 tab，为空则显示全部 tab 切换 */
@@ -548,6 +549,7 @@ function createEmptySchedule(scheduleType = 'monitoring') {
     weekEnd: range.weekEnd,
     days,
     shifts: days,
+    warnings: [],
   }
 }
 
@@ -609,6 +611,7 @@ function normalizeScheduleForDraft(schedule = {}, scheduleType = 'monitoring') {
     weekEnd: schedule.weekEnd || addDays(weekStart, 6),
     days,
     shifts: days,
+    warnings: Array.isArray(schedule.warnings) ? schedule.warnings : [],
   }
 }
 
@@ -800,6 +803,15 @@ const operationsSchedules = computed(() =>
     .filter((item) => item.scheduleType === 'operations')
     .sort((a, b) => String(b.weekStart || '').localeCompare(String(a.weekStart || ''))),
 )
+
+const monitoringScheduleWarnings = computed(() => validateSchedule(drafts.monitoringSchedule.days, store.staff))
+const operationsScheduleWarnings = computed(() => validateSchedule(drafts.operationsSchedule.days, store.staff))
+const savedScheduleWarnings = computed(() => store.schedules.flatMap((schedule) => (
+  Array.isArray(schedule.warnings)
+    ? schedule.warnings.map((warning) => ({ ...warning, schedule }))
+    : []
+)))
+const highSeverityScheduleWarnings = computed(() => savedScheduleWarnings.value.filter((item) => ['danger', 'warning'].includes(item.severity)))
 
 const filteredProducts = computed(() =>
   store.products.filter((item) => {
@@ -1097,6 +1109,7 @@ const taskBoardSnapshot = computed(() => {
       scheduleCount: monitoringSchedules.value.length,
       shiftCount: sumScheduleShifts(monitoringSchedules.value),
       handoverCount: countHandoverNotes(monitoringSchedules.value),
+      warningCount: savedScheduleWarnings.value.filter((item) => item.schedule?.scheduleType === 'monitoring').length,
       reminderCount: reminderCards.value.filter((item) => item.tab === 'monitoring').length,
       latestSummary: monitoringSchedules.value[0]?.summary || '',
     },
@@ -1105,6 +1118,7 @@ const taskBoardSnapshot = computed(() => {
       blockerCount: operationBlockers.length,
       highPriorityCount: highPriorityStaff.length,
       reviewCount: promotionReviews.length,
+      warningCount: savedScheduleWarnings.value.filter((item) => item.schedule?.scheduleType === 'operations').length,
       scheduleShiftCount: sumScheduleShifts(operationsSchedules.value),
       highlights: [...operationBlockers, ...promotionReviews].slice(0, 4).map((item) => item.name),
     },
@@ -1127,8 +1141,10 @@ const taskPriorityRanking = computed(() => {
     {
       key: 'operations',
       label: '运营工作',
-      score: snapshot.operations.blockerCount * 5 + snapshot.operations.highPriorityCount * 3 + snapshot.operations.reviewCount * 2,
-      reason: snapshot.operations.blockerCount
+      score: snapshot.operations.warningCount * 5 + snapshot.operations.blockerCount * 5 + snapshot.operations.highPriorityCount * 3 + snapshot.operations.reviewCount * 2,
+      reason: snapshot.operations.warningCount
+        ? `有 ${snapshot.operations.warningCount} 条运营排班规则预警`
+        : snapshot.operations.blockerCount
         ? `有 ${snapshot.operations.blockerCount} 位同事存在阻塞`
         : snapshot.operations.reviewCount
           ? `${snapshot.operations.reviewCount} 位同事临近晋升复盘`
@@ -1147,8 +1163,10 @@ const taskPriorityRanking = computed(() => {
     {
       key: 'monitoring',
       label: '监测管理',
-      score: snapshot.monitoring.reminderCount * 4 + (snapshot.monitoring.scheduleCount ? 0 : 6) + snapshot.monitoring.handoverCount,
-      reason: snapshot.monitoring.reminderCount
+      score: snapshot.monitoring.warningCount * 5 + snapshot.monitoring.reminderCount * 4 + (snapshot.monitoring.scheduleCount ? 0 : 6) + snapshot.monitoring.handoverCount,
+      reason: snapshot.monitoring.warningCount
+        ? `有 ${snapshot.monitoring.warningCount} 条监测排班规则预警`
+        : snapshot.monitoring.reminderCount
         ? `当前有 ${snapshot.monitoring.reminderCount} 条舆情排班提醒`
         : snapshot.monitoring.scheduleCount
           ? `本周排班 ${snapshot.monitoring.shiftCount} 个班次`
@@ -1164,6 +1182,8 @@ const taskHighlights = computed(() => {
   return [
     snapshot.products.missingPrice ? `补齐 ${snapshot.products.missingPrice} 个产品报价，避免客户跟进时信息断层。` : '',
     snapshot.customers.trialEndingSoon ? `优先推进 ${snapshot.customers.trialEndingSoon} 个即将到期的试用客户转化。` : '',
+    snapshot.monitoring.warningCount ? `处理 ${snapshot.monitoring.warningCount} 条监测排班预警，避免值班强度失衡。` : '',
+    snapshot.operations.warningCount ? `处理 ${snapshot.operations.warningCount} 条运营排班预警，优先调整连续班次。` : '',
     snapshot.operations.blockerCount ? `先清理 ${snapshot.operations.blockerCount} 个运营阻塞项，再安排本周班表。` : '',
     !snapshot.monitoring.scheduleCount ? '补上本周舆情排班，避免监测窗口空档。' : '',
   ].filter(Boolean)
@@ -1198,6 +1218,7 @@ const taskSyncPayload = computed(() => ({
     rank: index + 1,
   })),
   highlights: taskHighlights.value,
+  scheduleRecommendations: highSeverityScheduleWarnings.value.flatMap((item) => scheduleWarningsToTasks([item], item.schedule)),
   tasks: reminderCards.value.map((item) => ({
     externalId: `business-${item.id}`,
     source: 'business',
@@ -1590,6 +1611,7 @@ function normalizeSchedulePayload(kind) {
     weekEnd,
     days,
     shifts: days,
+    warnings: validateSchedule(days, store.staff),
   }
 }
 
@@ -1762,7 +1784,9 @@ async function saveSchedule(kind) {
     })
     await loadResource('schedule')
     ensureSelections()
-    showFeedback('success', `${kind === 'monitoring' ? '舆情' : '运营'}排班已保存`)
+    showFeedback('success', payload.warnings.length
+      ? `${kind === 'monitoring' ? '舆情' : '运营'}排班已保存，发现 ${payload.warnings.length} 条规则预警`
+      : `${kind === 'monitoring' ? '舆情' : '运营'}排班已保存`)
   } catch (error) {
     showFeedback('error', error.message || '排班保存失败')
   } finally {
@@ -1981,6 +2005,12 @@ function syncScheduleWeek(kind) {
   })
   drafts[draftKey].days = days
   drafts[draftKey].shifts = days
+  drafts[draftKey].warnings = validateSchedule(days, store.staff)
+}
+
+function updateScheduleWarnings(kind, warnings) {
+  const draftKey = kind === 'monitoring' ? 'monitoringSchedule' : 'operationsSchedule'
+  drafts[draftKey].warnings = Array.isArray(warnings) ? warnings : []
 }
 
 function openReminder(reminder) {
@@ -2729,8 +2759,20 @@ onMounted(() => {
                 <h3>周排班拖拽看板</h3>
                 <p class="pr-block__hint">从左侧成员池拖到班次格，也可以直接在格子里手动选择或输入。</p>
               </div>
+              <span class="pr-section-tag">{{ monitoringScheduleWarnings.length }} 条预警</span>
             </div>
-            <ScheduleBoard v-model="drafts.monitoringSchedule.days" :staff="store.staff" />
+            <div v-if="monitoringScheduleWarnings.length" class="pr-warning-panel">
+              <article v-for="warning in monitoringScheduleWarnings" :key="warning.id || warning.message" :class="`is-${warning.severity}`">
+                <strong>{{ warning.staffName || '成员' }}</strong>
+                <span>{{ warning.message }}</span>
+              </article>
+            </div>
+            <ScheduleBoard
+              v-model="drafts.monitoringSchedule.days"
+              :staff="store.staff"
+              :warnings="monitoringScheduleWarnings"
+              @warnings-change="updateScheduleWarnings('monitoring', $event)"
+            />
           </div>
         </template>
 
@@ -2962,8 +3004,20 @@ onMounted(() => {
                     <h3>运营周排班</h3>
                     <p class="pr-block__hint">8 个标准班次默认生成，拖拽成员即可分配，也支持手动补录。</p>
                   </div>
+                  <span class="pr-section-tag">{{ operationsScheduleWarnings.length }} 条预警</span>
                 </div>
-                <ScheduleBoard v-model="drafts.operationsSchedule.days" :staff="store.staff" />
+                <div v-if="operationsScheduleWarnings.length" class="pr-warning-panel">
+                  <article v-for="warning in operationsScheduleWarnings" :key="warning.id || warning.message" :class="`is-${warning.severity}`">
+                    <strong>{{ warning.staffName || '成员' }}</strong>
+                    <span>{{ warning.message }}</span>
+                  </article>
+                </div>
+                <ScheduleBoard
+                  v-model="drafts.operationsSchedule.days"
+                  :staff="store.staff"
+                  :warnings="operationsScheduleWarnings"
+                  @warnings-change="updateScheduleWarnings('operations', $event)"
+                />
               </div>
             </section>
           </div>
@@ -3806,6 +3860,36 @@ onMounted(() => {
 .pr-attendance-row .pr-input {
   padding: 9px 10px;
   border-radius: 12px;
+}
+
+.pr-warning-panel {
+  display: grid;
+  gap: 8px;
+}
+
+.pr-warning-panel article {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(245, 158, 11, 0.2);
+  border-radius: 14px;
+  background: rgba(255, 251, 235, 0.8);
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.pr-warning-panel article.is-danger {
+  border-color: rgba(225, 29, 72, 0.2);
+  background: rgba(255, 241, 242, 0.82);
+  color: #be123c;
+}
+
+.pr-warning-panel strong {
+  flex: 0 0 auto;
+  min-width: 52px;
+  font-weight: 800;
 }
 
 .pr-toggle {

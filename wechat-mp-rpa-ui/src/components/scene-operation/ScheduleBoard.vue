@@ -1,13 +1,15 @@
 <script setup>
 import { computed } from 'vue'
+import { validateSchedule } from './scheduleUtils.js'
 
 const props = defineProps({
   modelValue: { type: Array, default: () => [] },
   staff: { type: Array, default: () => [] },
   readonly: { type: Boolean, default: false },
+  warnings: { type: Array, default: () => [] },
 })
 
-const emit = defineEmits(['update:modelValue'])
+const emit = defineEmits(['update:modelValue', 'warnings-change'])
 
 const staffOptions = computed(() =>
   props.staff
@@ -26,6 +28,23 @@ function cloneDays() {
 
 function emitDays(days) {
   emit('update:modelValue', days)
+  emit('warnings-change', validateSchedule(days, props.staff))
+}
+
+const boardWarnings = computed(() => {
+  const provided = Array.isArray(props.warnings) ? props.warnings : []
+  return provided.length ? provided : validateSchedule(props.modelValue, props.staff)
+})
+
+function warningsForShift(day, shift) {
+  const staffKey = String(shift?.staffId || shift?.staffName || shift?.staff || '').trim()
+  if (!staffKey) return []
+  const date = String(day?.date || '').trim()
+  return boardWarnings.value.filter((warning) => (
+    warning.staffId === staffKey
+    || warning.staffName === staffKey
+    || warning.date === date && (warning.staffId === staffKey || warning.staffName === staffKey)
+  ))
 }
 
 function findStaff(value) {
@@ -149,6 +168,12 @@ function shiftTypeLabel(value) {
           先在运营工作里添加成员，也可以在班次中手动填写姓名。
         </p>
       </div>
+      <div v-if="boardWarnings.length" class="schedule-board__warnings" aria-live="polite">
+        <strong>规则预警 {{ boardWarnings.length }}</strong>
+        <p v-for="warning in boardWarnings.slice(0, 4)" :key="warning.id || warning.message" :class="`is-${warning.severity || 'warning'}`">
+          {{ warning.message }}
+        </p>
+      </div>
     </aside>
 
     <div class="schedule-board__week" aria-label="周排班看板">
@@ -176,7 +201,7 @@ function shiftTypeLabel(value) {
             v-for="(shift, shiftIndex) in day.shifts"
             :key="shift.id || `${dayIndex}-${shiftIndex}`"
             class="schedule-board__cell"
-            :class="{ 'is-filled': shift.staff || shift.staffName }"
+            :class="{ 'is-filled': shift.staff || shift.staffName, 'has-warning': warningsForShift(day, shift).length }"
             @dragover.prevent
             @drop.prevent="handleDrop(dayIndex, shiftIndex, $event)"
           >
@@ -229,6 +254,9 @@ function shiftTypeLabel(value) {
             >
               清空
             </button>
+            <div v-if="warningsForShift(day, shift).length" class="schedule-board__cell-warning">
+              {{ warningsForShift(day, shift)[0].message }}
+            </div>
           </div>
         </div>
 
@@ -324,6 +352,33 @@ function shiftTypeLabel(value) {
   font-size: 12px;
 }
 
+.schedule-board__warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid rgba(245, 158, 11, 0.18);
+  border-radius: 16px;
+  background: rgba(255, 251, 235, 0.82);
+}
+
+.schedule-board__warnings strong {
+  color: #92400e;
+  font-size: 13px;
+}
+
+.schedule-board__warnings p {
+  margin: 0;
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.schedule-board__warnings p.is-danger {
+  color: #be123c;
+}
+
 .schedule-board__week {
   display: grid;
   grid-template-columns: repeat(7, minmax(180px, 1fr));
@@ -383,6 +438,11 @@ function shiftTypeLabel(value) {
   background: linear-gradient(135deg, rgba(16, 185, 129, 0.11), rgba(59, 130, 246, 0.07));
 }
 
+.schedule-board__cell.has-warning {
+  border-color: rgba(245, 158, 11, 0.58);
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.1);
+}
+
 .schedule-board__shift-head strong {
   font-size: 13px;
 }
@@ -427,6 +487,15 @@ function shiftTypeLabel(value) {
   font-size: 12px;
   font-weight: 700;
   padding: 5px 9px;
+}
+
+.schedule-board__cell-warning {
+  padding: 7px 8px;
+  border-radius: 10px;
+  background: rgba(255, 251, 235, 0.9);
+  color: #92400e;
+  font-size: 11px;
+  line-height: 1.45;
 }
 
 .schedule-board__handover {

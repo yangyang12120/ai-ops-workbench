@@ -83,6 +83,9 @@ const commandMetrics = computed(() => [
 
 const boardAnalysis = computed(() => {
   const snapshot = businessPayload.value?.snapshot || {}
+  const scheduleRecommendations = Array.isArray(businessPayload.value?.scheduleRecommendations)
+    ? businessPayload.value.scheduleRecommendations
+    : []
   const areaScores = {}
   pendingCards.value.forEach((card) => {
     const weight = PRIORITY_META[card.priority]?.weight || 1
@@ -122,6 +125,7 @@ const boardAnalysis = computed(() => {
     nextActions,
     dataGaps,
     automationIdeas,
+    scheduleRecommendations,
     highlights: businessPayload.value?.highlights || [],
   }
 })
@@ -182,6 +186,13 @@ function applyBusinessSync(payload) {
 
 function addCardsToBoard(nextCards, source = 'ai') {
   nextCards.filter((card) => card?.title).forEach((card) => cards.value.unshift(normalizeCard({ ...card, id: nextCardId(), source, area: source === 'crisis' ? 'crisis' : card.area || source === 'ai' ? 'ai' : 'operations', areaLabel: card.areaLabel || AREA_META[source === 'crisis' ? 'crisis' : card.area || 'ai'] })))
+}
+
+function syncScheduleRecommendation(card) {
+  if (!card?.title) return
+  const exists = cards.value.some((item) => item.externalId && item.externalId === card.externalId)
+  if (exists) return
+  addCardsToBoard([card], 'business')
 }
 
 function acceptAiCards(nextCards) { addCardsToBoard(nextCards, 'ai') }
@@ -306,6 +317,19 @@ onBeforeUnmount(() => {
           <h4>强化能力</h4>
           <div v-for="item in [...boardAnalysis.automationIdeas, ...boardAnalysis.highlights]" :key="item" class="sk__note">{{ item }}</div>
           <div v-if="![...boardAnalysis.automationIdeas, ...boardAnalysis.highlights].length" class="sk__note">后续可继续接入更多自动提醒。</div>
+        </article>
+      </div>
+      <div v-if="boardAnalysis.scheduleRecommendations.length" class="sk__schedule-recs">
+        <div class="sk__schedule-recs-head">
+          <strong>排班规则建议</strong>
+          <span>{{ boardAnalysis.scheduleRecommendations.length }} 条可同步</span>
+        </div>
+        <article v-for="item in boardAnalysis.scheduleRecommendations.slice(0, 4)" :key="item.externalId" class="sk__schedule-rec">
+          <div>
+            <strong>{{ item.title }}</strong>
+            <span>{{ item.desc }}</span>
+          </div>
+          <button class="sk__btn sk__btn--light" @click="syncScheduleRecommendation(item)">同步到任务</button>
         </article>
       </div>
     </section>
@@ -711,6 +735,56 @@ onBeforeUnmount(() => {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
   margin-top: 16px;
+}
+
+.sk__schedule-recs {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px solid rgba(245, 158, 11, 0.18);
+  border-radius: 18px;
+  background: rgba(255, 251, 235, 0.74);
+}
+
+.sk__schedule-recs-head,
+.sk__schedule-rec {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sk__schedule-recs-head strong {
+  color: #92400e;
+  font-size: 13px;
+}
+
+.sk__schedule-recs-head span,
+.sk__schedule-rec span {
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+}
+
+.sk__schedule-rec {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(245, 158, 11, 0.14);
+}
+
+.sk__schedule-rec div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sk__schedule-rec strong {
+  color: var(--text-primary, #1e2329);
+  font-size: 13px;
 }
 
 .sk__panel {
