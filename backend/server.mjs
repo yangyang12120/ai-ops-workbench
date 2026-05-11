@@ -43,6 +43,7 @@ const generatedDir = path.join(workspaceDir, "generated");
 const feishuImportDir = path.join(uploadsDir, "feishu-share-imports");
 const aiMemoryDir = path.join(workspaceDir, "ai-memory");
 const archiveIndexPath = path.join(workspaceDir, "archive-index.json");
+const fileMetadataPath = path.join(workspaceDir, "file-metadata.json");
 // ── UI 偏好：按 session token 隔离存储 ────────────────
 // 每个浏览器登录后拿到独立 token，偏好互不干扰
 const uiPrefsByToken = new Map(); // token → { sceneId: string }
@@ -1649,8 +1650,69 @@ function fileTypeFromName(name) {
   return FILE_TYPE_MAP[ext] ?? "other";
 }
 
+function splitLooseStringList(value) {
+  if (Array.isArray(value)) {
+    return value
+      .flatMap((item) => splitLooseStringList(item))
+      .filter(Boolean);
+  }
+  return ensureString(value)
+    .split(/[,\n，、;；|]/)
+    .map((item) => ensureString(item))
+    .filter(Boolean);
+}
+
+function normalizeFileMetadata(value = {}) {
+  const source = ensureObject(value, {});
+  const moduleValue = ensureString(source.module, "archive") || "archive";
+  return {
+    module: moduleValue,
+    relatedObjectType: ensureString(source.relatedObjectType),
+    relatedObjectId: ensureString(source.relatedObjectId),
+    tags: [...new Set(splitLooseStringList(source.tags))],
+    notes: ensureString(source.notes),
+    updatedAt: ensureString(source.updatedAt),
+  };
+}
+
+async function readFileMetadataStore() {
+  try {
+    const parsed = JSON.parse(await fs.readFile(fileMetadataPath, "utf8"));
+    const items = ensureObject(parsed?.items, {});
+    return Object.fromEntries(
+      Object.entries(items).map(([fileId, metadata]) => [fileId, normalizeFileMetadata(metadata)])
+    );
+  } catch {
+    return {};
+  }
+}
+
+async function writeFileMetadataStore(items = {}) {
+  await fs.mkdir(path.dirname(fileMetadataPath), { recursive: true });
+  const payload = {
+    version: 1,
+    updatedAt: new Date().toISOString(),
+    items,
+  };
+  await fs.writeFile(fileMetadataPath, JSON.stringify(payload, null, 2), "utf8");
+  return payload;
+}
+
+function mergeFileMetadata(file, metadataStore = {}) {
+  const metadata = normalizeFileMetadata(metadataStore[file.id] ?? {});
+  return {
+    ...file,
+    module: metadata.module,
+    relatedObjectType: metadata.relatedObjectType,
+    relatedObjectId: metadata.relatedObjectId,
+    tags: [...new Set([...(metadata.tags || []), file.type, file.dir].filter(Boolean))],
+    archiveMetadata: metadata,
+  };
+}
+
 async function scanFiles(limit = 100) {
   const allFiles = [];
+  const metadataStore = await readFileMetadataStore();
   for (const dir of FILE_SCAN_DIRS) {
     try {
       const entries = await fs.readdir(dir, { withFileTypes: true });
@@ -1659,7 +1721,7 @@ async function scanFiles(limit = 100) {
         const filePath = path.join(dir, entry.name);
         try {
           const stat = await fs.stat(filePath);
-          allFiles.push({
+          const file = {
             id: `${path.basename(dir)}:${entry.name}`,
             name: entry.name,
             dir: path.basename(dir),        // "uploads" | "generated"
@@ -1667,7 +1729,8 @@ async function scanFiles(limit = 100) {
             size: stat.size,
             mtime: stat.mtimeMs,
             url: `/${path.basename(dir)}/${encodeURIComponent(entry.name)}`,
-          });
+          };
+          allFiles.push(mergeFileMetadata(file, metadataStore));
         } catch { /* skip */ }
       }
     } catch { /* dir may not exist yet */ }
@@ -1678,7 +1741,7 @@ async function scanFiles(limit = 100) {
 }
 
 function buildWorkspaceFileEntry(dirName, fileName, stat) {
-  return {
+  const file = {
     id: `${dirName}:${fileName}`,
     name: fileName,
     dir: dirName,
@@ -1687,6 +1750,7 @@ function buildWorkspaceFileEntry(dirName, fileName, stat) {
     mtime: stat.mtimeMs,
     url: `/${dirName}/${encodeURIComponent(fileName)}`,
   };
+  return mergeFileMetadata(file, {});
 }
 
 function buildWorkspaceUploadUrl(filePath) {
@@ -1842,9 +1906,17 @@ async function handleListFiles(req, res) {
   try {
     const limit = Math.min(Number(req.query.limit) || 100, 500);
     const typeFilter = req.query.type?.trim() || "";
+    const moduleFilter = req.query.module?.trim() || "";
+    const tagFilter = req.query.tag?.trim() || "";
     let files = await scanFiles(limit);
     if (typeFilter) {
       files = files.filter(f => f.type === typeFilter);
+    }
+    if (moduleFilter) {
+      files = files.filter(f => ensureString(f.module) === moduleFilter);
+    }
+    if (tagFilter) {
+      files = files.filter(f => Array.isArray(f.tags) && f.tags.includes(tagFilter));
     }
     res.json({ ok: true, data: files, files });
   } catch (error) {
@@ -1861,12 +1933,23 @@ async function handleUploadFiles(req, res) {
   const storedPaths = [];
   try {
     const uploaded = [];
+    const metadataStore = await readFileMetadataStore();
+    const uploadMetadata = normalizeFileMetadata({
+      module: req.body?.module || req.body?.archive_module || "archive",
+      relatedObjectType: req.body?.related_object_type || req.body?.relatedObjectType || "",
+      relatedObjectId: req.body?.related_object_id || req.body?.relatedObjectId || "",
+      tags: req.body?.tags || req.body?.archive_tags || "",
+      notes: req.body?.notes || "",
+    });
     for (const file of incomingFiles) {
       const destination = await moveWorkspaceUpload(file);
       storedPaths.push(destination);
       const stat = await fs.stat(destination);
-      uploaded.push(buildWorkspaceFileEntry("uploads", path.basename(destination), stat));
+      const entry = buildWorkspaceFileEntry("uploads", path.basename(destination), stat);
+      metadataStore[entry.id] = { ...uploadMetadata, updatedAt: new Date().toISOString() };
+      uploaded.push(mergeFileMetadata(entry, metadataStore));
     }
+    await writeFileMetadataStore(metadataStore);
     res.json({
       ok: true,
       sceneId: req.body?.scene_id ?? null,
@@ -1900,6 +1983,9 @@ async function handleDeleteFile(req, res) {
       return res.status(403).json({ ok: false, error: "Path traversal blocked" });
     }
     await fs.unlink(target);
+    const metadataStore = await readFileMetadataStore();
+    delete metadataStore[req.params.id];
+    await writeFileMetadataStore(metadataStore);
     res.json({ ok: true });
   } catch (error) {
     if (error.code === "ENOENT") {
@@ -2471,6 +2557,11 @@ async function readArchiveIndex() {
         summary: ensureString(item.summary),
         keywords: normalizeStringArray(item.keywords, []),
         url: ensureString(item.url),
+        type: ensureString(item.type, "other") || "other",
+        dir: ensureString(item.dir),
+        parser: ensureString(item.parser),
+        indexed: item.indexed !== false,
+        indexStatus: ensureString(item.indexStatus, "indexed") || "indexed",
         indexedAt: ensureString(item.indexedAt),
       })).filter((item) => item.fileId && item.name),
     };
@@ -2550,16 +2641,28 @@ async function rebuildArchiveIndex(limit = 300) {
 
     let text = "";
     let summary = "";
+    let parser = "";
+    let indexed = true;
+    let indexStatus = "indexed";
     try {
       const parsed = await parseImportedFile(localPath, {
         title: file.name,
         fileUrl: file.url,
       });
+      parser = parsed.parser || file.type || "local";
       text = normalizeImportedText(parsed.text || stripHtmlToText(parsed.html || ""));
       summary = summarizeFeishuFolderChildText(text, file.name);
     } catch {
       text = file.name;
       summary = file.name;
+      parser = "unindexed";
+      indexed = false;
+      indexStatus = "unindexed";
+    }
+
+    if (!text || text === file.name) {
+      indexed = ["image", "other"].includes(file.type) ? false : indexed;
+      indexStatus = indexed ? "name-only" : "unindexed";
     }
 
     const keywords = buildArchiveKeywords(text, file.name);
@@ -2567,14 +2670,19 @@ async function rebuildArchiveIndex(limit = 300) {
       id: `file_index_${crypto.createHash("sha1").update(file.id).digest("hex").slice(0, 16)}`,
       fileId: file.id,
       name: file.name,
-      module: "archive",
-      relatedObjectType: "",
-      relatedObjectId: "",
-      tags: [file.type, file.dir].filter(Boolean),
+      module: ensureString(file.module, "archive") || "archive",
+      relatedObjectType: ensureString(file.relatedObjectType),
+      relatedObjectId: ensureString(file.relatedObjectId),
+      tags: [...new Set([...(file.tags || []), file.type, file.dir].filter(Boolean))],
       text: text.slice(0, 120000),
       summary,
       keywords,
       url: file.url,
+      type: file.type,
+      dir: file.dir,
+      parser,
+      indexed,
+      indexStatus,
       indexedAt,
     });
   }
@@ -2611,6 +2719,13 @@ async function handleArchiveSearch(req, res) {
         fileId: item.fileId,
         name: item.name,
         url: item.url,
+        module: item.module,
+        relatedObjectType: item.relatedObjectType,
+        relatedObjectId: item.relatedObjectId,
+        type: item.type,
+        parser: item.parser,
+        indexed: item.indexed,
+        indexStatus: item.indexStatus,
         tags: item.tags,
         summary: item.summary,
         snippet: buildArchiveSnippet(`${item.name}\n${item.summary}\n${item.text}`, query),

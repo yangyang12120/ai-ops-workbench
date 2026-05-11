@@ -22,6 +22,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const filesLoading = ref(false)
   const selectedFileIds = ref(new Set())
   const fileTypeFilter = ref('')
+  const fileModuleFilter = ref('')
+  const fileTagFilter = ref('')
+  const fileSearchQuery = ref('')
   const codxInstruction = ref('')
   const codxProcessing = ref(false)
   const codxResult = ref(null)
@@ -94,6 +97,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     activePage.value = defaultPageForScene(key)
     selectedFileIds.value = new Set()
     fileTypeFilter.value = ''
+    fileModuleFilter.value = ''
+    fileTagFilter.value = ''
+    fileSearchQuery.value = ''
     fetchFiles()
 
     fetch('/api/v1/ui-preferences', {
@@ -139,8 +145,23 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const hasDeletableSelection = computed(() => selectedDeletableFiles.value.length > 0)
 
   const filteredFiles = computed(() => {
-    if (!fileTypeFilter.value) return files.value
-    return files.value.filter(f => f.type === fileTypeFilter.value)
+    const query = fileSearchQuery.value.trim().toLowerCase()
+    return files.value.filter((file) => {
+      if (fileTypeFilter.value && file.type !== fileTypeFilter.value) return false
+      if (fileModuleFilter.value && file.module !== fileModuleFilter.value) return false
+      if (fileTagFilter.value && !(Array.isArray(file.tags) && file.tags.includes(fileTagFilter.value))) return false
+      if (!query) return true
+      const searchable = [
+        file.name,
+        file.type,
+        file.module,
+        ...(Array.isArray(file.tags) ? file.tags : []),
+        file.archiveMetadata?.notes,
+        file.relatedObjectType,
+        file.relatedObjectId,
+      ].join(' ').toLowerCase()
+      return searchable.includes(query)
+    })
   })
 
   const isAllSelected = computed(() =>
@@ -151,6 +172,26 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const stats = {}
     for (const f of files.value) {
       stats[f.type] = (stats[f.type] || 0) + 1
+    }
+    return stats
+  })
+
+  const fileModuleStats = computed(() => {
+    const stats = {}
+    for (const f of files.value) {
+      const key = f.module || 'archive'
+      stats[key] = (stats[key] || 0) + 1
+    }
+    return stats
+  })
+
+  const fileTagStats = computed(() => {
+    const stats = {}
+    for (const f of files.value) {
+      for (const tag of Array.isArray(f.tags) ? f.tags : []) {
+        if (!tag || tag === f.type || tag === f.dir) continue
+        stats[tag] = (stats[tag] || 0) + 1
+      }
     }
     return stats
   })
@@ -166,7 +207,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   async function fetchFiles() {
     filesLoading.value = true
     try {
-      const res = await fetch(`/api/v1/files?scene_id=${activeScene.value}`)
+      const params = new URLSearchParams({ scene_id: activeScene.value })
+      if (fileTypeFilter.value) params.set('type', fileTypeFilter.value)
+      if (fileModuleFilter.value) params.set('module', fileModuleFilter.value)
+      if (fileTagFilter.value) params.set('tag', fileTagFilter.value)
+      const res = await fetch(`/api/v1/files?${params.toString()}`)
       if (res.ok) {
         const json = await res.json()
         const list = json?.data ?? json?.files ?? []
@@ -242,7 +287,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     await Promise.all(ids.map(id => deleteFile(id)))
   }
 
-  async function uploadFiles(fileList) {
+  async function uploadFiles(fileList, metadata = {}) {
     if (!fileList || fileList.length === 0) return { success: 0, fail: 0, files: [] }
     let success = 0
     let fail = 0
@@ -252,6 +297,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       formData.append('files', f)
     }
     formData.append('scene_id', activeScene.value)
+    if (metadata.module) formData.append('module', metadata.module)
+    if (metadata.relatedObjectType) formData.append('related_object_type', metadata.relatedObjectType)
+    if (metadata.relatedObjectId) formData.append('related_object_id', metadata.relatedObjectId)
+    if (metadata.tags) formData.append('tags', Array.isArray(metadata.tags) ? metadata.tags.join(',') : metadata.tags)
+    if (metadata.notes) formData.append('notes', metadata.notes)
 
     try {
       const res = await fetch('/api/v1/files/upload', {
@@ -274,6 +324,32 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   function setFileTypeFilter(type) {
     fileTypeFilter.value = type
+    selectedFileIds.value = new Set()
+    fetchFiles()
+  }
+
+  function setFileModuleFilter(moduleName) {
+    fileModuleFilter.value = moduleName
+    selectedFileIds.value = new Set()
+    fetchFiles()
+  }
+
+  function setFileTagFilter(tag) {
+    fileTagFilter.value = tag
+    selectedFileIds.value = new Set()
+    fetchFiles()
+  }
+
+  function setFileSearchQuery(query) {
+    fileSearchQuery.value = query
+    selectedFileIds.value = new Set()
+  }
+
+  function clearFileFilters() {
+    fileTypeFilter.value = ''
+    fileModuleFilter.value = ''
+    fileTagFilter.value = ''
+    fileSearchQuery.value = ''
     selectedFileIds.value = new Set()
     fetchFiles()
   }
@@ -397,6 +473,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     filesLoading,
     selectedFileIds,
     fileTypeFilter,
+    fileModuleFilter,
+    fileTagFilter,
+    fileSearchQuery,
     codxInstruction,
     codxProcessing,
     codxResult,
@@ -417,6 +496,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     isAllSelected,
     filteredFiles,
     fileTypeStats,
+    fileModuleStats,
+    fileTagStats,
     sceneConfig,
     sceneNav,
     setPage,
@@ -428,6 +509,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     deleteSelected,
     uploadFiles,
     setFileTypeFilter,
+    setFileModuleFilter,
+    setFileTagFilter,
+    setFileSearchQuery,
+    clearFileFilters,
     callCodxProcess,
     clearCodxResult,
     toggleAiCockpit,

@@ -14,6 +14,24 @@ const pageTitle = computed(() => {
   return '个人库'
 })
 const pageKicker = computed(() => (ws.activeScene === 'operation' && ws.activePage === 'training-vault' ? 'Archive Library' : 'My Files'))
+const isArchiveLibrary = computed(() => ws.activeScene === 'operation' && ws.activePage === 'training-vault')
+
+const archiveModuleOptions = [
+  { value: 'archive', label: '通用档案' },
+  { value: 'product', label: '产品资料' },
+  { value: 'customer', label: '客户资料' },
+  { value: 'monitoring', label: '监测资料' },
+  { value: 'operations', label: '运营资料' },
+  { value: 'sop', label: 'SOP / 流程' },
+]
+
+const relatedObjectOptions = [
+  { value: '', label: '不关联对象' },
+  { value: 'product', label: '关联产品' },
+  { value: 'customer', label: '关联客户' },
+  { value: 'staff', label: '关联成员' },
+  { value: 'schedule', label: '关联排班' },
+]
 
 const previewOpen = ref(false)
 const previewFiles = ref([])
@@ -26,6 +44,19 @@ const viewerTitle = ref('')
 const uploading = ref(false)
 const uploadResult = ref(null)
 const fileInputRef = ref(null)
+const archiveMetadata = ref({
+  module: 'archive',
+  relatedObjectType: '',
+  relatedObjectId: '',
+  tags: '',
+  notes: '',
+})
+
+const archiveSearchQuery = ref('')
+const archiveSearchLoading = ref(false)
+const archiveSearchResults = ref([])
+const archiveIndexLoading = ref(false)
+const archiveIndexUpdatedAt = ref('')
 
 function triggerUpload() {
   fileInputRef.value?.click()
@@ -39,9 +70,13 @@ async function onFilesSelected(event) {
   uploadResult.value = null
 
   try {
-    const { success, fail } = await ws.uploadFiles(files)
+    const metadata = isArchiveLibrary.value ? archiveMetadata.value : {}
+    const { success, fail } = await ws.uploadFiles(files, metadata)
     if (success > 0 && fail === 0) {
       uploadResult.value = { type: 'success', text: `${success} 个文件上传成功` }
+      if (isArchiveLibrary.value) {
+        await rebuildArchiveIndex({ silent: true })
+      }
     } else if (success > 0 && fail > 0) {
       uploadResult.value = { type: 'warn', text: `${success} 个成功，${fail} 个失败` }
     } else {
@@ -58,11 +93,82 @@ async function onFilesSelected(event) {
   }
 }
 
+async function rebuildArchiveIndex(options = {}) {
+  archiveIndexLoading.value = true
+  try {
+    const res = await fetch('/api/archive/index/rebuild', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ limit: 500 }),
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok || json.ok === false) throw new Error(json.error || '索引重建失败')
+    archiveIndexUpdatedAt.value = json.lastUpdated || json.data?.updatedAt || ''
+    if (!options.silent) {
+      uploadResult.value = { type: 'success', text: `索引已更新，收录 ${json.items?.length || 0} 条` }
+      setTimeout(() => { uploadResult.value = null }, 3000)
+    }
+    if (archiveSearchQuery.value.trim()) {
+      await searchArchive()
+    }
+  } catch (error) {
+    if (!options.silent) {
+      uploadResult.value = { type: 'error', text: error.message || '索引重建失败' }
+    }
+  } finally {
+    archiveIndexLoading.value = false
+  }
+}
+
+async function searchArchive() {
+  const query = archiveSearchQuery.value.trim()
+  archiveSearchLoading.value = true
+  try {
+    const params = new URLSearchParams({ q: query, limit: '20' })
+    const res = await fetch(`/api/archive/search?${params.toString()}`)
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok || json.ok === false) throw new Error(json.error || '搜索失败')
+    archiveSearchResults.value = Array.isArray(json.items) ? json.items : []
+    archiveIndexUpdatedAt.value = json.data?.lastUpdated || json.lastUpdated || archiveIndexUpdatedAt.value
+  } catch (error) {
+    archiveSearchResults.value = []
+    uploadResult.value = { type: 'error', text: error.message || '搜索失败' }
+  } finally {
+    archiveSearchLoading.value = false
+  }
+}
+
+function openArchiveResult(item) {
+  openFileViewer({
+    name: item.name,
+    url: item.url,
+    viewUrl: `/api/v1/files/view?url=${encodeURIComponent(item.url || item.fileId)}`,
+  })
+}
+
+async function copyArchiveSnippet(item) {
+  const text = `${item.name}\n${item.snippet || item.summary || ''}`.trim()
+  try {
+    await navigator.clipboard?.writeText(text)
+    uploadResult.value = { type: 'success', text: '已复制匹配片段' }
+  } catch {
+    uploadResult.value = { type: 'warn', text: '复制失败，请手动选择文本' }
+  }
+  setTimeout(() => { uploadResult.value = null }, 2500)
+}
+
 function openFilePreview(file) {
   const typeMap = { image: 'image', pdf: 'pdf' }
   previewFiles.value = [{ name: file.name, url: file.url, type: typeMap[file.type] || 'other' }]
   previewIndex.value = 0
   previewOpen.value = true
+}
+
+function formatArchiveTime(value) {
+  if (!value) return '尚未更新'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '尚未更新'
+  return date.toLocaleString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
 function openFileViewer(file) {
@@ -187,6 +293,104 @@ watch(
         </div>
       </div>
 
+      <section v-if="isArchiveLibrary" class="archive-toolbar">
+        <div class="archive-toolbar__metadata">
+          <div>
+            <p class="archive-toolbar__eyebrow">Upload Metadata</p>
+            <h3>上传前先归档</h3>
+            <p>给新资料补模块、标签和关联对象，后续搜索和 AI 摘要才不会散。</p>
+          </div>
+          <div class="archive-toolbar__grid">
+            <label>
+              <span>所属模块</span>
+              <select v-model="archiveMetadata.module" class="archive-input">
+                <option v-for="item in archiveModuleOptions" :key="item.value" :value="item.value">{{ item.label }}</option>
+              </select>
+            </label>
+            <label>
+              <span>关联类型</span>
+              <select v-model="archiveMetadata.relatedObjectType" class="archive-input">
+                <option v-for="item in relatedObjectOptions" :key="item.value" :value="item.value">{{ item.label }}</option>
+              </select>
+            </label>
+            <label>
+              <span>关联对象</span>
+              <input v-model="archiveMetadata.relatedObjectId" class="archive-input" placeholder="例如：客户 A / 产品 B" />
+            </label>
+            <label>
+              <span>标签</span>
+              <input v-model="archiveMetadata.tags" class="archive-input" placeholder="多个标签用逗号分隔" />
+            </label>
+          </div>
+          <label class="archive-toolbar__notes">
+            <span>备注</span>
+            <input v-model="archiveMetadata.notes" class="archive-input" placeholder="补充资料用途、来源或后续处理方式" />
+          </label>
+        </div>
+
+        <div class="archive-toolbar__search">
+          <div class="archive-toolbar__search-head">
+            <div>
+              <p class="archive-toolbar__eyebrow">Archive Search</p>
+              <h3>跨文档搜索</h3>
+            </div>
+            <button class="btn-ghost-sm" :disabled="archiveIndexLoading" @click="rebuildArchiveIndex()">
+              {{ archiveIndexLoading ? '索引中...' : '重建索引' }}
+            </button>
+          </div>
+          <div class="archive-search-row">
+            <input
+              v-model="archiveSearchQuery"
+              class="archive-input"
+              placeholder="搜索客户、产品、问题、关键词..."
+              @keyup.enter="searchArchive"
+            />
+            <button class="upload-btn" :disabled="archiveSearchLoading" @click="searchArchive">
+              {{ archiveSearchLoading ? '搜索中...' : '搜索' }}
+            </button>
+          </div>
+          <p class="archive-search-meta">索引更新时间：{{ formatArchiveTime(archiveIndexUpdatedAt) }}</p>
+          <div v-if="archiveSearchResults.length" class="archive-results">
+            <article v-for="item in archiveSearchResults" :key="item.fileId" class="archive-result-card">
+              <div>
+                <p class="archive-result-card__title">{{ item.name }}</p>
+                <p class="archive-result-card__snippet">{{ item.snippet || item.summary || '暂无匹配片段' }}</p>
+                <div class="archive-result-card__tags">
+                  <span v-if="item.module">{{ item.module }}</span>
+                  <span v-if="item.indexStatus">{{ item.indexStatus }}</span>
+                  <span v-for="tag in (item.tags || []).slice(0, 4)" :key="`${item.fileId}-${tag}`">{{ tag }}</span>
+                </div>
+              </div>
+              <div class="archive-result-card__actions">
+                <button @click="openArchiveResult(item)">打开</button>
+                <button @click="copyArchiveSnippet(item)">复制</button>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section v-if="isArchiveLibrary" class="archive-filter-bar">
+        <div class="archive-filter-bar__search">
+          <span>列表筛选</span>
+          <input
+            :value="ws.fileSearchQuery"
+            class="archive-input"
+            placeholder="按文件名、模块、标签筛选当前列表"
+            @input="ws.setFileSearchQuery($event.target.value)"
+          />
+        </div>
+        <select :value="ws.fileModuleFilter" class="archive-input" @change="ws.setFileModuleFilter($event.target.value)">
+          <option value="">全部模块</option>
+          <option v-for="(_, moduleName) in ws.fileModuleStats" :key="moduleName" :value="moduleName">{{ moduleName }}</option>
+        </select>
+        <select :value="ws.fileTagFilter" class="archive-input" @change="ws.setFileTagFilter($event.target.value)">
+          <option value="">全部标签</option>
+          <option v-for="(_, tag) in ws.fileTagStats" :key="tag" :value="tag">{{ tag }}</option>
+        </select>
+        <button class="btn-ghost-sm" @click="ws.clearFileFilters()">清空筛选</button>
+      </section>
+
       <FileListPanel @preview="openFilePreview" @view="openFileViewer" />
     </GlassCard>
 
@@ -233,7 +437,192 @@ watch(
 
 <style scoped>
 .files-view {
-  max-width: 1000px;
+  max-width: 1180px;
+}
+
+.archive-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(320px, 0.9fr);
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.archive-toolbar__metadata,
+.archive-toolbar__search,
+.archive-filter-bar {
+  border: 1px solid var(--border-subtle);
+  background: rgba(var(--bg-panel-rgb, 255, 255, 255), 0.72);
+  border-radius: 20px;
+  padding: 16px;
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.06);
+}
+
+.archive-toolbar__metadata h3,
+.archive-toolbar__search h3 {
+  margin: 2px 0 4px;
+  color: var(--text-primary);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.archive-toolbar__metadata p,
+.archive-search-meta {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.archive-toolbar__eyebrow {
+  color: var(--brand) !important;
+  font-size: 11px !important;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.archive-toolbar__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.archive-toolbar__notes {
+  display: block;
+  margin-top: 10px;
+}
+
+.archive-toolbar label,
+.archive-filter-bar__search {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.archive-toolbar label span,
+.archive-filter-bar__search span {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.archive-input {
+  width: 100%;
+  min-height: 38px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  padding: 8px 11px;
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.archive-input:focus {
+  border-color: var(--brand-border);
+  background: rgba(var(--bg-panel-rgb, 255, 255, 255), 0.9);
+  box-shadow: 0 0 0 3px var(--brand-glow);
+}
+
+.archive-toolbar__search-head,
+.archive-search-row,
+.archive-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.archive-toolbar__search-head {
+  justify-content: space-between;
+}
+
+.archive-search-row {
+  margin-top: 14px;
+}
+
+.archive-search-row .archive-input {
+  flex: 1;
+}
+
+.archive-search-meta {
+  margin-top: 8px;
+}
+
+.archive-results {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  max-height: 260px;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.archive-result-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+  border: 1px solid var(--border-subtle);
+  background: rgba(var(--bg-panel-rgb, 255, 255, 255), 0.78);
+  border-radius: 16px;
+  padding: 12px;
+}
+
+.archive-result-card__title {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.archive-result-card__snippet {
+  margin-top: 5px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.archive-result-card__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 9px;
+}
+
+.archive-result-card__tags span {
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: var(--brand);
+  background: var(--brand-glow);
+  border: 1px solid var(--brand-border);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.archive-result-card__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.archive-result-card__actions button {
+  padding: 5px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  color: var(--text-primary);
+  background: rgba(var(--bg-panel-rgb, 255, 255, 255), 0.72);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.archive-result-card__actions button:hover {
+  color: var(--brand);
+  border-color: var(--brand-border);
+  background: var(--brand-glow);
+}
+
+.archive-filter-bar {
+  grid-template-columns: minmax(0, 1fr) 180px 180px auto;
+  margin-bottom: 14px;
 }
 
 /* ── 平板端 (768-1023px) ── */
@@ -241,12 +630,34 @@ watch(
   .files-view {
     max-width: 100%;
   }
+  .archive-toolbar {
+    grid-template-columns: 1fr;
+  }
+  .archive-filter-bar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 /* ── 移动端 (<768px) ── */
 @media (max-width: 767px) {
   .files-view {
     max-width: 100%;
+  }
+  .archive-toolbar__grid,
+  .archive-filter-bar {
+    grid-template-columns: 1fr;
+  }
+  .archive-search-row,
+  .archive-toolbar__search-head {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .archive-result-card {
+    grid-template-columns: 1fr;
+  }
+  .archive-result-card__actions {
+    flex-direction: row;
   }
   /* 工具栏按钮换行 */
   .files-view .flex.items-center.gap-2 {

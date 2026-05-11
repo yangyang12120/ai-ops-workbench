@@ -10,6 +10,14 @@ import VirtualScroller from './ui/VirtualScroller.vue'
 import { useWorkspaceStore } from '../stores/workspace'
 
 const store = useWorkspaceStore()
+const archiveModuleLabels = {
+  archive: '通用档案',
+  product: '产品资料',
+  customer: '客户资料',
+  monitoring: '监测资料',
+  operations: '运营资料',
+  sop: 'SOP / 流程',
+}
 
 const typeIcons = {
   image: `<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>`,
@@ -53,6 +61,10 @@ function formatTime(ts) {
   catch { return '未知时间' }
 }
 
+function archiveModuleLabel(value) {
+  return archiveModuleLabels[value] || value || '通用档案'
+}
+
 const emit = defineEmits(['preview', 'view'])
 
 onMounted(() => store.fetchFiles())
@@ -76,6 +88,16 @@ onMounted(() => store.fetchFiles())
       >
         <span v-html="typeIcons[type] || typeIcons.other" class="inline-block" style="width:14px;height:14px;vertical-align:-2px;" />
         {{ typeLabels[type] || type }} {{ count }}
+      </button>
+      <button
+        v-if="store.activePage === 'training-vault'"
+        v-for="(count, moduleName) in store.fileModuleStats"
+        :key="`module-${moduleName}`"
+        class="file-filter-tag"
+        :class="{ 'file-filter-tag--active': store.fileModuleFilter === moduleName }"
+        @click="store.setFileModuleFilter(moduleName)"
+      >
+        {{ archiveModuleLabel(moduleName) }} {{ count }}
       </button>
     </div>
 
@@ -135,6 +157,10 @@ onMounted(() => store.fetchFiles())
             >{{ file.name }}</a>
             <p v-else class="file-name truncate">{{ file.name }}</p>
             <p class="file-meta">{{ formatSize(file.size) }} · {{ formatTime(file.mtime) }}</p>
+            <div v-if="store.activePage === 'training-vault'" class="file-tags">
+              <span>{{ archiveModuleLabel(file.module) }}</span>
+              <span v-for="tag in (file.tags || []).filter(tag => tag !== file.type && tag !== file.dir).slice(0, 3)" :key="`${file.id}-${tag}`">{{ tag }}</span>
+            </div>
           </div>
 
           <!-- 操作按钮 -->
@@ -296,6 +322,25 @@ onMounted(() => store.fetchFiles())
 .file-meta {
   font-size: 12px;
   color: var(--text-secondary);
+}
+.file-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+.file-tags span {
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--brand);
+  background: var(--brand-glow);
+  border: 1px solid var(--brand-border);
 }
 .file-text-primary { color: var(--text-primary); }
 .file-text-secondary { color: var(--text-secondary); }
