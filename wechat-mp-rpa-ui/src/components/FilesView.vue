@@ -57,6 +57,10 @@ const archiveSearchLoading = ref(false)
 const archiveSearchResults = ref([])
 const archiveIndexLoading = ref(false)
 const archiveIndexUpdatedAt = ref('')
+const documentRefineLoading = ref(false)
+const documentRefineResult = ref(null)
+
+const selectedRefineFile = computed(() => ws.selectedFiles?.[0] || null)
 
 function triggerUpload() {
   fileInputRef.value?.click()
@@ -157,6 +161,67 @@ async function copyArchiveSnippet(item) {
   setTimeout(() => { uploadResult.value = null }, 2500)
 }
 
+function serializeRefineVariant(title, variant) {
+  if (!variant) return ''
+  const lines = [`# ${variant.title || title}`]
+  if (variant.summary) lines.push('', variant.summary)
+  if (variant.objective) lines.push('', `目标：${variant.objective}`)
+  if (variant.background) lines.push('', `背景：${variant.background}`)
+  if (Array.isArray(variant.keyPoints) && variant.keyPoints.length) {
+    lines.push('', '要点：', ...variant.keyPoints.map((item) => `- ${item}`))
+  }
+  if (Array.isArray(variant.actions) && variant.actions.length) {
+    lines.push('', '动作：', ...variant.actions.map((item, index) => `${item.step || index + 1}. ${item.action}${item.owner ? `（负责人：${item.owner}）` : ''}${item.output ? `，输出：${item.output}` : ''}`))
+  }
+  if (Array.isArray(variant.findings) && variant.findings.length) {
+    lines.push('', '发现：', ...variant.findings.map((item) => `- ${item}`))
+  }
+  if (Array.isArray(variant.risks) && variant.risks.length) {
+    lines.push('', '风险：', ...variant.risks.map((item) => `- ${item}`))
+  }
+  if (variant.recommendation) lines.push('', `建议：${variant.recommendation}`)
+  return lines.join('\n')
+}
+
+async function refineSelectedDocument(force = false) {
+  const file = selectedRefineFile.value
+  if (!file) {
+    uploadResult.value = { type: 'warn', text: '请先在文件列表选择一个档案文件' }
+    setTimeout(() => { uploadResult.value = null }, 2500)
+    return
+  }
+  documentRefineLoading.value = true
+  try {
+    const res = await fetch('/api/v1/ai/document-refine', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ file, force }),
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok || json.ok === false) throw new Error(json.error || '文档精炼失败')
+    documentRefineResult.value = json.data
+    uploadResult.value = { type: 'success', text: json.data?.cached ? '已读取留存精炼结果' : '三版本精炼已生成' }
+  } catch (error) {
+    uploadResult.value = { type: 'error', text: error.message || '文档精炼失败' }
+  } finally {
+    documentRefineLoading.value = false
+    setTimeout(() => { uploadResult.value = null }, 3000)
+  }
+}
+
+async function copyRefineVariant(key) {
+  const variant = documentRefineResult.value?.variants?.[key]
+  if (!variant) return
+  try {
+    await navigator.clipboard?.writeText(serializeRefineVariant(key, variant))
+    uploadResult.value = { type: 'success', text: '精炼内容已复制' }
+  } catch {
+    uploadResult.value = { type: 'warn', text: '复制失败，请手动选择文本' }
+  }
+  setTimeout(() => { uploadResult.value = null }, 2500)
+}
+
 function openFilePreview(file) {
   const typeMap = { image: 'image', pdf: 'pdf' }
   previewFiles.value = [{ name: file.name, url: file.url, type: typeMap[file.type] || 'other' }]
@@ -189,6 +254,13 @@ watch(
     if (count === 0 && ws.aiCockpitOpen) {
       ws.toggleAiCockpit(false)
     }
+  },
+)
+
+watch(
+  () => selectedRefineFile.value?.id,
+  () => {
+    documentRefineResult.value = null
   },
 )
 </script>
@@ -368,6 +440,56 @@ watch(
             </article>
           </div>
         </div>
+
+        <div class="archive-toolbar__refine">
+          <div class="archive-toolbar__search-head">
+            <div>
+              <p class="archive-toolbar__eyebrow">Document Refine</p>
+              <h3>单文档三版本</h3>
+              <p>选择一个档案文件，生成精简版、执行版和汇报版，结果会留存，刷新后可复用。</p>
+            </div>
+            <button class="btn-ghost-sm" :disabled="documentRefineLoading || !selectedRefineFile" @click="refineSelectedDocument(false)">
+              {{ documentRefineLoading ? '生成中...' : '生成精炼' }}
+            </button>
+          </div>
+          <p class="archive-search-meta">
+            当前文件：{{ selectedRefineFile?.name || '请先在下方文件列表选择一个文件' }}
+          </p>
+          <div v-if="documentRefineResult?.variants" class="document-refine-grid">
+            <article class="document-refine-card">
+              <div>
+                <span>精简版</span>
+                <button @click="copyRefineVariant('concise')">复制</button>
+              </div>
+              <h4>{{ documentRefineResult.variants.concise?.title }}</h4>
+              <p>{{ documentRefineResult.variants.concise?.summary }}</p>
+              <ul>
+                <li v-for="item in (documentRefineResult.variants.concise?.keyPoints || []).slice(0, 4)" :key="`concise-${item}`">{{ item }}</li>
+              </ul>
+            </article>
+            <article class="document-refine-card">
+              <div>
+                <span>执行版</span>
+                <button @click="copyRefineVariant('execution')">复制</button>
+              </div>
+              <h4>{{ documentRefineResult.variants.execution?.objective }}</h4>
+              <ol>
+                <li v-for="item in (documentRefineResult.variants.execution?.actions || []).slice(0, 5)" :key="`action-${item.step}-${item.action}`">
+                  {{ item.action }}<small v-if="item.owner">负责人：{{ item.owner }}</small>
+                </li>
+              </ol>
+            </article>
+            <article class="document-refine-card">
+              <div>
+                <span>汇报版</span>
+                <button @click="copyRefineVariant('report')">复制</button>
+              </div>
+              <h4>{{ documentRefineResult.variants.report?.title }}</h4>
+              <p>{{ documentRefineResult.variants.report?.background }}</p>
+              <p class="document-refine-card__recommendation">{{ documentRefineResult.variants.report?.recommendation }}</p>
+            </article>
+          </div>
+        </div>
       </section>
 
       <section v-if="isArchiveLibrary" class="archive-filter-bar">
@@ -442,13 +564,14 @@ watch(
 
 .archive-toolbar {
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(320px, 0.9fr);
+  grid-template-columns: minmax(260px, 0.95fr) minmax(300px, 0.85fr) minmax(320px, 1.1fr);
   gap: 16px;
   margin-bottom: 18px;
 }
 
 .archive-toolbar__metadata,
 .archive-toolbar__search,
+.archive-toolbar__refine,
 .archive-filter-bar {
   border: 1px solid var(--border-subtle);
   background: rgba(var(--bg-panel-rgb, 255, 255, 255), 0.72);
@@ -458,7 +581,8 @@ watch(
 }
 
 .archive-toolbar__metadata h3,
-.archive-toolbar__search h3 {
+.archive-toolbar__search h3,
+.archive-toolbar__refine h3 {
   margin: 2px 0 4px;
   color: var(--text-primary);
   font-size: 18px;
@@ -466,6 +590,7 @@ watch(
 }
 
 .archive-toolbar__metadata p,
+.archive-toolbar__refine p,
 .archive-search-meta {
   color: var(--text-secondary);
   font-size: 13px;
@@ -618,6 +743,85 @@ watch(
   color: var(--brand);
   border-color: var(--brand-border);
   background: var(--brand-glow);
+}
+
+.document-refine-grid {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  max-height: 360px;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.document-refine-card {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid rgba(14, 203, 129, 0.16);
+  border-radius: 16px;
+  background:
+    linear-gradient(135deg, rgba(14, 203, 129, 0.07), transparent 48%),
+    rgba(var(--bg-panel-rgb, 255, 255, 255), 0.82);
+}
+
+.document-refine-card > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.document-refine-card span {
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.document-refine-card button {
+  padding: 4px 9px;
+  border: 1px solid var(--brand-border);
+  border-radius: 999px;
+  color: var(--brand);
+  background: var(--brand-glow);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.document-refine-card h4 {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.document-refine-card p,
+.document-refine-card li {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.document-refine-card ul,
+.document-refine-card ol {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.document-refine-card small {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-tertiary, #8a94a6);
+}
+
+.document-refine-card__recommendation {
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: var(--brand-glow);
+  color: var(--text-primary) !important;
+  font-weight: 600;
 }
 
 .archive-filter-bar {

@@ -1142,6 +1142,185 @@ app.post("/api/v1/ai/document-intel", async (req, res) => {
   }
 });
 
+function normalizeDocumentRefFromBody(body = {}) {
+  const file = ensureObject(body.file, {});
+  return {
+    id: ensureString(body.fileId || file.id),
+    name: ensureString(body.name || file.name || body.title),
+    title: ensureString(body.title || file.title || file.name),
+    url: ensureString(body.url || file.url),
+  };
+}
+
+function extractJsonObjectFromText(text) {
+  const raw = ensureString(text);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    const match = raw.match(/\{[\s\S]*\}/);
+    if (!match) return null;
+    try {
+      return JSON.parse(match[0]);
+    } catch {
+      return null;
+    }
+  }
+}
+
+function fallbackDocumentRefinement(parsed, sourceText = "") {
+  const compact = normalizeImportedText(sourceText).replace(/\s+/g, " ");
+  const sentences = compact.split(/[。！？!?；;]/).map((item) => item.trim()).filter(Boolean);
+  const title = decodePossiblyMojibakeFilename(parsed?.fileName || parsed?.title || "文档精炼");
+  const highlights = sentences.slice(0, 5);
+  const actionSeeds = buildSopSentencesFromText(sourceText).slice(0, 5);
+  return {
+    concise: {
+      title: `${title} - 精简版`,
+      summary: highlights.slice(0, 2).join("；") || compact.slice(0, 180) || "当前文件可读内容较少，请打开原文核对。",
+      keyPoints: highlights.length ? highlights : ["当前文件内容较少，建议先核对原文。"],
+    },
+    execution: {
+      title: `${title} - 执行版`,
+      objective: "把文档内容转成可执行事项。",
+      actions: (actionSeeds.length ? actionSeeds : highlights).slice(0, 5).map((text, index) => ({
+        step: index + 1,
+        action: text,
+        owner: inferSopOwner(text, inferSopArea(sourceText)),
+        output: "处理结果与记录",
+      })),
+      risks: ["如原文信息不足，先补充资料来源和负责人。"],
+    },
+    report: {
+      title: `${title} - 汇报版`,
+      background: highlights[0] || "根据所选档案文件生成。",
+      findings: highlights.slice(1, 5),
+      recommendation: actionSeeds[0] || "建议按执行版动作拆入任务看板。",
+    },
+  };
+}
+
+function normalizeDocumentRefinementPayload(value, parsed, sourceText) {
+  const source = ensureObject(value, {});
+  const fallback = fallbackDocumentRefinement(parsed, sourceText);
+  return {
+    concise: {
+      ...fallback.concise,
+      ...ensureObject(source.concise, {}),
+      keyPoints: normalizeStringArray(source.concise?.keyPoints, fallback.concise.keyPoints),
+    },
+    execution: {
+      ...fallback.execution,
+      ...ensureObject(source.execution, {}),
+      actions: ensureArray(source.execution?.actions).length ? ensureArray(source.execution.actions).slice(0, 8).map((item, index) => ({
+        step: Number(item?.step || index + 1),
+        action: ensureString(item?.action || item?.text),
+        owner: ensureString(item?.owner, "待分配"),
+        output: ensureString(item?.output || item?.deliverable),
+      })).filter((item) => item.action) : fallback.execution.actions,
+      risks: normalizeStringArray(source.execution?.risks, fallback.execution.risks),
+    },
+    report: {
+      ...fallback.report,
+      ...ensureObject(source.report, {}),
+      findings: normalizeStringArray(source.report?.findings, fallback.report.findings),
+    },
+  };
+}
+
+async function generateDocumentRefinement({ fileRef, username, force = false }) {
+  const resolved = resolveWorkspaceFileReference(fileRef);
+  if (!resolved || !(await fileExists(resolved.localPath))) {
+    throw createHttpError(404, "file not found");
+  }
+
+  const cacheKey = `document-refine:${resolved.id}:${resolved.url}`;
+  if (!force) {
+    const cached = await readDocumentIntelRecord(username, cacheKey);
+    if (cached?.content) {
+      try {
+        const parsedContent = JSON.parse(cached.content);
+        return { ...parsedContent, cached: true, cacheKey };
+      } catch {
+        // Fall through and regenerate if the old cache is not structured.
+      }
+    }
+  }
+
+  const parsed = await parseImportedFile(resolved.localPath, {
+    title: fileRef.title || fileRef.name || path.parse(resolved.name).name,
+    fileUrl: resolved.url,
+  });
+  const sourceText = normalizeImportedText(parsed.text || stripHtmlToText(parsed.html || ""));
+  if (!sourceText) {
+    throw createHttpError(400, "Unable to extract readable text from this file");
+  }
+
+  let refinement = null;
+  if (OPENAI_API_KEY) {
+    const content = await callOpenAiChatJson({
+      messages: [
+        {
+          role: "system",
+          content: [
+            "你是运营档案精炼助手，只输出 JSON，不输出 Markdown。",
+            "JSON schema: { concise: { title, summary, keyPoints: [] }, execution: { title, objective, actions: [{ step, action, owner, output }], risks: [] }, report: { title, background, findings: [], recommendation } }",
+            "要求：简体中文；不要乱码；不要复述无用表头；把文件内容转成可执行、可汇报、可留存的三种版本。",
+          ].join("\n"),
+        },
+        {
+          role: "user",
+          content: `[文件：${decodePossiblyMojibakeFilename(parsed.fileName || resolved.name)}]\n${sourceText.slice(0, 12000)}`,
+        },
+      ],
+      temperature: 0.2,
+      maxTokens: 2800,
+    });
+    refinement = extractJsonObjectFromText(content);
+  }
+
+  const variants = normalizeDocumentRefinementPayload(refinement, parsed, sourceText);
+  const payload = {
+    file: {
+      id: resolved.id,
+      name: decodePossiblyMojibakeFilename(parsed.fileName || resolved.name),
+      url: resolved.url,
+      parser: parsed.parser || fileTypeFromName(resolved.name),
+    },
+    variants,
+    model: OPENAI_API_KEY ? OPENAI_MODEL : "local-fallback",
+    generatedAt: new Date().toISOString(),
+    cached: false,
+  };
+
+  await writeDocumentIntelRecord(username, {
+    key: cacheKey,
+    title: payload.file.name,
+    fileName: payload.file.name,
+    model: payload.model,
+    content: JSON.stringify(payload),
+    status: "completed",
+  });
+
+  return { ...payload, cacheKey };
+}
+
+app.post("/api/v1/ai/document-refine", async (req, res) => {
+  try {
+    await ensureBaseDirs();
+    const username = getUsernameForRequest(req);
+    const fileRef = normalizeDocumentRefFromBody(req.body);
+    const data = await generateDocumentRefinement({
+      fileRef,
+      username,
+      force: Boolean(req.body?.force),
+    });
+    res.json({ ok: true, data });
+  } catch (error) {
+    res.status(error?.statusCode || 500).json({ ok: false, error: error.message });
+  }
+});
+
 app.get("/login", (req, res) => {
   res.sendFile(path.join(distDir, "login.html"));
 });
@@ -2856,6 +3035,35 @@ function buildAiSystemPrompt(context = {}, sourceContexts = []) {
     "3. 先给结论，再给依据和行动项；涉及任务时写清负责人、优先级、截止建议。",
     "4. 如果用户要求 SOP，请按「适用场景 / 输入资料 / 流程步骤 / 责任人 / 输出物 / 检查点 / 风险处理」输出。",
   ].join("\n");
+}
+
+async function callOpenAiChatJson({ messages, temperature = 0.2, maxTokens = 2800, timeoutMs = 120_000 }) {
+  if (!OPENAI_API_KEY) {
+    throw new Error("OPENAI_API_KEY not configured");
+  }
+  const baseUrl = (OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
+  const useUrl = baseUrl.endsWith("/v1") ? `${baseUrl}/chat/completions` : `${baseUrl}/v1/chat/completions`;
+  const chatRes = await fetch(useUrl, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${OPENAI_API_KEY}`,
+    },
+    body: JSON.stringify({
+      model: OPENAI_MODEL,
+      messages,
+      stream: false,
+      temperature,
+      max_tokens: maxTokens,
+    }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!chatRes.ok) {
+    const errText = await chatRes.text().catch(() => "Unknown error");
+    throw new Error(`Upstream error: ${chatRes.status} - ${errText}`);
+  }
+  const payload = await chatRes.json();
+  return normalizeAiDelta(payload?.choices?.[0]?.message?.content || "");
 }
 
 async function loadAiSourceContexts(fileRefs = []) {
@@ -7330,6 +7538,146 @@ async function handleScheduleExport(req, res) {
   res.send(csv);
 }
 
+function normalizeDateKey(value) {
+  const text = ensureString(value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    return "";
+  }
+  const date = new Date(`${text}T00:00:00`);
+  return Number.isNaN(date.getTime()) ? "" : text;
+}
+
+function isWeekendDate(value) {
+  const dateKey = normalizeDateKey(value);
+  if (!dateKey) return false;
+  const date = new Date(`${dateKey}T00:00:00`);
+  const day = date.getDay();
+  return day === 0 || day === 6;
+}
+
+function collectShiftStaffKeys(shift) {
+  const keys = [];
+  const staffId = ensureString(shift?.staffId);
+  const staffName = ensureString(shift?.staffName || shift?.staff);
+  if (staffId) keys.push(`id:${staffId}`);
+  if (staffName) keys.push(`name:${staffName}`);
+  return keys;
+}
+
+function buildHolidayRotationRecommendation({ staff = [], schedules = [], scheduleType = "monitoring", holidayDates = [] }) {
+  const normalizedType = scheduleType === "operations" ? "operations" : "monitoring";
+  const targetDates = [...new Set(ensureArray(holidayDates).map(normalizeDateKey).filter(Boolean))];
+  const activeStaff = ensureArray(staff).filter((member) => ensureString(member?.status, "active") !== "inactive");
+  const stats = new Map();
+
+  activeStaff.forEach((member) => {
+    const staffId = ensureString(member?.id);
+    const staffName = ensureString(member?.name) || "未命名成员";
+    const entry = {
+      staffId,
+      staffName,
+      dutyCount: 0,
+      restCount: 0,
+      lastDutyDate: "",
+      score: 0,
+      reason: "",
+    };
+    if (staffId) stats.set(`id:${staffId}`, entry);
+    if (staffName) stats.set(`name:${staffName}`, entry);
+  });
+
+  const uniqueEntries = [...new Set(stats.values())];
+  const targetDateSet = new Set(targetDates);
+  let holidaySlots = 0;
+
+  for (const schedule of ensureArray(schedules)) {
+    if (ensureString(schedule?.scheduleType, "monitoring") !== normalizedType) continue;
+    const days = ensureArray(schedule?.days).length ? ensureArray(schedule.days) : ensureArray(schedule?.shifts);
+    for (const day of days) {
+      const dateKey = normalizeDateKey(day?.date);
+      const isHoliday = targetDateSet.has(dateKey) || isWeekendDate(dateKey);
+      if (!isHoliday) continue;
+
+      holidaySlots += 1;
+      const assigned = new Set();
+      for (const shift of ensureArray(day?.shifts)) {
+        for (const key of collectShiftStaffKeys(shift)) {
+          const entry = stats.get(key);
+          if (!entry || assigned.has(entry)) continue;
+          assigned.add(entry);
+          entry.dutyCount += 1;
+          if (!entry.lastDutyDate || dateKey > entry.lastDutyDate) {
+            entry.lastDutyDate = dateKey;
+          }
+        }
+      }
+
+      uniqueEntries.forEach((entry) => {
+        if (!assigned.has(entry)) {
+          entry.restCount += 1;
+        }
+      });
+    }
+  }
+
+  const candidates = uniqueEntries
+    .map((entry) => {
+      const score = entry.dutyCount * 10 - entry.restCount;
+      return {
+        ...entry,
+        score,
+        reason: entry.dutyCount === 0
+          ? `历史节假日未安排值班，优先补充一次值班机会。`
+          : `历史节假日值班 ${entry.dutyCount} 次、休息 ${entry.restCount} 次，按少值班优先排序。`,
+      };
+    })
+    .sort((left, right) => left.score - right.score || left.dutyCount - right.dutyCount || right.restCount - left.restCount || left.staffName.localeCompare(right.staffName, "zh-CN"))
+    .slice(0, 8);
+
+  const dailyRecommendations = targetDates.map((dateKey, index) => {
+    const candidate = candidates[index % Math.max(candidates.length, 1)] || null;
+    return {
+      date: dateKey,
+      staffId: candidate?.staffId || "",
+      staffName: candidate?.staffName || "",
+      reason: candidate
+        ? `${candidate.staffName} 当前轮换分最低，适合安排 ${dateKey} 节假日值班。`
+        : "暂无可推荐成员，请先维护运营成员名单。",
+    };
+  });
+
+  return {
+    scheduleType: normalizedType,
+    holidayDates: targetDates,
+    holidaySlots,
+    generatedAt: new Date().toISOString(),
+    summary: candidates.length
+      ? `已参考 ${holidaySlots} 个历史节假日/周末排班日，按“少值班、多休息优先”生成建议。`
+      : "暂无可用成员，无法生成轮换建议。",
+    candidates,
+    dailyRecommendations,
+  };
+}
+
+async function handleHolidayRotation(req, res) {
+  const scheduleType = ensureString(req.body?.scheduleType || req.query?.type, "monitoring") || "monitoring";
+  const holidayDates = ensureArray(req.body?.holidayDates || req.query?.holidayDates)
+    .flatMap((item) => splitLooseStringList(item))
+    .map(normalizeDateKey)
+    .filter(Boolean);
+  const [staffPayload, schedulePayload] = await Promise.all([
+    readPrCollection("staff"),
+    readPrCollection("schedule"),
+  ]);
+  const recommendation = buildHolidayRotationRecommendation({
+    staff: staffPayload.staff || staffPayload.items || [],
+    schedules: schedulePayload.schedules || [],
+    scheduleType,
+    holidayDates,
+  });
+  res.json({ ok: true, data: recommendation, recommendation });
+}
+
 app.get("/api/pr/products", async (req, res) => {
   try {
     await handlePrCollectionGet("products", res);
@@ -7437,6 +7785,14 @@ app.get("/api/pr/schedule", async (req, res) => {
 app.get("/api/pr/schedule/export", async (req, res) => {
   try {
     await handleScheduleExport(req, res);
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.post("/api/pr/schedule/holiday-rotation", async (req, res) => {
+  try {
+    await handleHolidayRotation(req, res);
   } catch (err) {
     res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
   }

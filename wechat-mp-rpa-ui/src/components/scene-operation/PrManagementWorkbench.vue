@@ -218,6 +218,19 @@ const attendanceControls = reactive({
   saving: false,
 })
 
+const holidayRotation = reactive({
+  monitoring: {
+    dates: '',
+    loading: false,
+    result: null,
+  },
+  operations: {
+    dates: '',
+    loading: false,
+    result: null,
+  },
+})
+
 function cloneDeep(value) {
   return JSON.parse(JSON.stringify(value))
 }
@@ -243,6 +256,13 @@ function normalizeTextList(values, fallback = []) {
     ? values.map((item) => String(item ?? '').trim()).filter(Boolean)
     : []
   return result.length ? result : fallback
+}
+
+function splitDateList(value) {
+  return String(value || '')
+    .split(/[,\n，、;；\s]+/)
+    .map((item) => item.trim())
+    .filter((item) => /^\d{4}-\d{2}-\d{2}$/.test(item))
 }
 
 function addDays(dateText, days) {
@@ -1854,6 +1874,36 @@ async function exportScheduleCsv(kind) {
   }
 }
 
+async function generateHolidayRotation(kind) {
+  const target = holidayRotation[kind]
+  const draftKey = kind === 'monitoring' ? 'monitoringSchedule' : 'operationsSchedule'
+  const dates = splitDateList(target.dates)
+  if (!dates.length) {
+    const days = drafts[draftKey].days || []
+    target.dates = days
+      .filter((day) => String(day.dayName || '').includes('六') || String(day.dayName || '').includes('日'))
+      .map((day) => day.date)
+      .filter(Boolean)
+      .join('\n')
+  }
+  target.loading = true
+  try {
+    const payload = await requestJson('/api/pr/schedule/holiday-rotation', {
+      method: 'POST',
+      body: JSON.stringify({
+        scheduleType: kind,
+        holidayDates: splitDateList(target.dates),
+      }),
+    })
+    target.result = payload?.data || payload?.recommendation || null
+    showFeedback('success', '节假日轮换建议已生成')
+  } catch (error) {
+    showFeedback('error', error.message || '节假日轮换建议生成失败')
+  } finally {
+    target.loading = false
+  }
+}
+
 async function deleteSchedule(kind) {
   const draftKey = kind === 'monitoring' ? 'monitoringSchedule' : 'operationsSchedule'
   if (!drafts[draftKey].id) return createNewSchedule(kind)
@@ -2767,6 +2817,23 @@ onMounted(() => {
                 <span>{{ warning.message }}</span>
               </article>
             </div>
+            <div class="pr-holiday-rotation">
+              <div>
+                <p class="pr-block__hint">节假日轮换建议</p>
+                <textarea v-model="holidayRotation.monitoring.dates" class="pr-input" rows="2" placeholder="输入节假日日期，如 2026-10-01，留空则自动取本周周末" />
+              </div>
+              <button type="button" class="pr-button" :disabled="holidayRotation.monitoring.loading" @click="generateHolidayRotation('monitoring')">
+                {{ holidayRotation.monitoring.loading ? '计算中...' : '生成轮换建议' }}
+              </button>
+              <div v-if="holidayRotation.monitoring.result" class="pr-rotation-result">
+                <p>{{ holidayRotation.monitoring.result.summary }}</p>
+                <article v-for="item in (holidayRotation.monitoring.result.candidates || []).slice(0, 4)" :key="`monitoring-rotation-${item.staffId || item.staffName}`">
+                  <strong>{{ item.staffName }}</strong>
+                  <span>值班 {{ item.dutyCount }} 次 / 休息 {{ item.restCount }} 次</span>
+                  <small>{{ item.reason }}</small>
+                </article>
+              </div>
+            </div>
             <ScheduleBoard
               v-model="drafts.monitoringSchedule.days"
               :staff="store.staff"
@@ -3011,6 +3078,23 @@ onMounted(() => {
                     <strong>{{ warning.staffName || '成员' }}</strong>
                     <span>{{ warning.message }}</span>
                   </article>
+                </div>
+                <div class="pr-holiday-rotation">
+                  <div>
+                    <p class="pr-block__hint">节假日轮换建议</p>
+                    <textarea v-model="holidayRotation.operations.dates" class="pr-input" rows="2" placeholder="输入节假日日期，如 2026-10-01，留空则自动取本周周末" />
+                  </div>
+                  <button type="button" class="pr-button" :disabled="holidayRotation.operations.loading" @click="generateHolidayRotation('operations')">
+                    {{ holidayRotation.operations.loading ? '计算中...' : '生成轮换建议' }}
+                  </button>
+                  <div v-if="holidayRotation.operations.result" class="pr-rotation-result">
+                    <p>{{ holidayRotation.operations.result.summary }}</p>
+                    <article v-for="item in (holidayRotation.operations.result.candidates || []).slice(0, 4)" :key="`operations-rotation-${item.staffId || item.staffName}`">
+                      <strong>{{ item.staffName }}</strong>
+                      <span>值班 {{ item.dutyCount }} 次 / 休息 {{ item.restCount }} 次</span>
+                      <small>{{ item.reason }}</small>
+                    </article>
+                  </div>
                 </div>
                 <ScheduleBoard
                   v-model="drafts.operationsSchedule.days"
@@ -3890,6 +3974,53 @@ onMounted(() => {
   flex: 0 0 auto;
   min-width: 52px;
   font-weight: 800;
+}
+
+.pr-holiday-rotation {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+  padding: 14px;
+  border: 1px solid rgba(14, 203, 129, 0.18);
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at top right, rgba(14, 203, 129, 0.12), transparent 42%),
+    rgba(248, 250, 252, 0.82);
+}
+
+.pr-rotation-result {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 8px;
+}
+
+.pr-rotation-result p {
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.pr-rotation-result article {
+  display: grid;
+  grid-template-columns: minmax(90px, auto) minmax(120px, auto) minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  padding: 9px 10px;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  border-radius: 14px;
+  background: rgba(var(--bg-panel-rgb, 255, 255, 255), 0.82);
+}
+
+.pr-rotation-result strong {
+  color: var(--text-primary, #1e2329);
+  font-size: 13px;
+}
+
+.pr-rotation-result span,
+.pr-rotation-result small {
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
 }
 
 .pr-toggle {
