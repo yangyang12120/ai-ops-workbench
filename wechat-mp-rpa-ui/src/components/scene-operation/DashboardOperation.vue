@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import GlassCard from '../ui/GlassCard.vue'
 import StatCard from '../ui/widgets/StatCard.vue'
 import ProgressRing from '../ui/widgets/ProgressRing.vue'
@@ -11,9 +11,11 @@ import OpsBarField from './OpsBarField.vue'
 import { useAppStore } from '../../stores/app.js'
 import { useWorkspaceStore } from '../../stores/workspace.js'
 import { useCountUp } from '../../composables/useCountUp.js'
+import { loadOperationTaskSync, OPERATION_TASK_SYNC_EVENT } from '../../services/operationTaskSync.js'
 
 const store = useAppStore()
 const ws = useWorkspaceStore()
+const taskSyncPayload = ref(loadOperationTaskSync())
 
 const greeting = computed(() => {
   const h = new Date().getHours()
@@ -48,11 +50,20 @@ const weeklyOpsData = computed(() => {
   return [2, 4, 3, 7, 5, 6, Math.max(4, base)]
 })
 
+const taskSnapshot = computed(() => taskSyncPayload.value?.snapshot || {})
+
 const riskSegments = computed(() => [
-  { label: '客户续费', value: 42, color: 'green' },
-  { label: '运营排班', value: 31, color: 'blue' },
-  { label: '舆情节点', value: 18, color: 'amber' },
-  { label: 'SOP 缺口', value: 9, color: 'rose' },
+  { label: '客户续费', value: Math.max(1, Number(taskSnapshot.value.customers?.renewalRisk || taskSnapshot.value.customers?.trialEndingSoon || 42)), color: 'green' },
+  { label: '运营排班', value: Math.max(1, Number(taskSnapshot.value.operations?.warningCount || taskSnapshot.value.monitoring?.warningCount || 31)), color: 'blue' },
+  { label: '舆情节点', value: Math.max(1, Number(taskSnapshot.value.monitoring?.reminderCount || taskSnapshot.value.monitoring?.handoverCount || 18)), color: 'amber' },
+  { label: 'SOP 缺口', value: Math.max(1, Number(taskSnapshot.value.products?.missingFunctions || taskSnapshot.value.products?.missingPrice || 9)), color: 'rose' },
+])
+
+const compactFocusItems = computed(() => [
+  { label: '任务待办', value: operationStats.value.tasks, detail: '先进入任务中枢处理', page: 'kanban', tone: 'green' },
+  { label: '客户续费', value: taskSnapshot.value.customers?.renewalRisk || taskSnapshot.value.customers?.trialEndingSoon || 0, detail: '续费风险 / 试用到期', page: 'customers', tone: 'blue' },
+  { label: '排班预警', value: Number(taskSnapshot.value.operations?.warningCount || 0) + Number(taskSnapshot.value.monitoring?.warningCount || 0), detail: '核对本周排班规则', page: 'operations', tone: 'amber' },
+  { label: '资料缺口', value: Number(taskSnapshot.value.products?.missingPrice || 0) + Number(taskSnapshot.value.products?.missingFunctions || 0), detail: '补齐报价和主功能', page: 'products', tone: 'rose' },
 ])
 
 const radarNodes = computed(() => [
@@ -94,44 +105,54 @@ const activityItems = computed(() => {
     { label: 'SOP 补齐', detail: '新增文件可转成流程草案', time: '11:20', icon: 'doc', color: 'warning' },
   ]
 })
+
+function onOperationTaskSync(event) {
+  taskSyncPayload.value = event.detail || loadOperationTaskSync()
+}
+
+onMounted(() => {
+  window.addEventListener(OPERATION_TASK_SYNC_EVENT, onOperationTaskSync)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener(OPERATION_TASK_SYNC_EVENT, onOperationTaskSync)
+})
 </script>
 
 <template>
   <div class="dashboard-op anim-fade-up">
-    <section class="dashboard-op__hero operation-ambient-surface operation-depth-surface">
+    <section class="dashboard-op__hero op-compact-surface operation-ambient-surface operation-depth-surface">
       <ParticleField />
-      <div class="dashboard-op__hero-grid">
+      <div class="dashboard-op__hero-grid dashboard-op__hero-grid--compact">
         <div class="dashboard-op__hero-copy">
           <div class="dashboard-op__phase-label">
-            <span>三维态势已上线</span>
-            <b>真实 3D 数据可视化已接入</b>
+            <span>高密度工作台</span>
+            <b>任务 / 客户 / 排班 / SOP 首屏可操作</b>
           </div>
-          <h1>{{ greeting }}，进入舆情公关态势舱</h1>
+          <h1>{{ greeting }}，舆情公关工作台</h1>
           <p>
-            把客户续费、运营排班、舆情节点和 SOP 缺口压到同一张指挥台。重视觉只服务判断，复杂填写仍保持高效率 2D。
+            先处理任务、续费、排班和流程缺口；3D 态势放到下方用于复盘判断，不挡住日常操作。
           </p>
-          <div class="dashboard-op__phase-cards">
-            <span
-              v-for="item in phase3Highlights"
-              :key="item.title"
-              class="dashboard-op__phase-card"
-              :class="`dashboard-op__phase-card--${item.tone}`"
-            >
-              <b>{{ item.title }}</b>
-              <small>{{ item.desc }}</small>
-            </span>
-          </div>
           <div class="dashboard-op__hero-actions">
             <button class="btn-primary" @click="ws.setPage('kanban')">进入任务中枢</button>
             <button class="btn-secondary" @click="ws.setPage('products')">查看业务管理</button>
+            <button class="btn-secondary" @click="ws.setPage('operations')">排班与考勤</button>
           </div>
         </div>
 
-        <CustomerForceGraph
-          class="dashboard-op__force-graph"
-          :nodes="radarNodes"
-          :score="operationStats.alertLevel"
-        />
+        <div class="dashboard-op__focus-grid">
+          <button
+            v-for="item in compactFocusItems"
+            :key="item.label"
+            class="dashboard-op__focus-card"
+            :class="`dashboard-op__focus-card--${item.tone}`"
+            @click="ws.setPage(item.page)"
+          >
+            <span>{{ item.label }}</span>
+            <strong>{{ item.value }}</strong>
+            <small>{{ item.detail }}</small>
+          </button>
+        </div>
       </div>
 
       <div class="dashboard-op__hero-stats">
@@ -181,6 +202,36 @@ const activityItems = computed(() => {
           <small>{{ card.desc }}</small>
         </span>
       </button>
+    </section>
+
+    <section class="dashboard-op__situation op-compact-section">
+      <div class="dashboard-op__section-head">
+        <div>
+          <p class="kicker">3D 态势复盘</p>
+          <h2>三维态势视图</h2>
+        </div>
+        <span class="meta-pill">下移展示 / 不阻塞首屏操作</span>
+      </div>
+      <div class="dashboard-op__situation-grid">
+        <GlassCard class="dashboard-op__force-card" :tilt="true">
+          <CustomerForceGraph
+            class="dashboard-op__force-graph"
+            :nodes="radarNodes"
+            :score="operationStats.alertLevel"
+          />
+        </GlassCard>
+        <div class="dashboard-op__phase-cards dashboard-op__phase-cards--compact">
+          <span
+            v-for="item in phase3Highlights"
+            :key="item.title"
+            class="dashboard-op__phase-card"
+            :class="`dashboard-op__phase-card--${item.tone}`"
+          >
+            <b>{{ item.title }}</b>
+            <small>{{ item.desc }}</small>
+          </span>
+        </div>
+      </div>
     </section>
 
     <section class="dashboard-op__analytics">
@@ -256,6 +307,14 @@ const activityItems = computed(() => {
     inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
+.dashboard-op__hero.op-compact-surface {
+  padding: 22px 24px;
+  border-radius: 28px;
+  box-shadow:
+    0 16px 42px rgba(14, 203, 129, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
 .dashboard-op__hero::before {
   content: '';
   position: absolute;
@@ -278,6 +337,12 @@ const activityItems = computed(() => {
   gap: 26px;
 }
 
+.dashboard-op__hero-grid--compact {
+  grid-template-columns: minmax(0, 0.95fr) minmax(420px, 1.05fr);
+  align-items: stretch;
+  gap: 18px;
+}
+
 .dashboard-op__hero-copy h1 {
   max-width: 760px;
   margin-top: 8px;
@@ -288,6 +353,14 @@ const activityItems = computed(() => {
   letter-spacing: -0.065em;
 }
 
+.dashboard-op__hero-grid--compact .dashboard-op__hero-copy h1 {
+  max-width: 540px;
+  margin-top: 10px;
+  font-size: clamp(28px, 3.4vw, 46px);
+  line-height: 1.02;
+  letter-spacing: -0.055em;
+}
+
 .dashboard-op__hero-copy p:not(.kicker) {
   max-width: 670px;
   margin-top: 18px;
@@ -296,11 +369,22 @@ const activityItems = computed(() => {
   line-height: 1.78;
 }
 
+.dashboard-op__hero-grid--compact .dashboard-op__hero-copy p:not(.kicker) {
+  max-width: 560px;
+  margin-top: 10px;
+  font-size: 14px;
+  line-height: 1.62;
+}
+
 .dashboard-op__hero-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
   margin-top: 24px;
+}
+
+.dashboard-op__hero-grid--compact .dashboard-op__hero-actions {
+  margin-top: 16px;
 }
 
 .dashboard-op__phase-label {
@@ -338,6 +422,12 @@ const activityItems = computed(() => {
   margin-top: 18px;
 }
 
+.dashboard-op__phase-cards--compact {
+  grid-template-columns: 1fr;
+  gap: 8px;
+  margin-top: 0;
+}
+
 .dashboard-op__phase-card {
   display: block;
   min-height: 96px;
@@ -349,6 +439,75 @@ const activityItems = computed(() => {
     rgba(255, 255, 255, 0.72);
   box-shadow: 0 10px 26px rgba(15, 23, 42, 0.045);
 }
+
+.dashboard-op__phase-cards--compact .dashboard-op__phase-card {
+  min-height: auto;
+  padding: 12px;
+  border-radius: 16px;
+}
+
+.dashboard-op__focus-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.dashboard-op__focus-card {
+  position: relative;
+  overflow: hidden;
+  min-height: 118px;
+  padding: 14px;
+  border: 1px solid rgba(14, 203, 129, 0.14);
+  border-radius: 20px;
+  background:
+    radial-gradient(circle at 100% 0%, var(--focus-glow, rgba(14, 203, 129, 0.16)), transparent 54%),
+    rgba(255, 255, 255, 0.78);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.045);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.18s var(--ease-out-expo, ease), box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.dashboard-op__focus-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(14, 203, 129, 0.24);
+  box-shadow: 0 16px 32px rgba(14, 203, 129, 0.09);
+}
+
+.dashboard-op__focus-card span,
+.dashboard-op__focus-card strong,
+.dashboard-op__focus-card small {
+  display: block;
+  position: relative;
+  z-index: 1;
+}
+
+.dashboard-op__focus-card span {
+  color: rgba(94, 102, 115, 0.78);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.dashboard-op__focus-card strong {
+  margin-top: 8px;
+  color: #101827;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.dashboard-op__focus-card small {
+  margin-top: 10px;
+  color: rgba(94, 102, 115, 0.72);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.dashboard-op__focus-card--green { --focus-glow: rgba(14, 203, 129, 0.18); }
+.dashboard-op__focus-card--blue { --focus-glow: rgba(59, 130, 246, 0.16); }
+.dashboard-op__focus-card--amber { --focus-glow: rgba(245, 158, 11, 0.18); }
+.dashboard-op__focus-card--rose { --focus-glow: rgba(225, 29, 72, 0.12); }
 
 .dashboard-op__phase-card b,
 .dashboard-op__phase-card small {
@@ -479,6 +638,12 @@ const activityItems = computed(() => {
   margin-top: 24px;
 }
 
+.dashboard-op__hero .dashboard-op__hero-stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: none;
+  margin-top: 14px;
+}
+
 .dashboard-op__stat-chip {
   padding: 15px 18px;
   border: 1px solid rgba(14, 203, 129, 0.16);
@@ -487,9 +652,18 @@ const activityItems = computed(() => {
   box-shadow: 0 12px 30px rgba(14, 203, 129, 0.08);
 }
 
+.dashboard-op__hero .dashboard-op__stat-chip {
+  padding: 11px 14px;
+  border-radius: 18px;
+}
+
 .dashboard-op__stat-chip span,
 .dashboard-op__stat-chip strong {
   display: block;
+}
+
+.dashboard-op__hero .dashboard-op__stat-chip strong {
+  font-size: 24px;
 }
 
 .dashboard-op__stat-chip span {
@@ -552,6 +726,42 @@ const activityItems = computed(() => {
   border-radius: 26px;
   text-align: left;
   cursor: pointer;
+}
+
+.dashboard-op__command-grid .dashboard-op__command-card {
+  min-height: 112px;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 20px;
+}
+
+.dashboard-op__command-grid .dashboard-op__command-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 14px;
+}
+
+.dashboard-op__situation {
+  padding: 16px;
+  border: 1px solid rgba(14, 203, 129, 0.14);
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.dashboard-op__situation-grid {
+  display: grid;
+  grid-template-columns: minmax(360px, 0.86fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: stretch;
+}
+
+.dashboard-op__force-card {
+  min-height: 280px;
+  padding: 12px !important;
+}
+
+.dashboard-op__force-graph {
+  min-height: 260px;
 }
 
 .dashboard-op__command-card::before {
@@ -771,9 +981,15 @@ const activityItems = computed(() => {
 
 @media (max-width: 1180px) {
   .dashboard-op__hero-grid,
+  .dashboard-op__hero-grid--compact,
   .dashboard-op__analytics,
-  .dashboard-op__bottom-grid {
+  .dashboard-op__bottom-grid,
+  .dashboard-op__situation-grid {
     grid-template-columns: 1fr;
+  }
+
+  .dashboard-op__focus-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .dashboard-op__radar {
@@ -797,6 +1013,10 @@ const activityItems = computed(() => {
     border-radius: 26px;
   }
 
+  .dashboard-op__hero.op-compact-surface {
+    padding: 18px;
+  }
+
   .dashboard-op__hero-copy h1 {
     font-size: 34px;
   }
@@ -808,6 +1028,7 @@ const activityItems = computed(() => {
   }
 
   .dashboard-op__hero-stats,
+  .dashboard-op__focus-grid,
   .dashboard-op__overview,
   .dashboard-op__command-grid {
     grid-template-columns: 1fr;

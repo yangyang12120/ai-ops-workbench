@@ -38,6 +38,12 @@ const SOURCE_META = {
   manual: '手动创建',
 }
 
+const VIEW_MODES = [
+  { key: 'board', label: '看板' },
+  { key: 'calendar', label: '日历' },
+  { key: 'table', label: '表格' },
+]
+
 const BOARD_SOPS = [
   { id: 'crisis', name: '危机事件响应 SOP', area: 'crisis', tag: '危机处置', steps: ['核实事件事实与传播节点', '同步公关、法务和业务负责人', '输出首版对外口径与节奏安排', '跟踪舆情走势并回写处理进度'] },
   { id: 'monitoring', name: '舆情巡检 SOP', area: 'monitoring', tag: '日常巡检', steps: ['检查品牌词与热点词波动', '确认负面来源与扩散范围', '更新风险摘要并同步任务看板'] },
@@ -56,6 +62,7 @@ const dragCardId = ref(null)
 const dragOverCol = ref(null)
 const filterArea = ref('all')
 const filterPriority = ref('all')
+const viewMode = ref('board')
 const latestSyncAt = ref('')
 const showImportPanel = ref(false)
 const importSopId = ref('')
@@ -74,12 +81,55 @@ const stats = computed(() => {
 const pendingCards = computed(() => cards.value.filter((card) => card.col !== 'done'))
 const filteredCards = computed(() => cards.value.filter((card) => (filterArea.value === 'all' || card.area === filterArea.value) && (filterPriority.value === 'all' || card.priority === filterPriority.value)))
 const areaSummary = computed(() => Object.entries(AREA_META).filter(([key]) => !['manual', 'sop'].includes(key)).map(([key, label]) => ({ key, label, count: pendingCards.value.filter((card) => card.area === key).length })))
-const commandMetrics = computed(() => [
-  { label: '待处理', value: stats.value.counts.todo || 0, tone: 'slate' },
-  { label: '推进中', value: stats.value.counts.doing || 0, tone: 'amber' },
-  { label: '待复核', value: stats.value.counts.review || 0, tone: 'blue' },
-  { label: '已完成', value: `${stats.value.donePercent}%`, tone: 'green' },
-])
+
+const compactBoardSummary = computed(() => {
+  const urgent = pendingCards.value.filter((card) => ['urgent', 'high'].includes(card.priority)).length
+  return [
+    { label: '待处理', value: stats.value.counts.todo || 0, tone: 'slate' },
+    { label: '高优先级', value: urgent, tone: 'amber' },
+    { label: '排班建议', value: boardAnalysis.value.scheduleRecommendations.length, tone: 'blue' },
+    { label: '完成率', value: `${stats.value.donePercent}%`, tone: 'green' },
+  ]
+})
+
+const tableCards = computed(() => {
+  const colOrder = Object.fromEntries(COLUMNS.map((item, index) => [item.key, index]))
+  return [...filteredCards.value].sort((a, b) => {
+    const priorityDiff = (PRIORITY_META[b.priority]?.weight || 0) - (PRIORITY_META[a.priority]?.weight || 0)
+    if (priorityDiff) return priorityDiff
+    return (colOrder[a.col] || 0) - (colOrder[b.col] || 0)
+  })
+})
+
+const calendarBuckets = computed(() => {
+  const weight = (card) => PRIORITY_META[card.priority]?.weight || 0
+  return [
+    {
+      key: 'today',
+      label: '今日必须处理',
+      hint: '紧急 / 高优待办',
+      cards: filteredCards.value.filter((card) => card.col === 'todo' && weight(card) >= 3),
+    },
+    {
+      key: 'week',
+      label: '本周推进',
+      hint: '进行中与待复核',
+      cards: filteredCards.value.filter((card) => ['doing', 'review'].includes(card.col)),
+    },
+    {
+      key: 'plan',
+      label: '后续排队',
+      hint: '常规待办',
+      cards: filteredCards.value.filter((card) => card.col === 'todo' && weight(card) < 3),
+    },
+    {
+      key: 'done',
+      label: '已完成复盘',
+      hint: '归档与复盘',
+      cards: filteredCards.value.filter((card) => card.col === 'done'),
+    },
+  ]
+})
 
 const boardAnalysis = computed(() => {
   const snapshot = businessPayload.value?.snapshot || {}
@@ -253,20 +303,16 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="sk anim-fade-up">
-    <section class="sk__command">
+    <section class="sk__command sk__command--compact op-compact-surface">
       <ParticleField />
       <div class="sk__command-copy">
-        <p class="sk__eyebrow">Mission Board</p>
+        <p class="sk__eyebrow">任务指挥条</p>
         <h2>统一任务看板</h2>
-        <p>把业务提醒、AI 推送、危机雷达和 SOP 生成的动作压到一张看板，先看优先级，再拖动推进。</p>
-        <div class="sk__phase-callout">
-          <span>PHASE 3 LIVE</span>
-          <b>3D 态势舱已上线，可查看关系节点图、运营地形和风险柱阵。</b>
-        </div>
+        <p>业务提醒、AI 推送、危机雷达和 SOP 生成的动作统一进入看板，先筛优先级，再拖动推进。</p>
       </div>
-      <div class="sk__command-metrics">
+      <div class="sk__command-metrics sk__command-metrics--compact">
         <article
-          v-for="metric in commandMetrics"
+          v-for="metric in compactBoardSummary"
           :key="metric.label"
           class="sk__metric"
           :class="`sk__metric--${metric.tone}`"
@@ -276,11 +322,33 @@ onBeforeUnmount(() => {
         </article>
       </div>
       <div class="sk__actions sk__command-actions">
-        <button class="sk__btn sk__btn--phase" @click="ws.setPage('dashboard')">查看 3D 态势舱</button>
         <button class="sk__btn sk__btn--light" @click="openImport">导入 SOP</button>
         <button class="sk__btn" @click="startAdd('todo')">新建任务</button>
+        <button class="sk__btn sk__btn--phase" @click="ws.setPage('dashboard')">查看态势</button>
       </div>
     </section>
+
+    <div class="sk__filters sk__filters--sticky">
+      <div class="sk__chips">
+        <button class="sk__chip" :class="{ active: filterArea === 'all' }" @click="filterArea = 'all'">全部</button>
+        <button v-for="item in areaSummary" :key="item.key" class="sk__chip" :class="{ active: filterArea === item.key }" @click="filterArea = item.key">{{ item.label }} {{ item.count }}</button>
+      </div>
+      <div class="sk__chips">
+        <button class="sk__chip" :class="{ active: filterPriority === 'all' }" @click="filterPriority = 'all'">全部优先级</button>
+        <button v-for="(meta, key) in PRIORITY_META" :key="key" class="sk__chip" :class="{ active: filterPriority === key }" @click="filterPriority = key">{{ meta.label }}</button>
+      </div>
+      <div class="sk__view-toggle" aria-label="任务视图切换">
+        <button
+          v-for="mode in VIEW_MODES"
+          :key="mode.key"
+          class="sk__view-btn"
+          :class="{ active: viewMode === mode.key }"
+          @click="viewMode = mode.key"
+        >
+          {{ mode.label }}
+        </button>
+      </div>
+    </div>
 
     <section class="sk__analysis glass-card hover-lift card-accent-top card-accent-success">
       <div>
@@ -334,18 +402,7 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <div class="sk__filters">
-      <div class="sk__chips">
-        <button class="sk__chip" :class="{ active: filterArea === 'all' }" @click="filterArea = 'all'">全部</button>
-        <button v-for="item in areaSummary" :key="item.key" class="sk__chip" :class="{ active: filterArea === item.key }" @click="filterArea = item.key">{{ item.label }} {{ item.count }}</button>
-      </div>
-      <div class="sk__chips">
-        <button class="sk__chip" :class="{ active: filterPriority === 'all' }" @click="filterPriority = 'all'">全部优先级</button>
-        <button v-for="(meta, key) in PRIORITY_META" :key="key" class="sk__chip" :class="{ active: filterPriority === key }" @click="filterPriority = key">{{ meta.label }}</button>
-      </div>
-    </div>
-
-    <div class="sk__board">
+    <div v-if="viewMode === 'board'" class="sk__board">
       <section
         v-for="column in COLUMNS"
         :key="column.key"
@@ -409,6 +466,68 @@ onBeforeUnmount(() => {
         </div>
       </section>
     </div>
+
+    <section v-else-if="viewMode === 'calendar'" class="sk__calendar op-compact-section">
+      <article
+        v-for="bucket in calendarBuckets"
+        :key="bucket.key"
+        class="sk__calendar-day glass-card"
+      >
+        <div class="sk__calendar-head">
+          <div>
+            <strong>{{ bucket.label }}</strong>
+            <span>{{ bucket.hint }}</span>
+          </div>
+          <b>{{ bucket.cards.length }}</b>
+        </div>
+        <div v-if="bucket.cards.length" class="sk__calendar-list">
+          <button
+            v-for="card in bucket.cards"
+            :key="card.id"
+            class="sk__calendar-card"
+            @click="toggleExpand(card.id)"
+          >
+            <span :style="{ color: PRIORITY_META[card.priority]?.color }">{{ PRIORITY_META[card.priority]?.label || card.priority }}</span>
+            <strong>{{ card.title }}</strong>
+            <small>{{ card.areaLabel }} · {{ card.owner }}</small>
+          </button>
+        </div>
+        <div v-else class="sk__empty-mini">当前没有匹配任务</div>
+      </article>
+    </section>
+
+    <section v-else class="sk__table-wrap op-compact-section">
+      <div class="sk__table-head">
+        <strong>任务明细表</strong>
+        <span>{{ tableCards.length }} 条</span>
+      </div>
+      <div class="sk__table" role="table" aria-label="任务明细表">
+        <div class="sk__table-row sk__table-row--head" role="row">
+          <span>任务</span>
+          <span>板块</span>
+          <span>优先级</span>
+          <span>负责人</span>
+          <span>状态</span>
+        </div>
+        <button
+          v-for="card in tableCards"
+          :key="card.id"
+          class="sk__table-row"
+          role="row"
+          @click="toggleExpand(card.id)"
+        >
+          <span>
+            <strong>{{ card.title }}</strong>
+            <small>{{ card.desc || card.tag }}</small>
+          </span>
+          <span>{{ card.areaLabel }}</span>
+          <span :style="{ color: PRIORITY_META[card.priority]?.color }">{{ PRIORITY_META[card.priority]?.label || card.priority }}</span>
+          <span>{{ card.owner }}</span>
+          <span>{{ COLUMNS.find((item) => item.key === card.col)?.label || card.col }}</span>
+        </button>
+        <div v-if="!tableCards.length" class="sk__empty-mini">没有符合筛选条件的任务</div>
+      </div>
+    </section>
 
     <Teleport to="body">
       <div v-if="showImportPanel" class="sk__mask" @click.self="closeImport">
@@ -583,6 +702,63 @@ onBeforeUnmount(() => {
 .sk__command-actions {
   grid-column: 1 / -1;
   justify-content: flex-start;
+}
+
+.sk__command--compact {
+  grid-template-columns: minmax(0, 0.92fr) minmax(420px, 1fr);
+  gap: 14px 18px;
+  padding: 20px 22px;
+  border-radius: 26px;
+  box-shadow:
+    0 14px 38px rgba(14, 203, 129, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.88);
+}
+
+.sk__command--compact::before {
+  inset: 10px;
+  border-radius: 20px;
+  background-size: 28px 28px;
+}
+
+.sk__command--compact .sk__command-copy h2 {
+  max-width: 520px;
+  margin-top: 6px;
+  font-size: clamp(26px, 3.2vw, 42px);
+  font-weight: 700;
+  letter-spacing: -0.05em;
+}
+
+.sk__command--compact .sk__command-copy p:not(.sk__eyebrow) {
+  max-width: 540px;
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.62;
+}
+
+.sk__command-metrics--compact {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  align-self: stretch;
+}
+
+.sk__command-metrics--compact .sk__metric {
+  min-height: 92px;
+  padding: 12px;
+  border-radius: 18px;
+}
+
+.sk__command-metrics--compact .sk__metric span {
+  font-weight: 700;
+}
+
+.sk__command-metrics--compact .sk__metric strong {
+  margin-top: 8px;
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.sk__command--compact .sk__command-actions {
+  margin-top: -2px;
 }
 
 /* ── Flex 工具行 ─────────────────────────────────────── */
@@ -831,9 +1007,23 @@ onBeforeUnmount(() => {
 /* ── 过滤栏 ──────────────────────────────────────────── */
 .sk__filters {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+.sk__filters--sticky {
+  position: sticky;
+  top: calc(var(--header-height, 56px) + 8px);
+  z-index: 8;
+  padding: 10px;
+  border: 1px solid rgba(14, 203, 129, 0.14);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.055);
 }
 
 .sk__chip {
@@ -852,6 +1042,35 @@ onBeforeUnmount(() => {
   border-color: rgba(14,203,129,.28);
   color: #0aad6c;
   box-shadow: 0 0 0 3px rgba(14,203,129,.07);
+}
+
+.sk__view-toggle {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 999px;
+  background: rgba(248, 250, 252, 0.9);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.sk__view-btn {
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 13px;
+  background: transparent;
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.sk__view-btn:hover,
+.sk__view-btn.active {
+  background: #fff;
+  color: #0aad6c;
+  box-shadow: 0 3px 10px rgba(14, 203, 129, 0.11);
 }
 
 /* ── 看板区 ──────────────────────────────────────────── */
@@ -1091,6 +1310,180 @@ onBeforeUnmount(() => {
 }
 .sk__form:hover { transform: none; box-shadow: none; }
 
+/* ── 日历 / 表格视图 ─────────────────────────────────── */
+.sk__calendar,
+.sk__table-wrap {
+  padding: 14px;
+  border: 1px solid rgba(14, 203, 129, 0.12);
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.sk__calendar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.sk__calendar-day {
+  min-height: 220px;
+  padding: 12px;
+  border-radius: 18px;
+}
+
+.sk__calendar-head,
+.sk__table-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sk__calendar-head strong,
+.sk__table-head strong {
+  color: var(--text-primary, #1e2329);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.sk__calendar-head span,
+.sk__table-head span {
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+}
+
+.sk__calendar-head b {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: rgba(14, 203, 129, 0.1);
+  color: #0aad6c;
+  font-size: 13px;
+}
+
+.sk__calendar-head div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sk__calendar-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.sk__calendar-card {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.075);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.88);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.sk__calendar-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(14, 203, 129, 0.22);
+  box-shadow: 0 8px 18px rgba(14, 203, 129, 0.08);
+}
+
+.sk__calendar-card span,
+.sk__calendar-card small,
+.sk__table-row small {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.sk__calendar-card strong {
+  color: var(--text-primary, #1e2329);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.sk__calendar-card small,
+.sk__table-row small {
+  color: var(--text-tertiary, #848e9c);
+  font-weight: 500;
+}
+
+.sk__table {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.sk__table-row {
+  display: grid;
+  grid-template-columns: minmax(260px, 1.6fr) minmax(90px, 0.7fr) minmax(86px, 0.55fr) minmax(90px, 0.65fr) minmax(82px, 0.55fr);
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid rgba(15, 23, 42, 0.075);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.86);
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+  text-align: left;
+}
+
+button.sk__table-row {
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+button.sk__table-row:hover {
+  transform: translateY(-1px);
+  border-color: rgba(14, 203, 129, 0.22);
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.06);
+}
+
+.sk__table-row--head {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-tertiary, #848e9c);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.sk__table-row span {
+  min-width: 0;
+}
+
+.sk__table-row strong,
+.sk__table-row small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sk__table-row strong {
+  color: var(--text-primary, #1e2329);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.sk__empty-mini {
+  display: grid;
+  min-height: 72px;
+  place-items: center;
+  border: 1px dashed rgba(14, 203, 129, 0.18);
+  border-radius: 14px;
+  color: var(--text-tertiary, #848e9c);
+  font-size: 12px;
+}
+
 /* ── SOP 导入弹窗 ─────────────────────────────────────── */
 .sk__mask {
   position: fixed;
@@ -1118,20 +1511,44 @@ onBeforeUnmount(() => {
 @media (max-width: 1023px) {
   .sk__command,
   .sk__analysis-grid,
-  .sk__board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sk__board,
+  .sk__calendar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sk__command--compact,
+  .sk__command-metrics--compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sk__table-row {
+    grid-template-columns: minmax(220px, 1.4fr) minmax(90px, 0.7fr) minmax(76px, 0.55fr);
+  }
+  .sk__table-row span:nth-child(4),
+  .sk__table-row span:nth-child(5) { display: none; }
   .sk__header { flex-wrap: wrap; gap: 8px; }
 }
 @media (max-width: 767px) {
   .sk__command,
   .sk__command-metrics,
   .sk__analysis-grid,
-  .sk__board { grid-template-columns: 1fr; }
+  .sk__board,
+  .sk__calendar { grid-template-columns: 1fr; }
   .sk__command {
     padding: 18px;
     border-radius: 22px;
   }
+  .sk__command--compact,
+  .sk__command-metrics--compact { grid-template-columns: 1fr; }
   .sk__header,
   .sk__filters { flex-direction: column; align-items: flex-start; }
+  .sk__filters--sticky {
+    position: static;
+  }
+  .sk__view-toggle {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .sk__view-btn { flex: 1; }
+  .sk__table-row {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+  .sk__table-row--head { display: none; }
   .sk__col { min-height: 200px; }
 }
 </style>
