@@ -2,7 +2,6 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useWorkspaceStore } from '../../stores/workspace.js'
 import { saveOperationTaskSync } from '../../services/operationTaskSync.js'
-import ParticleField from './ParticleField.vue'
 import ScheduleBoard from './ScheduleBoard.vue'
 import { scheduleWarningsToTasks, validateSchedule } from './scheduleUtils.js'
 
@@ -914,6 +913,25 @@ const workbenchSummary = computed(() => ({
   staffCount: store.staff.filter((item) => item.status === 'active').length,
 }))
 
+function optionLabel(options, value, fallback = '未设置') {
+  return options.find((item) => item.value === value)?.label || fallback
+}
+
+function percentOf(value, total) {
+  if (!total) return 0
+  return Math.round((Number(value || 0) / total) * 100)
+}
+
+function createChartItem(label, value, total, tone = 'mint', hint = '') {
+  return {
+    label,
+    value,
+    tone,
+    hint,
+    percent: percentOf(value, total),
+  }
+}
+
 const currentStats = computed(() => {
   if (activeTab.value === 'products') {
     const pricedCount = store.products.filter((item) => Number.isFinite(Number(item.price?.amount))).length
@@ -954,6 +972,116 @@ const currentStats = computed(() => {
     { label: '晋升复盘', value: store.staff.filter((item) => daysUntil(item.promotion?.nextReview) <= 30).length, tone: 'blue' },
     { label: '运营班次', value: sumScheduleShifts(operationsSchedules.value), tone: 'green' },
   ]
+})
+
+const managementOverview = computed(() => {
+  const snapshot = taskBoardSnapshot.value
+
+  if (activeTab.value === 'products') {
+    const total = Math.max(store.products.length, 1)
+    const statusItems = productStatusOptions.map((option) => createChartItem(
+      option.label,
+      store.products.filter((item) => item.status === option.value).length,
+      total,
+      option.value === 'active' ? 'green' : option.value === 'pilot' ? 'blue' : option.value === 'paused' ? 'gold' : 'danger',
+    ))
+    const materialReady = store.products.filter((item) => {
+      const library = item.library || {}
+      return productLibrarySections.some((section) => Array.isArray(library[section.key]) && library[section.key].length)
+    }).length
+
+    return {
+      insightTitle: '产品状态分布',
+      insightDesc: '优先补齐报价、核心功能和资料库，让客户跟进不再缺信息。',
+      chartItems: statusItems,
+      focusItems: [
+        createChartItem('已配置报价', store.products.length - snapshot.products.missingPrice, total, 'green', '报价完整度'),
+        createChartItem('核心功能完整', store.products.length - snapshot.products.missingFunctions, total, 'mint', '销售介绍可用'),
+        createChartItem('资料库已挂载', materialReady, total, 'blue', '至少有一类资料'),
+      ],
+      actionItems: [
+        { label: '待补报价', value: snapshot.products.missingPrice, tone: 'gold' },
+        { label: '待补功能', value: snapshot.products.missingFunctions, tone: 'blue' },
+        { label: '试点产品', value: snapshot.products.pilotCount, tone: 'mint' },
+      ],
+    }
+  }
+
+  if (activeTab.value === 'customers') {
+    const total = Math.max(store.customers.length, 1)
+    const statusValues = ['trial', 'active', 'pendingContact', 'pendingSign', 'lost']
+    const statusItems = statusValues.map((value) => createChartItem(
+      optionLabel(customerStatusOptions, value, value),
+      store.customers.filter((item) => item.status === value || (value === 'trial' && item.isTrial)).length,
+      total,
+      value === 'active' ? 'green' : value === 'trial' ? 'blue' : value === 'lost' ? 'danger' : 'gold',
+    ))
+
+    return {
+      insightTitle: '客户转化漏斗',
+      insightDesc: '看试用、续费、跟进三件事，先把高价值客户推进到下一步。',
+      chartItems: statusItems,
+      focusItems: renewalIntentOptions.map((option) => createChartItem(
+        option.label,
+        store.customers.filter((item) => item.renewalIntent === option.value).length,
+        total,
+        option.value === 'interested' ? 'green' : option.value === 'risk' ? 'danger' : option.value === 'watching' ? 'blue' : 'gold',
+      )),
+      actionItems: [
+        { label: '试用到期', value: snapshot.customers.trialEndingSoon, tone: 'gold' },
+        { label: '续费风险', value: snapshot.customers.renewalRisk, tone: 'danger' },
+        { label: '待补跟进', value: snapshot.customers.followUpPending, tone: 'blue' },
+      ],
+    }
+  }
+
+  if (activeTab.value === 'monitoring') {
+    const total = Math.max(snapshot.monitoring.shiftCount, 1)
+    return {
+      insightTitle: '排班负载概览',
+      insightDesc: '用班次、交接和规则预警判断本周监测是否有空档。',
+      chartItems: [
+        createChartItem('已排班次', snapshot.monitoring.shiftCount, total, 'green', `${snapshot.monitoring.scheduleCount} 个周表`),
+        createChartItem('交接备注', snapshot.monitoring.handoverCount, total, 'blue', '交接覆盖'),
+        createChartItem('规则预警', snapshot.monitoring.warningCount, Math.max(snapshot.monitoring.warningCount + snapshot.monitoring.shiftCount, 1), 'danger', '需人工处理'),
+      ],
+      focusItems: monitoringSchedules.value.slice(0, 4).map((schedule) => ({
+        label: formatDateLabel(schedule.weekStart),
+        value: sumScheduleShifts([schedule]),
+        percent: percentOf(sumScheduleShifts([schedule]), Math.max(snapshot.monitoring.shiftCount, 1)),
+        tone: 'mint',
+        hint: schedule.summary || '暂无摘要',
+      })),
+      actionItems: [
+        { label: '排班周数', value: snapshot.monitoring.scheduleCount, tone: 'mint' },
+        { label: '规则预警', value: snapshot.monitoring.warningCount, tone: 'danger' },
+        { label: '待看提醒', value: snapshot.monitoring.reminderCount, tone: 'gold' },
+      ],
+    }
+  }
+
+  const total = Math.max(store.staff.length, 1)
+  return {
+    insightTitle: '团队状态雷达',
+    insightDesc: '把阻塞、优先级、晋升复盘和排班压力放在同一张工作概览里。',
+    chartItems: [
+      createChartItem('在岗成员', store.staff.filter((item) => item.status === 'active').length, total, 'green'),
+      createChartItem('高优先级', snapshot.operations.highPriorityCount, total, 'gold'),
+      createChartItem('存在阻塞', snapshot.operations.blockerCount, total, 'danger'),
+      createChartItem('晋升复盘', snapshot.operations.reviewCount, total, 'blue'),
+    ],
+    focusItems: priorityOptions.map((option) => createChartItem(
+      option.label,
+      store.staff.filter((item) => item.workStatus?.priority === option.value).length,
+      total,
+      option.value === 'critical' || option.value === 'high' ? 'gold' : option.value === 'low' ? 'blue' : 'mint',
+    )),
+    actionItems: [
+      { label: '运营班次', value: snapshot.operations.scheduleShiftCount, tone: 'green' },
+      { label: '排班预警', value: snapshot.operations.warningCount, tone: 'danger' },
+      { label: '阻塞事项', value: snapshot.operations.blockerCount, tone: 'gold' },
+    ],
+  }
 })
 
 const lastUpdatedText = computed(() => {
@@ -2089,24 +2217,96 @@ onMounted(() => {
   <div class="pr-workbench anim-fade-up">
     <section
       v-if="isSingleTab"
-      class="pr-workbench__single-hero"
-      :class="`pr-workbench__single-hero--${activeTab}`"
+      class="pr-workbench__compact-overview"
+      :class="`pr-workbench__compact-overview--${activeTab}`"
     >
-      <ParticleField />
-      <div class="pr-workbench__single-copy">
-        <p class="pr-workbench__eyebrow">{{ activeTabMeta.eyebrow }}</p>
-        <h1>{{ activeTabMeta.label }}</h1>
-        <p>{{ activeTabMeta.desc }}</p>
+      <div class="pr-workbench__compact-head">
+        <div>
+          <p class="pr-workbench__eyebrow">{{ activeTabMeta.eyebrow }}</p>
+          <h1>{{ activeTabMeta.label }}</h1>
+          <p>{{ activeTabMeta.desc }}</p>
+        </div>
+        <div class="pr-workbench__compact-actions">
+          <button
+            type="button"
+            class="pr-button pr-button--primary"
+            @click="activeTab === 'products' ? createNewProduct() : activeTab === 'customers' ? createNewCustomer() : activeTab === 'monitoring' ? createNewSchedule('monitoring') : createNewStaff()"
+          >
+            新建记录
+          </button>
+          <button type="button" class="pr-button" :disabled="loading" @click="loadAllData">刷新</button>
+        </div>
       </div>
-      <div class="pr-workbench__single-metrics">
+
+      <div class="pr-workbench__compact-grid">
         <article
           v-for="stat in currentStats"
-          :key="`hero-${activeTab}-${stat.label}`"
-          class="pr-single-metric"
+          :key="`compact-${activeTab}-${stat.label}`"
+          class="pr-compact-metric"
           :class="`tone-${stat.tone}`"
         >
           <span>{{ stat.label }}</span>
           <strong>{{ stat.value }}</strong>
+        </article>
+      </div>
+
+      <div class="pr-workbench__chart-row">
+        <article class="pr-chart-card pr-chart-card--wide">
+          <div class="pr-chart-card__head">
+            <div>
+              <p class="pr-section-kicker">图表概览</p>
+              <h2>{{ managementOverview.insightTitle }}</h2>
+            </div>
+            <span class="pr-section-tag">{{ activeTabMeta.label }}</span>
+          </div>
+          <p class="pr-chart-card__desc">{{ managementOverview.insightDesc }}</p>
+          <div class="pr-bars">
+            <div
+              v-for="item in managementOverview.chartItems"
+              :key="`chart-${activeTab}-${item.label}`"
+              class="pr-bar"
+              :class="`tone-${item.tone}`"
+            >
+              <div class="pr-bar__meta">
+                <span>{{ item.label }}</span>
+                <strong>{{ item.value }}</strong>
+              </div>
+              <div class="pr-bar__track"><span :style="{ width: `${Math.max(item.percent, item.value ? 8 : 0)}%` }" /></div>
+              <small>{{ item.hint || `${item.percent}%` }}</small>
+            </div>
+          </div>
+        </article>
+
+        <article class="pr-chart-card">
+          <div class="pr-chart-card__head">
+            <div>
+              <p class="pr-section-kicker">行动信号</p>
+              <h2>优先处理</h2>
+            </div>
+          </div>
+          <div class="pr-signal-grid">
+            <div
+              v-for="item in managementOverview.actionItems"
+              :key="`signal-${activeTab}-${item.label}`"
+              class="pr-signal"
+              :class="`tone-${item.tone}`"
+            >
+              <span>{{ item.label }}</span>
+              <strong>{{ item.value }}</strong>
+            </div>
+          </div>
+          <div class="pr-focus-list">
+            <div
+              v-for="item in managementOverview.focusItems"
+              :key="`focus-${activeTab}-${item.label}`"
+              class="pr-focus-item"
+              :class="`tone-${item.tone}`"
+            >
+              <span>{{ item.label }}</span>
+              <div class="pr-focus-item__line"><i :style="{ width: `${Math.max(item.percent, item.value ? 8 : 0)}%` }" /></div>
+              <strong>{{ item.value }}</strong>
+            </div>
+          </div>
         </article>
       </div>
     </section>
@@ -3120,109 +3320,250 @@ onMounted(() => {
   color: var(--text-primary, #1e2329);
 }
 
-.pr-workbench__single-hero {
+.pr-workbench__compact-overview {
   position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(320px, 0.92fr);
-  gap: 24px;
   overflow: hidden;
-  padding: 30px;
-  border: 1px solid rgba(14, 203, 129, 0.18);
-  border-radius: 34px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid rgba(14, 203, 129, 0.14);
+  border-radius: 24px;
   background:
-    radial-gradient(circle at 18% 18%, rgba(14, 203, 129, 0.2), transparent 30%),
-    radial-gradient(circle at 92% 12%, rgba(59, 130, 246, 0.12), transparent 26%),
-    linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(241, 255, 249, 0.9) 58%, rgba(246, 250, 255, 0.96));
+    radial-gradient(circle at 88% 8%, rgba(14, 203, 129, 0.12), transparent 28%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(246, 254, 250, 0.94));
   box-shadow:
-    0 24px 68px rgba(14, 203, 129, 0.12),
+    0 14px 36px rgba(15, 23, 42, 0.055),
     inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
-.pr-workbench__single-hero::before {
+.pr-workbench__compact-overview::before {
   content: '';
   position: absolute;
-  inset: 12px;
-  border-radius: 26px;
+  inset: 0;
   background-image:
-    linear-gradient(rgba(14, 203, 129, 0.055) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(14, 203, 129, 0.055) 1px, transparent 1px);
-  background-size: 34px 34px;
-  mask-image: linear-gradient(135deg, #000, transparent 70%);
+    linear-gradient(rgba(14, 203, 129, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(14, 203, 129, 0.035) 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.65), transparent 75%);
   pointer-events: none;
 }
 
-.pr-workbench__single-copy,
-.pr-workbench__single-metrics {
+.pr-workbench__compact-head,
+.pr-workbench__compact-grid,
+.pr-workbench__chart-row {
   position: relative;
   z-index: 1;
 }
 
-.pr-workbench__single-copy h1 {
-  max-width: 680px;
-  margin: 8px 0 0;
+.pr-workbench__compact-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.pr-workbench__compact-head h1 {
+  margin: 6px 0 0;
   color: #101827;
-  font-size: clamp(30px, 4.5vw, 54px);
-  font-weight: 950;
-  line-height: 0.98;
-  letter-spacing: -0.06em;
+  font-size: clamp(24px, 3vw, 34px);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.04em;
 }
 
-.pr-workbench__single-copy p:not(.pr-workbench__eyebrow) {
-  max-width: 660px;
-  margin-top: 14px;
+.pr-workbench__compact-head p:not(.pr-workbench__eyebrow) {
+  max-width: 720px;
+  margin-top: 8px;
   color: rgba(30, 35, 41, 0.68);
-  font-size: 15px;
-  line-height: 1.76;
+  font-size: 14px;
+  line-height: 1.65;
 }
 
-.pr-workbench__single-metrics {
+.pr-workbench__compact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.pr-workbench__compact-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
-  align-content: center;
 }
 
-.pr-single-metric {
+.pr-compact-metric {
   position: relative;
   overflow: hidden;
-  padding: 18px;
-  border: 1px solid rgba(14, 203, 129, 0.14);
-  border-radius: 22px;
-  background: rgba(255, 255, 255, 0.76);
-  box-shadow: 0 12px 30px rgba(14, 203, 129, 0.08);
+  min-height: 82px;
+  padding: 14px 16px;
+  border: 1px solid rgba(14, 203, 129, 0.12);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.045);
 }
 
-.pr-single-metric::after {
+.pr-compact-metric::after {
   content: '';
   position: absolute;
-  right: -28px;
-  bottom: -36px;
-  width: 96px;
-  height: 96px;
+  right: -22px;
+  bottom: -30px;
+  width: 82px;
+  height: 82px;
   border-radius: 999px;
   background: var(--metric-glow, rgba(14, 203, 129, 0.12));
-  filter: blur(14px);
+  filter: blur(16px);
 }
 
-.pr-single-metric span,
-.pr-single-metric strong {
+.pr-compact-metric span,
+.pr-compact-metric strong {
   position: relative;
   z-index: 1;
   display: block;
 }
 
-.pr-single-metric span {
+.pr-compact-metric span {
   color: rgba(94, 102, 115, 0.82);
   font-size: 12px;
-  font-weight: 850;
+  font-weight: 700;
 }
 
-.pr-single-metric strong {
+.pr-compact-metric strong {
   margin-top: 6px;
   color: #101827;
-  font-size: 34px;
-  font-weight: 950;
+  font-size: 28px;
+  font-weight: 700;
   letter-spacing: -0.05em;
+}
+
+.pr-workbench__chart-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.32fr) minmax(300px, 0.88fr);
+  gap: 12px;
+}
+
+.pr-chart-card {
+  padding: 16px;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.045);
+}
+
+.pr-chart-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pr-chart-card__head h2 {
+  margin: 4px 0 0;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.pr-chart-card__desc {
+  margin: 8px 0 0;
+  color: var(--text-secondary, #5e6673);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.pr-bars {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.pr-bar {
+  display: grid;
+  grid-template-columns: minmax(110px, 0.34fr) minmax(0, 1fr) minmax(58px, auto);
+  align-items: center;
+  gap: 10px;
+}
+
+.pr-bar__meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pr-bar__meta span,
+.pr-focus-item span,
+.pr-signal span {
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.pr-bar__meta strong,
+.pr-signal strong,
+.pr-focus-item strong {
+  color: #101827;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.pr-bar__track,
+.pr-focus-item__line {
+  overflow: hidden;
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.06);
+}
+
+.pr-bar__track span,
+.pr-focus-item__line i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--chart-color, #0f9f6e);
+  box-shadow: 0 0 18px var(--chart-glow, rgba(15, 159, 110, 0.18));
+}
+
+.pr-bar small {
+  color: rgba(94, 102, 115, 0.72);
+  font-size: 12px;
+}
+
+.pr-signal-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.pr-signal {
+  min-height: 70px;
+  padding: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  border-radius: 16px;
+  background: rgba(248, 250, 252, 0.9);
+}
+
+.pr-signal strong {
+  display: block;
+  margin-top: 6px;
+  font-size: 23px;
+  letter-spacing: -0.04em;
+}
+
+.pr-focus-list {
+  display: grid;
+  gap: 9px;
+  margin-top: 14px;
+}
+
+.pr-focus-item {
+  display: grid;
+  grid-template-columns: minmax(96px, 0.36fr) minmax(0, 1fr) minmax(36px, auto);
+  align-items: center;
+  gap: 10px;
 }
 
 .pr-workbench__hero {
@@ -3502,11 +3843,28 @@ onMounted(() => {
 .tone-blue { border-color: rgba(59, 130, 246, 0.16); }
 .tone-danger { border-color: rgba(239, 68, 68, 0.18); }
 
-.pr-single-metric.tone-mint { --metric-glow: rgba(14, 203, 129, 0.16); }
-.pr-single-metric.tone-green { --metric-glow: rgba(34, 197, 94, 0.16); }
-.pr-single-metric.tone-gold { --metric-glow: rgba(245, 158, 11, 0.15); }
-.pr-single-metric.tone-blue { --metric-glow: rgba(59, 130, 246, 0.14); }
-.pr-single-metric.tone-danger { --metric-glow: rgba(239, 68, 68, 0.13); }
+.pr-compact-metric.tone-mint { --metric-glow: rgba(14, 203, 129, 0.14); }
+.pr-compact-metric.tone-green { --metric-glow: rgba(34, 197, 94, 0.14); }
+.pr-compact-metric.tone-gold { --metric-glow: rgba(245, 158, 11, 0.13); }
+.pr-compact-metric.tone-blue { --metric-glow: rgba(59, 130, 246, 0.12); }
+.pr-compact-metric.tone-danger { --metric-glow: rgba(239, 68, 68, 0.12); }
+
+.pr-bar.tone-mint,
+.pr-focus-item.tone-mint { --chart-color: #0f9f6e; --chart-glow: rgba(15, 159, 110, 0.18); }
+.pr-bar.tone-green,
+.pr-focus-item.tone-green { --chart-color: #22c55e; --chart-glow: rgba(34, 197, 94, 0.18); }
+.pr-bar.tone-gold,
+.pr-focus-item.tone-gold { --chart-color: #f59e0b; --chart-glow: rgba(245, 158, 11, 0.18); }
+.pr-bar.tone-blue,
+.pr-focus-item.tone-blue { --chart-color: #3b82f6; --chart-glow: rgba(59, 130, 246, 0.18); }
+.pr-bar.tone-danger,
+.pr-focus-item.tone-danger { --chart-color: #ef4444; --chart-glow: rgba(239, 68, 68, 0.18); }
+
+.pr-signal.tone-mint { background: rgba(15, 159, 110, 0.08); border-color: rgba(15, 159, 110, 0.16); }
+.pr-signal.tone-green { background: rgba(34, 197, 94, 0.08); border-color: rgba(34, 197, 94, 0.16); }
+.pr-signal.tone-gold { background: rgba(245, 158, 11, 0.08); border-color: rgba(245, 158, 11, 0.18); }
+.pr-signal.tone-blue { background: rgba(59, 130, 246, 0.08); border-color: rgba(59, 130, 246, 0.16); }
+.pr-signal.tone-danger { background: rgba(239, 68, 68, 0.08); border-color: rgba(239, 68, 68, 0.16); }
 
 .pr-tabs {
   display: grid;
@@ -4093,7 +4451,7 @@ onMounted(() => {
 
 @media (max-width: 1023px) {
   .pr-task-hub,
-  .pr-workbench__single-hero,
+  .pr-workbench__chart-row,
   .pr-workbench__hero,
   .pr-layout,
   .pr-operations-layout {
@@ -4113,7 +4471,8 @@ onMounted(() => {
   .pr-reminders__grid,
   .pr-stats,
   .pr-tabs,
-  .pr-workbench__single-metrics,
+  .pr-workbench__compact-grid,
+  .pr-signal-grid,
   .pr-workbench__hero-metrics,
   .pr-form-grid,
   .pr-filter-grid {
@@ -4123,6 +4482,7 @@ onMounted(() => {
   .pr-task-hub,
   .pr-workbench__toolbar,
   .pr-detail-head,
+  .pr-workbench__compact-head,
   .pr-workbench__hero-actions {
     flex-direction: column;
     align-items: flex-start;
@@ -4131,7 +4491,7 @@ onMounted(() => {
   .pr-task-hub,
   .pr-panel,
   .pr-reminders,
-  .pr-workbench__single-hero,
+  .pr-workbench__compact-overview,
   .pr-workbench__hero {
     padding: 14px;
     border-radius: 16px;
@@ -4149,8 +4509,14 @@ onMounted(() => {
     font-size: 21px;
   }
 
-  .pr-workbench__single-copy h1 {
-    font-size: 30px;
+  .pr-workbench__compact-head h1 {
+    font-size: 24px;
+  }
+
+  .pr-bar,
+  .pr-focus-item {
+    grid-template-columns: 1fr;
+    gap: 6px;
   }
 
   .pr-matrix__row {
