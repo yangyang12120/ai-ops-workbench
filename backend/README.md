@@ -1,22 +1,44 @@
 # Backend Sync Guide
 
-This repository now includes the backend source mirror used for the
-Feishu import and document workflow.
-
-## Source files in Git
-
-- `backend/server.mjs`
-- `backend/browser.mjs`
-
-These files are the Git-tracked source mirrors of the runtime backend
-files.
+This directory is the Git-tracked backend source for the xiaoyingying API runtime.
 
 ## Runtime target on the server
 
-Copy the Git-tracked backend files into:
+Copy the backend runtime files into:
 
 ```text
 D:\www\wechat-mp-rpa\backend
+```
+
+The runtime root is:
+
+```text
+D:\www\wechat-mp-rpa
+```
+
+The runtime root should contain `.env`, `package.json`, `node_modules`, `workspace`, `sessions`, and `logs`.
+
+## Source files in Git
+
+The backend is split across multiple `.mjs` modules. Do not copy only `server.mjs`.
+
+Current runtime source modules include:
+
+```text
+backend\server.mjs
+backend\browser.mjs
+backend\article.mjs
+backend\gemini-image.mjs
+backend\gemini-web.mjs
+backend\openai-article.mjs
+backend\topic-templates.mjs
+backend\wechat-publisher.mjs
+```
+
+The dependency list is:
+
+```text
+backend\package.json
 ```
 
 ## Recommended server flow
@@ -25,24 +47,46 @@ After pulling the repo:
 
 ```powershell
 git -C D:\www\shared pull --ff-only origin master
-powershell -ExecutionPolicy Bypass -File D:\www\shared\backend\sync-backend-to-runtime.ps1
+powershell -ExecutionPolicy Bypass -File D:\www\shared\backend\sync-backend-to-runtime.ps1 `
+  -RuntimeBackendDir D:\www\wechat-mp-rpa\backend
 ```
 
-This script will:
+The script will:
 
-1. Copy `backend/server.mjs` to `D:\www\wechat-mp-rpa\backend\server.mjs`
-2. Copy `backend/browser.mjs` to `D:\www\wechat-mp-rpa\backend\browser.mjs`
-3. Run `node --check` against the runtime `server.mjs`
+1. Copy all `backend\*.mjs` files to `D:\www\wechat-mp-rpa\backend`.
+2. Copy `backend\package.json` to `D:\www\wechat-mp-rpa\package.json`.
+3. Run `node --check` against the runtime `server.mjs`.
 
-## Optional restart
+Then install/update runtime dependencies and restart:
+
+```powershell
+cd D:\www\wechat-mp-rpa
+npm install --omit=dev
+pm2 restart xiaoyingying-api
+```
+
+If the server uses another process manager, restart the existing backend service after the copy succeeds.
+
+## Optional restart script
 
 If the server already has a restart script, run it after sync:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File D:\www\shared\backend\sync-backend-to-runtime.ps1 `
+  -RuntimeBackendDir D:\www\wechat-mp-rpa\backend `
   -Restart `
   -RestartScriptPath 'D:\www\wechat-mp-rpa\deploy\backend\restart-private-api.cmd'
 ```
 
-If there is no restart script on the server, use the existing backend
-process restart method after the copy succeeds.
+## Health check
+
+```powershell
+Invoke-WebRequest http://127.0.0.1:3088/api/state -UseBasicParsing
+```
+
+Public checks should go through:
+
+```text
+https://api.xiaoyingying.top/api/state
+https://www.xiaoyingying.top/api/state
+```

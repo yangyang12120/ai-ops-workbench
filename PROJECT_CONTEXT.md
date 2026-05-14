@@ -24,6 +24,8 @@ For a new task, load this file plus at most 1 to 3 directly relevant files. Avoi
 - Backend source mirror: `D:\git\neirong-yunying\backend`
 - Active frontend deployment: Cloudflare Pages builds from GitHub `master`, root directory `wechat-mp-rpa-ui`.
 - Backend runtime is server-side and must be synced/restarted separately when backend code changes.
+- New server quick start: `task-reports/new-server-quick-start-20260514.md`.
+- Backend dependency manifest: `backend\package.json`. Server runtime root should install these dependencies before starting `backend\server.mjs`.
 
 Do not treat generated output as source:
 
@@ -100,7 +102,7 @@ Preferred long-term frontend deployment is GitHub to Cloudflare Pages:
 - Cloudflare Pages builds `wechat-mp-rpa-ui`.
 - Do not manually upload frontend bundles unless explicitly debugging deployment.
 
-Backend deployment still needs server sync/restart according to the server's current runbook.
+Backend deployment still needs server sync/restart according to `backend\README.md` and `task-reports/new-server-quick-start-20260514.md`.
 
 ## Skills Policy
 

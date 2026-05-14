@@ -9,22 +9,28 @@ $ErrorActionPreference = 'Stop'
 
 $sourceBackendDir = Join-Path $RepoRoot 'backend'
 $sourceServer = Join-Path $sourceBackendDir 'server.mjs'
-$sourceBrowser = Join-Path $sourceBackendDir 'browser.mjs'
 $targetServer = Join-Path $RuntimeBackendDir 'server.mjs'
-$targetBrowser = Join-Path $RuntimeBackendDir 'browser.mjs'
 
 if (!(Test-Path $sourceServer)) {
     throw "Missing source file: $sourceServer"
 }
 
-if (!(Test-Path $sourceBrowser)) {
-    throw "Missing source file: $sourceBrowser"
-}
-
 New-Item -ItemType Directory -Force -Path $RuntimeBackendDir | Out-Null
 
-Copy-Item -LiteralPath $sourceServer -Destination $targetServer -Force
-Copy-Item -LiteralPath $sourceBrowser -Destination $targetBrowser -Force
+Get-ChildItem -LiteralPath $sourceBackendDir -Filter '*.mjs' -File | ForEach-Object {
+    Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $RuntimeBackendDir $_.Name) -Force
+}
+
+$sourcePackage = Join-Path $sourceBackendDir 'package.json'
+if (Test-Path $sourcePackage) {
+    $runtimeRoot = Split-Path -Parent $RuntimeBackendDir
+    Copy-Item -LiteralPath $sourcePackage -Destination (Join-Path $runtimeRoot 'package.json') -Force
+
+    $sourcePackageLock = Join-Path $sourceBackendDir 'package-lock.json'
+    if (Test-Path $sourcePackageLock) {
+        Copy-Item -LiteralPath $sourcePackageLock -Destination (Join-Path $runtimeRoot 'package-lock.json') -Force
+    }
+}
 
 node --check $targetServer
 
