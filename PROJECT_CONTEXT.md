@@ -26,6 +26,9 @@ For a new task, load this file plus at most 1 to 3 directly relevant files. Avoi
 - Backend runtime is server-side and must be synced/restarted separately when backend code changes.
 - New server quick start: `task-reports/new-server-quick-start-20260514.md`.
 - Backend dependency manifest: `backend\package.json`. Server runtime root should install these dependencies before starting `backend\server.mjs`.
+- Cloudflare Worker API proxy source: `cloudflare\api-proxy-worker.js` and `cloudflare\wrangler.toml`.
+- Worker official origin is `BACKEND_ORIGIN=https://api.xiaoyingying.top`. Do not permanently point Worker to `http://YOUR_SERVER_IP:3088`; Cloudflare Worker direct IP fetch can trigger `error code: 1003`.
+- If `http://YOUR_SERVER_IP:3088/api/state` returns JSON but `https://api.xiaoyingying.top/api/state` fails, fix server-side HTTPS/reverse proxy/domain blocking first. This is not a frontend bug.
 
 Do not treat generated output as source:
 
@@ -111,6 +114,7 @@ At task start:
 - Use `task-skill-reuse-loop`.
 - Choose only 1 to 3 relevant skills.
 - Prefer project-specific skills such as `ops-dashboard-ui`, `scene-login-ui`, `new-media-ops-ui`, `operation-light-3d-ui`.
+- For login loops or Cloudflare Worker API proxy failures, use `xiaoyingying-cloudflare-api-proxy`.
 
 At task end:
 
