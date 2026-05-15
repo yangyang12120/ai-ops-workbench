@@ -320,6 +320,35 @@ pm2 restart xiaoyingying-api
 
 检查 Worker 路由是否有 `www.xiaoyingying.top/api/*`，以及 `BACKEND_ORIGIN` 是否是 `https://api.xiaoyingying.top`。
 
+### 登录成功后又跳回登录页
+
+常见根因是 `/api/state` 被 Cloudflare、反代或浏览器缓存成 `loggedIn:false`。现象是 `/api/auth/login` 返回 `ok:true` 并下发 `mp_token`，但紧接着访问 `/api/state` 仍然返回未登录。
+
+检查：
+
+```powershell
+$session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+$body = @{ username='admin'; password='change-me-in-env'; sceneId='operation' } | ConvertTo-Json
+Invoke-WebRequest https://www.xiaoyingying.top/api/auth/login -Method Post -ContentType 'application/json' -Body $body -WebSession $session -UseBasicParsing
+Invoke-WebRequest https://www.xiaoyingying.top/api/state -WebSession $session -UseBasicParsing
+```
+
+如果第二条仍是 `loggedIn:false`，检查响应头是否有 `X-Cache: HIT`、`Cache-Control: max-age` 或 `ETag`。认证状态接口必须是：
+
+```text
+Cache-Control: no-store, no-cache, max-age=0, must-revalidate, proxy-revalidate
+```
+
+处理：
+
+```powershell
+git -C D:\www\shared pull --ff-only origin master
+powershell -ExecutionPolicy Bypass -File D:\www\shared\backend\sync-backend-to-runtime.ps1 -RuntimeBackendDir D:\www\wechat-mp-rpa\backend
+pm2 restart xiaoyingying-api
+```
+
+同时重新部署 Cloudflare Worker，确保 `cloudflare/api-proxy-worker.js` 里的 no-store 逻辑生效。
+
 ### `api.xiaoyingying.top` 502
 
 检查新服务器后端是否在 `127.0.0.1:3088` 运行，反代是否指向正确端口。

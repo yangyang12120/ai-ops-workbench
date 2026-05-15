@@ -12,6 +12,12 @@
  */
 
 const PROXY_PREFIXES = ['/api/', '/files/', '/storage/', '/logs/']
+const NO_STORE_PATHS = new Set([
+  '/api/state',
+  '/api/auth/login',
+  '/api/auth/logout',
+  '/api/v1/ui-preferences',
+])
 
 function isProxyPath(pathname) {
   return PROXY_PREFIXES.some(prefix => pathname === prefix.slice(0, -1) || pathname.startsWith(prefix))
@@ -25,6 +31,21 @@ function appendForwardedHeaders(headers, request) {
   next.set('X-Forwarded-Proto', url.protocol.replace(':', ''))
   next.set('X-Forwarded-For', request.headers.get('CF-Connecting-IP') || '')
 
+  return next
+}
+
+function shouldBypassCache(pathname) {
+  return NO_STORE_PATHS.has(pathname)
+}
+
+function withNoStoreHeaders(response) {
+  const next = new Response(response.body, response)
+  next.headers.set('Cache-Control', 'no-store, no-cache, max-age=0, must-revalidate, proxy-revalidate')
+  next.headers.set('Pragma', 'no-cache')
+  next.headers.set('Expires', '0')
+  next.headers.set('Surrogate-Control', 'no-store')
+  next.headers.set('Vary', 'Cookie, Authorization, Origin, Accept-Encoding')
+  next.headers.delete('ETag')
   return next
 }
 
@@ -49,8 +70,10 @@ export default {
       headers: appendForwardedHeaders(request.headers, request),
       body: request.body,
       redirect: 'manual',
+      cf: shouldBypassCache(incomingUrl.pathname) ? { cacheTtl: 0, cacheEverything: false } : undefined,
     })
 
-    return fetch(proxiedRequest)
+    const response = await fetch(proxiedRequest)
+    return shouldBypassCache(incomingUrl.pathname) ? withNoStoreHeaders(response) : response
   },
 }

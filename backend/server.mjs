@@ -138,6 +138,27 @@ function setPublicStaticHeaders(req, res, next) {
   return next();
 }
 
+function isAuthStateRequestPath(pathname) {
+  return (
+    pathname === "/api/state"
+    || pathname === "/api/auth/login"
+    || pathname === "/api/auth/logout"
+    || pathname === "/api/v1/ui-preferences"
+  );
+}
+
+function setAuthNoStoreHeaders(req, res, next) {
+  if (isAuthStateRequestPath(req.path)) {
+    res.setHeader("Cache-Control", "no-store, no-cache, max-age=0, must-revalidate, proxy-revalidate");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+    res.setHeader("Surrogate-Control", "no-store");
+    res.setHeader("Vary", "Cookie, Authorization, Origin, Accept-Encoding");
+  }
+
+  return next();
+}
+
 const state = {
   activeTask: null,
 };
@@ -1001,6 +1022,7 @@ async function createRuntimeInfo(token) {
 app.use(express.json({ limit: "1mb", verify: captureRawJsonBody }));
 app.use(canonicalizePublicPageHost);
 app.use(setPublicStaticHeaders);
+app.use(setAuthNoStoreHeaders);
 
 // 认证中间件（在所有路由前挂载）
 app.use(authMiddleware);
