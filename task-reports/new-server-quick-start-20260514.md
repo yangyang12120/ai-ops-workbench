@@ -254,6 +254,8 @@ Worker 变量：
 BACKEND_ORIGIN=https://api.xiaoyingying.top
 ```
 
+说明：不要把 Worker 正式配置成 IP 源站，例如 `http://YOUR_SERVER_IP:3088`。Cloudflare Worker 直连 IP 源站可能触发 `error code: 1003`。正式链路应修好 `api.xiaoyingying.top`，让它稳定反代到 `127.0.0.1:3088`。
+
 Worker 路由：
 
 ```text
@@ -319,6 +321,14 @@ pm2 restart xiaoyingying-api
 ### `/api/state` 404
 
 检查 Worker 路由是否有 `www.xiaoyingying.top/api/*`，以及 `BACKEND_ORIGIN` 是否是 `https://api.xiaoyingying.top`。
+
+如果 `https://api.xiaoyingying.top/api/state` 返回 DNSPod 备案拦截页或 302 到 `dnspod.qcloud.com/static/webblock.html`，不要先改 Worker。先确认源站 Node 服务是否正常：
+
+```powershell
+Invoke-WebRequest http://YOUR_SERVER_IP:3088/api/state -UseBasicParsing
+```
+
+如果直连 IP 正常，而 `api.xiaoyingying.top` 异常，说明服务器域名 443/反代/备案拦截未修好。需要服务器侧把 `api.xiaoyingying.top` 配成 HTTPS 反代到 `http://127.0.0.1:3088`，并确保访问 `https://api.xiaoyingying.top/api/state` 返回后端 JSON。
 
 ### 登录成功后又跳回登录页
 

@@ -27,6 +27,9 @@ function appendForwardedHeaders(headers, request) {
   const next = new Headers(headers)
   const url = new URL(request.url)
 
+  next.delete('Host')
+  next.delete('host')
+
   next.set('X-Forwarded-Host', url.host)
   next.set('X-Forwarded-Proto', url.protocol.replace(':', ''))
   next.set('X-Forwarded-For', request.headers.get('CF-Connecting-IP') || '')
