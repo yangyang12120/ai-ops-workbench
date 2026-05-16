@@ -22,6 +22,50 @@ const staffOptions = computed(() =>
     .filter((item) => item.name),
 )
 
+const shiftRows = computed(() => props.modelValue[0]?.shifts || [])
+
+const boardWarnings = computed(() => {
+  const provided = Array.isArray(props.warnings) ? props.warnings : []
+  return provided.length ? provided : validateSchedule(props.modelValue, props.staff)
+})
+
+const boardStats = computed(() => {
+  const days = Array.isArray(props.modelValue) ? props.modelValue : []
+  const dayStats = days.map((day, index) => {
+    const shifts = Array.isArray(day.shifts) ? day.shifts : []
+    const assigned = shifts.filter((shift) => shift.staffName || shift.staff || shift.staffId).length
+    return {
+      key: day.id || day.date || index,
+      label: day.dayName || `第 ${index + 1} 天`,
+      date: day.date || '',
+      total: shifts.length,
+      assigned,
+      percent: shifts.length ? Math.round((assigned / shifts.length) * 100) : 0,
+    }
+  })
+  const total = dayStats.reduce((sum, item) => sum + item.total, 0)
+  const assigned = dayStats.reduce((sum, item) => sum + item.assigned, 0)
+  const workload = new Map()
+  days.forEach((day) => {
+    ;(day.shifts || []).forEach((shift) => {
+      const name = String(shift.staffName || shift.staff || '').trim()
+      if (!name) return
+      workload.set(name, (workload.get(name) || 0) + 1)
+    })
+  })
+  return {
+    total,
+    assigned,
+    empty: Math.max(total - assigned, 0),
+    fillRate: total ? Math.round((assigned / total) * 100) : 0,
+    dayStats,
+    workload: [...workload.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5),
+  }
+})
+
 function cloneDays() {
   return JSON.parse(JSON.stringify(Array.isArray(props.modelValue) ? props.modelValue : []))
 }
@@ -31,19 +75,12 @@ function emitDays(days) {
   emit('warnings-change', validateSchedule(days, props.staff))
 }
 
-const boardWarnings = computed(() => {
-  const provided = Array.isArray(props.warnings) ? props.warnings : []
-  return provided.length ? provided : validateSchedule(props.modelValue, props.staff)
-})
-
 function warningsForShift(day, shift) {
   const staffKey = String(shift?.staffId || shift?.staffName || shift?.staff || '').trim()
-  if (!staffKey) return []
   const date = String(day?.date || '').trim()
   return boardWarnings.value.filter((warning) => (
-    warning.staffId === staffKey
-    || warning.staffName === staffKey
-    || warning.date === date && (warning.staffId === staffKey || warning.staffName === staffKey)
+    (staffKey && (warning.staffId === staffKey || warning.staffName === staffKey))
+    || (date && warning.date === date && (!warning.staffId || warning.staffId === staffKey || warning.staffName === staffKey))
   ))
 }
 
@@ -145,12 +182,66 @@ function shiftTypeLabel(value) {
 
 <template>
   <section class="schedule-board">
-    <div class="schedule-board__topline">
-      <div class="schedule-board__pool" aria-label="成员池">
-        <div class="schedule-board__pool-head">
+    <div class="schedule-board__insight">
+      <article class="schedule-board__metric schedule-board__metric--primary">
+        <span>已分配率</span>
+        <strong>{{ boardStats.fillRate }}%</strong>
+        <div class="schedule-board__progress" aria-hidden="true">
+          <i :style="{ width: `${boardStats.fillRate}%` }"></i>
+        </div>
+      </article>
+      <article class="schedule-board__metric">
+        <span>总班次</span>
+        <strong>{{ boardStats.total }}</strong>
+        <small>{{ boardStats.assigned }} 已排 / {{ boardStats.empty }} 待排</small>
+      </article>
+      <article class="schedule-board__metric">
+        <span>规则预警</span>
+        <strong>{{ boardWarnings.length }}</strong>
+        <small>{{ boardWarnings.length ? '需要复核' : '当前正常' }}</small>
+      </article>
+      <article class="schedule-board__metric">
+        <span>成员负载</span>
+        <strong>{{ boardStats.workload.length }}</strong>
+        <small>{{ staffOptions.length }} 人可排</small>
+      </article>
+    </div>
+
+    <div class="schedule-board__visual-row">
+      <div class="schedule-board__coverage" aria-label="每日覆盖率">
+        <div
+          v-for="day in boardStats.dayStats"
+          :key="day.key"
+          class="schedule-board__day-bar"
+          :title="`${day.label} ${day.percent}%`"
+        >
+          <span>{{ day.label }}</span>
+          <div><i :style="{ height: `${Math.max(day.percent, 6)}%` }"></i></div>
+          <b>{{ day.assigned }}/{{ day.total }}</b>
+        </div>
+      </div>
+      <div class="schedule-board__workload">
+        <div class="schedule-board__workload-head">
+          <span>负载排行</span>
+          <strong>{{ boardStats.workload[0]?.name || '暂无' }}</strong>
+        </div>
+        <div v-if="boardStats.workload.length" class="schedule-board__workload-list">
+          <div v-for="person in boardStats.workload" :key="person.name" class="schedule-board__workload-item">
+            <span>{{ person.name }}</span>
+            <i :style="{ width: `${Math.max((person.count / Math.max(boardStats.workload[0]?.count || 1, 1)) * 100, 8)}%` }"></i>
+            <b>{{ person.count }}</b>
+          </div>
+        </div>
+        <p v-else class="schedule-board__empty">还没有排入成员，先在矩阵单元格里选择或拖入成员。</p>
+      </div>
+    </div>
+
+    <div class="schedule-board__toolbelt">
+      <details class="schedule-board__drawer">
+        <summary>
           <span>成员池</span>
           <strong>{{ staffOptions.length }}</strong>
-        </div>
+        </summary>
         <div class="schedule-board__staff-list">
           <button
             v-for="person in staffOptions"
@@ -166,26 +257,30 @@ function shiftTypeLabel(value) {
             <span>{{ person.role || '待补充岗位' }}</span>
           </button>
           <p v-if="!staffOptions.length" class="schedule-board__empty">
-            先在运营工作里添加成员，也可以在表格里手动填写姓名。
+            先在运营工作里添加成员，也可以直接在矩阵单元格手动填写姓名。
           </p>
         </div>
-      </div>
+      </details>
 
-      <div class="schedule-board__warnings" :class="{ 'is-empty': !boardWarnings.length }" aria-live="polite">
-        <div class="schedule-board__warnings-head">
+      <details class="schedule-board__drawer" :open="boardWarnings.length > 0">
+        <summary>
           <span>规则预警</span>
           <strong>{{ boardWarnings.length }}</strong>
-        </div>
-        <template v-if="boardWarnings.length">
-          <p v-for="warning in boardWarnings.slice(0, 4)" :key="warning.id || warning.message" :class="`is-${warning.severity || 'warning'}`">
+        </summary>
+        <div class="schedule-board__warning-list" aria-live="polite">
+          <p
+            v-for="warning in boardWarnings.slice(0, 6)"
+            :key="warning.id || warning.message"
+            :class="`is-${warning.severity || 'warning'}`"
+          >
             {{ warning.message }}
           </p>
-        </template>
-        <p v-else>当前排班规则正常。</p>
-      </div>
+          <p v-if="!boardWarnings.length">当前排班规则正常。</p>
+        </div>
+      </details>
     </div>
 
-    <div class="schedule-board__table-shell" aria-label="周排班表格">
+    <div class="schedule-board__table-shell" aria-label="周排班矩阵">
       <table class="schedule-board__table">
         <thead>
           <tr>
@@ -200,19 +295,20 @@ function shiftTypeLabel(value) {
                   :disabled="readonly"
                   @change="updateDay(dayIndex, 'date', $event.target.value)"
                 />
+                <span>{{ boardStats.dayStats[dayIndex]?.percent || 0 }}% 已排</span>
               </div>
             </th>
           </tr>
         </thead>
         <tbody>
           <tr
-            v-for="(_, shiftIndex) in (modelValue[0]?.shifts || [])"
+            v-for="(_, shiftIndex) in shiftRows"
             :key="`schedule-row-${shiftIndex}`"
           >
             <th class="schedule-board__sticky-col schedule-board__shift-title">
-              <strong>{{ modelValue[0]?.shifts?.[shiftIndex]?.name || `班次 ${shiftIndex + 1}` }}</strong>
-              <span>{{ shiftTypeLabel(modelValue[0]?.shifts?.[shiftIndex]?.shiftType) }}</span>
-              <small>{{ modelValue[0]?.shifts?.[shiftIndex]?.time || '待设置时段' }}</small>
+              <strong>{{ shiftRows[shiftIndex]?.name || `班次 ${shiftIndex + 1}` }}</strong>
+              <span>{{ shiftTypeLabel(shiftRows[shiftIndex]?.shiftType) }}</span>
+              <small>{{ shiftRows[shiftIndex]?.time || '待设置时段' }}</small>
             </th>
             <td
               v-for="(day, dayIndex) in modelValue"
@@ -307,61 +403,217 @@ function shiftTypeLabel(value) {
   gap: 12px;
 }
 
-.schedule-board__topline {
+.schedule-board__insight {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 0.42fr);
-  gap: 12px;
-  align-items: stretch;
+  grid-template-columns: minmax(210px, 1.25fr) repeat(3, minmax(130px, 0.65fr));
+  gap: 10px;
 }
 
-.schedule-board__pool,
-.schedule-board__warnings,
+.schedule-board__metric,
+.schedule-board__visual-row,
+.schedule-board__drawer,
 .schedule-board__table-shell {
-  border: 1px solid rgba(15, 159, 110, 0.12);
-  background: rgba(255, 255, 255, 0.8);
-  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.045);
+  border: 1px solid rgba(15, 159, 110, 0.13);
+  background:
+    radial-gradient(circle at 95% 10%, rgba(14, 203, 129, 0.1), transparent 30%),
+    rgba(255, 255, 255, 0.88);
+  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.045);
 }
 
-.schedule-board__pool {
-  padding: 12px;
+.schedule-board__metric {
+  min-height: 96px;
+  padding: 14px;
   border-radius: 18px;
 }
 
-.schedule-board__pool-head,
-.schedule-board__warnings-head,
-.schedule-board__day-head,
-.schedule-board__cell-main,
-.schedule-board__cell-sub,
-.schedule-board__cell-footer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.schedule-board__pool-head,
-.schedule-board__warnings-head,
-.schedule-board__cell-footer {
-  justify-content: space-between;
-}
-
-.schedule-board__pool-head span,
-.schedule-board__warnings-head span,
+.schedule-board__metric span,
+.schedule-board__metric small,
 .schedule-board__day-head span,
 .schedule-board__empty {
   color: var(--text-secondary, #5e6673);
   font-size: 12px;
 }
 
-.schedule-board__pool-head strong,
-.schedule-board__warnings-head strong {
+.schedule-board__metric strong {
+  display: block;
+  margin-top: 8px;
+  color: var(--text-primary, #1e2329);
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+
+.schedule-board__metric--primary strong {
+  color: #059669;
+  font-size: 36px;
+}
+
+.schedule-board__progress {
+  overflow: hidden;
+  height: 8px;
+  margin-top: 12px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.07);
+}
+
+.schedule-board__progress i,
+.schedule-board__workload-item i,
+.schedule-board__day-bar i {
+  display: block;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #0ecb81, #38bdf8);
+}
+
+.schedule-board__progress i {
+  height: 100%;
+  transition: width 0.35s ease;
+}
+
+.schedule-board__visual-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(240px, 0.65fr);
+  gap: 14px;
+  padding: 14px;
+  border-radius: 20px;
+}
+
+.schedule-board__coverage {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(72px, 1fr));
+  gap: 10px;
+  min-height: 136px;
+}
+
+.schedule-board__day-bar {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 7px;
+  min-height: 128px;
+}
+
+.schedule-board__day-bar span,
+.schedule-board__day-bar b,
+.schedule-board__workload-head span {
+  color: var(--text-secondary, #5e6673);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.schedule-board__day-bar div {
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(15, 159, 110, 0.07), rgba(59, 130, 246, 0.05));
+}
+
+.schedule-board__day-bar i {
+  width: 100%;
+  min-height: 6px;
+  transition: height 0.35s ease;
+}
+
+.schedule-board__day-bar b {
+  color: var(--text-primary, #1e2329);
+}
+
+.schedule-board__workload {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.schedule-board__workload-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.schedule-board__workload-head strong {
+  overflow: hidden;
   color: #0f9f6e;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.schedule-board__workload-list {
+  display: grid;
+  gap: 8px;
+}
+
+.schedule-board__workload-item {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) 22px;
+  align-items: center;
+  gap: 8px;
+}
+
+.schedule-board__workload-item span,
+.schedule-board__workload-item b {
+  overflow: hidden;
+  color: var(--text-primary, #1e2329);
+  font-size: 12px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.schedule-board__workload-item i {
+  height: 8px;
+  background: linear-gradient(90deg, rgba(14, 203, 129, 0.35), #0ecb81);
+}
+
+.schedule-board__toolbelt {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(260px, 0.85fr);
+  gap: 10px;
+}
+
+.schedule-board__drawer {
+  overflow: hidden;
+  border-radius: 18px;
+}
+
+.schedule-board__drawer summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px 13px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.schedule-board__drawer summary::-webkit-details-marker {
+  display: none;
+}
+
+.schedule-board__drawer summary span {
+  color: var(--text-primary, #1e2329);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.schedule-board__drawer summary strong {
+  display: inline-flex;
+  min-width: 28px;
+  justify-content: center;
+  border-radius: 999px;
+  background: rgba(14, 203, 129, 0.12);
+  color: #0f9f6e;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 4px 8px;
 }
 
 .schedule-board__staff-list {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 10px;
+  padding: 0 12px 12px;
 }
 
 .schedule-board__staff {
@@ -386,44 +638,36 @@ function shiftTypeLabel(value) {
   cursor: not-allowed;
 }
 
-.schedule-board__staff strong {
+.schedule-board__staff strong,
+.schedule-board__staff span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.schedule-board__staff strong {
   font-size: 13px;
 }
 
 .schedule-board__staff span {
-  overflow: hidden;
   color: var(--text-secondary, #5e6673);
   font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.schedule-board__warnings {
-  display: flex;
-  flex-direction: column;
+.schedule-board__warning-list {
+  display: grid;
   gap: 7px;
-  padding: 12px;
-  border-color: rgba(245, 158, 11, 0.18);
-  border-radius: 18px;
-  background: rgba(255, 251, 235, 0.78);
+  padding: 0 12px 12px;
 }
 
-.schedule-board__warnings.is-empty {
-  border-color: rgba(15, 159, 110, 0.12);
-  background: rgba(240, 253, 244, 0.72);
-}
-
-.schedule-board__warnings p {
+.schedule-board__warning-list p {
   margin: 0;
   color: #92400e;
   font-size: 12px;
   line-height: 1.5;
 }
 
-.schedule-board__warnings p.is-danger {
+.schedule-board__warning-list p.is-danger {
   color: #be123c;
 }
 
@@ -434,7 +678,7 @@ function shiftTypeLabel(value) {
 
 .schedule-board__table {
   width: 100%;
-  min-width: 1160px;
+  min-width: 1180px;
   border-collapse: separate;
   border-spacing: 0;
 }
@@ -463,15 +707,15 @@ function shiftTypeLabel(value) {
   position: sticky;
   left: 0;
   z-index: 3;
-  width: 150px;
-  min-width: 150px;
-  background: rgba(248, 250, 252, 0.96) !important;
+  width: 152px;
+  min-width: 152px;
+  background: rgba(248, 250, 252, 0.97) !important;
   box-shadow: 8px 0 18px rgba(15, 23, 42, 0.04);
 }
 
 .schedule-board__day-head {
-  flex-direction: column;
-  align-items: flex-start;
+  display: grid;
+  gap: 7px;
 }
 
 .schedule-board__day-head strong,
@@ -535,13 +779,16 @@ function shiftTypeLabel(value) {
 
 .schedule-board__cell-main,
 .schedule-board__cell-sub {
-  flex-direction: column;
-  align-items: stretch;
+  display: grid;
+  gap: 6px;
   margin-bottom: 6px;
 }
 
 .schedule-board__cell-footer {
+  display: flex;
   align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
   min-height: 26px;
 }
 
@@ -601,14 +848,26 @@ function shiftTypeLabel(value) {
   resize: vertical;
 }
 
+.schedule-board__empty {
+  margin: 0;
+  line-height: 1.6;
+}
+
 .schedule-board__empty--table {
   padding: 20px;
   text-align: center;
 }
 
 @media (max-width: 1023px) {
-  .schedule-board__topline {
+  .schedule-board__insight,
+  .schedule-board__visual-row,
+  .schedule-board__toolbelt {
     grid-template-columns: 1fr;
+  }
+
+  .schedule-board__coverage {
+    grid-template-columns: repeat(7, minmax(64px, 1fr));
+    overflow-x: auto;
   }
 
   .schedule-board__table {
