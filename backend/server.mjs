@@ -29,6 +29,7 @@ import {
   publishArticle,
   writeRunMeta,
 } from "./wechat-publisher.mjs";
+import { crawlWechatOfficialAccount } from "./wechat-crawler.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -666,6 +667,7 @@ async function listRunHistory(limit = 12) {
 function createTaskRecord(kind, runDir) {
   const messages = {
     login: "Waiting for WeChat login",
+    "wechat-crawl": "Fetching public account articles",
     "compose-article": "Generating article package",
     "gemini-web-login": "Waiting for Gemini web login",
     "feishu-share-login": "Waiting for Feishu share-drive login",
@@ -975,6 +977,7 @@ async function generateGptImage(options = {}) {
 async function createRuntimeInfo(token) {
   const geminiWebProfileReady = await fileExists(path.join(geminiWebSessionDir, "Default", "Cookies"));
   const feishuShareProfileReady = await fileExists(feishuShareCookiePath);
+  const wechatProfileReady = await fileExists(path.join(sessionDir, "Default", "Cookies"));
   const session = token ? activeSessions.get(token) : null;
   const uiPreferences = getUiPrefsForToken(token);
   uiPreferences.sceneId = normalizeSceneId(session?.sceneId ?? uiPreferences.sceneId);
@@ -997,6 +1000,8 @@ async function createRuntimeInfo(token) {
     lockedScene: uiPreferences.sceneId,
     sessionDir,
     hasSession: true,
+    wechatSession: wechatProfileReady ? "已就绪" : "未登录",
+    wechatProfileReady,
     geminiWebSessionDir,
     geminiWebProfileReady,
     feishuShareSessionDir,
@@ -1446,7 +1451,7 @@ app.get("/api/history", async (req, res) => {
   res.json({ ok: true, runs });
 });
 
-app.post("/api/login", async (req, res) => {
+async function handleWechatLoginRequest(req, res) {
   try {
     const task = await runAutomation("login", async (runDir) => {
       const { context, page, userDataDir, channel, headless } = await launchWechatContext({
@@ -1485,7 +1490,10 @@ app.post("/api/login", async (req, res) => {
   } catch (error) {
     res.status(error.statusCode ?? 500).json({ ok: false, error: error.message });
   }
-});
+}
+
+app.post("/api/login", handleWechatLoginRequest);
+app.post("/api/wechat-login", handleWechatLoginRequest);
 
 app.post("/api/gemini-web-login", async (req, res) => {
   try {
@@ -1523,6 +1531,84 @@ app.post("/api/gemini-web-login", async (req, res) => {
     });
 
     res.json({ ok: true, task });
+  } catch (error) {
+    res.status(error.statusCode ?? 500).json({ ok: false, error: error.message });
+  }
+});
+
+app.post("/api/v1/wechat/crawl", async (req, res) => {
+  try {
+    const task = await runAutomation("wechat-crawl", async (runDir) => {
+      const { context, page, userDataDir, channel, headless } = await launchWechatContext({
+        userDataDir: sessionDir,
+        headless: true,
+      });
+
+      const result = {
+        command: "wechat-crawl",
+        runDir,
+        sessionDir: userDataDir,
+        channel,
+        headless,
+        ok: false,
+        keyword: ensureString(req.body?.keyword),
+      };
+
+      try {
+        const crawl = await crawlWechatOfficialAccount(page, runDir, {
+          keyword: req.body?.keyword,
+          selectedFakeid: req.body?.selectedFakeid,
+          accountLimit: req.body?.accountLimit,
+          articleLimit: req.body?.articleLimit,
+          includeContent: ensureBool(req.body?.includeContent, false),
+        });
+
+        const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+        const baseName = sanitizeName(crawl.selectedAccount?.nickname || crawl.keyword || "wechat-crawl") || "wechat-crawl";
+        const exportName = `${timestamp}-${baseName}.json`;
+        const exportPath = path.join(generatedDir, exportName);
+        const exportPayload = {
+          exportedAt: new Date().toISOString(),
+          source: "wechat-mp-rpa",
+          ...crawl,
+        };
+
+        await fs.writeFile(exportPath, `${JSON.stringify(exportPayload, null, 2)}\n`, "utf8");
+
+        result.ok = true;
+        result.crawl = crawl;
+        result.export = {
+          fileName: exportName,
+          path: exportPath,
+          url: `/generated/${encodeURIComponent(exportName)}`,
+        };
+        await writeRunMeta(runDir, result);
+        return result;
+      } catch (error) {
+        result.error = {
+          message: error instanceof Error ? error.message : String(error),
+          stack: error instanceof Error ? error.stack : null,
+        };
+        await writeRunMeta(runDir, result);
+        throw error;
+      } finally {
+        await context.close().catch(() => {});
+      }
+    });
+
+    const payload = task.result ?? {};
+    res.json({
+      ok: true,
+      task,
+      data: {
+        keyword: payload.crawl?.keyword ?? "",
+        accounts: payload.crawl?.accounts ?? [],
+        selectedFakeid: payload.crawl?.selectedFakeid ?? "",
+        selectedAccount: payload.crawl?.selectedAccount ?? null,
+        articles: payload.crawl?.articles ?? [],
+        export: payload.export ?? null,
+      },
+    });
   } catch (error) {
     res.status(error.statusCode ?? 500).json({ ok: false, error: error.message });
   }

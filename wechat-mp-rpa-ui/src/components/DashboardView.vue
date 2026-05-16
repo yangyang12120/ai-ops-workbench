@@ -16,10 +16,21 @@ import ActivityFeed from './ui/widgets/ActivityFeed.vue'
 import { useAppStore } from '../stores/app.js'
 import { useWorkspaceStore } from '../stores/workspace.js'
 import { useCountUp } from '../composables/useCountUp.js'
+import { useToast } from '../composables/useToast.js'
 
 const store = useAppStore()
 const ws = useWorkspaceStore()
+const toast = useToast()
 const creativeSearch = ref('')
+const crawlerKeyword = ref('')
+const crawlerSelectedFakeid = ref('')
+const crawlerAccountLimit = ref(6)
+const crawlerArticleLimit = ref(10)
+const crawlerIncludeContent = ref(false)
+const crawlerLoading = ref(false)
+const crawlerLoginLoading = ref(false)
+const crawlerResult = ref(null)
+const crawlerError = ref('')
 
 const creationTemplates = [
   { key: 'hot-topic', title: '热点选题', desc: '把当天趋势拆成 3 个可发布角度', color: 'peach', page: 'pipeline', prompt: '围绕今日热点，生成一组选题标题和内容角度。' },
@@ -36,11 +47,121 @@ const filteredCreationTemplates = computed(() => {
   )
 })
 
+const crawlerAccounts = computed(() => crawlerResult.value?.accounts ?? [])
+const crawlerArticles = computed(() => crawlerResult.value?.articles ?? [])
+const crawlerSelectedAccount = computed(() => crawlerResult.value?.selectedAccount ?? null)
+const crawlerExport = computed(() => crawlerResult.value?.export ?? null)
+const crawlerHasResult = computed(() => crawlerAccounts.value.length > 0 || crawlerArticles.value.length > 0)
+const wechatSessionReady = computed(() => store.serverState?.wechatProfileReady === true || store.sessionStatus === '已就绪')
+
 function openCreationTemplate(item) {
   if (item.prompt) {
     store.composeForm.theme = item.prompt
   }
   ws.setPage(item.page)
+}
+
+async function refreshRuntimeState() {
+  await Promise.allSettled([store.fetchState(), store.fetchHistory()])
+}
+
+async function startWechatLogin() {
+  crawlerLoginLoading.value = true
+  try {
+    const res = await fetch('/api/login', { method: 'POST' })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok || json.ok === false) {
+      throw new Error(json.error || `HTTP ${res.status}`)
+    }
+    toast.info('公众号登录窗口已打开，请完成扫码登录。', { duration: 4500 })
+  } catch (error) {
+    toast.error(`无法打开公众号登录：${error.message || error}`)
+  } finally {
+    crawlerLoginLoading.value = false
+    await refreshRuntimeState()
+  }
+}
+
+async function runCrawler(selectedFakeid = crawlerSelectedFakeid.value) {
+  const keyword = crawlerKeyword.value.trim()
+  if (!keyword) {
+    toast.warning('先输入目标公众号名称或关键词。')
+    return
+  }
+
+  crawlerLoading.value = true
+  crawlerError.value = ''
+
+  try {
+    const res = await fetch('/api/v1/wechat/crawl', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        keyword,
+        selectedFakeid,
+        accountLimit: crawlerAccountLimit.value,
+        articleLimit: crawlerArticleLimit.value,
+        includeContent: crawlerIncludeContent.value,
+      }),
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok || json.ok === false) {
+      throw new Error(json.error || `HTTP ${res.status}`)
+    }
+
+    crawlerResult.value = json.data || null
+    crawlerSelectedFakeid.value = json.data?.selectedFakeid || ''
+
+    if (json.data?.articles?.length) {
+      toast.success(`已抓取 ${json.data.articles.length} 篇文章。`)
+    } else if (json.data?.accounts?.length) {
+      toast.info('已找到匹配账号，但最近文章列表为空。')
+    } else {
+      toast.warning('没有检索到匹配的公众号。')
+    }
+  } catch (error) {
+    crawlerError.value = error.message || String(error)
+    toast.error(`抓取失败：${crawlerError.value}`)
+  } finally {
+    crawlerLoading.value = false
+    await refreshRuntimeState()
+  }
+}
+
+function pickCrawlerAccount(fakeid) {
+  if (!fakeid || crawlerLoading.value) return
+  crawlerSelectedFakeid.value = fakeid
+  runCrawler(fakeid)
+}
+
+function openCrawlerExport() {
+  const exportUrl = crawlerExport.value?.url
+  if (!exportUrl) {
+    toast.warning('当前没有可导出的抓取结果。')
+    return
+  }
+  window.open(exportUrl, '_blank', 'noopener,noreferrer')
+}
+
+function formatPublishTime(ts) {
+  if (!ts) return '未知时间'
+  try {
+    return new Date(ts).toLocaleString('zh-CN', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  } catch {
+    return String(ts)
+  }
+}
+
+function shortenText(value, max = 140) {
+  const text = String(value ?? '').trim()
+  if (!text) return ''
+  return text.length > max ? `${text.slice(0, max)}...` : text
 }
 
 // 加载状态
@@ -386,6 +507,126 @@ const successRate = computed(() => {
               <p>{{ slot.channel }} · {{ slot.status }}</p>
             </div>
           </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="dashboard__wechat-crawler">
+      <div class="dashboard__section-head">
+        <div>
+          <p class="kicker">WeChat Capture</p>
+          <h2>公众号文章抓取</h2>
+        </div>
+        <div class="dashboard__crawler-actions">
+          <button class="btn-ghost-sm" :disabled="crawlerLoginLoading" @click="startWechatLogin">
+            {{ crawlerLoginLoading ? '打开中...' : '公众号登录' }}
+          </button>
+          <button class="btn-primary" :disabled="crawlerLoading" @click="runCrawler()">
+            {{ crawlerLoading ? '抓取中...' : '开始抓取' }}
+          </button>
+        </div>
+      </div>
+
+      <div class="dashboard__crawler-grid">
+        <div class="dashboard__crawler-control">
+          <div class="dashboard__crawler-status">
+            <span class="dashboard__crawler-dot" :class="{ 'is-ready': wechatSessionReady }" />
+            <div>
+              <strong>{{ wechatSessionReady ? '公众号会话已就绪' : '公众号未登录' }}</strong>
+              <span>{{ wechatSessionReady ? '可以直接搜索并抓取最近文章' : '首次使用请先完成扫码登录' }}</span>
+            </div>
+          </div>
+
+          <label class="dashboard__crawler-field">
+            <span>目标公众号</span>
+            <input
+              v-model="crawlerKeyword"
+              class="glass-input"
+              type="text"
+              placeholder="例如：新华社、36氪、差评"
+              @keydown.enter.prevent="runCrawler()"
+            />
+          </label>
+
+          <div class="dashboard__crawler-options">
+            <label>
+              <span>匹配账号数</span>
+              <select v-model="crawlerAccountLimit" class="glass-input">
+                <option :value="3">3</option>
+                <option :value="6">6</option>
+                <option :value="10">10</option>
+              </select>
+            </label>
+            <label>
+              <span>文章数</span>
+              <select v-model="crawlerArticleLimit" class="glass-input">
+                <option :value="5">5</option>
+                <option :value="10">10</option>
+                <option :value="15">15</option>
+              </select>
+            </label>
+          </div>
+
+          <label class="dashboard__crawler-toggle">
+            <input v-model="crawlerIncludeContent" type="checkbox" />
+            <span>同步提取正文文本</span>
+          </label>
+
+          <button v-if="crawlerExport" class="btn-ghost-sm dashboard__crawler-export" @click="openCrawlerExport">
+            导出 JSON
+          </button>
+        </div>
+
+        <div class="dashboard__crawler-result">
+          <div v-if="crawlerError" class="dashboard__crawler-error">
+            {{ crawlerError }}
+          </div>
+
+          <div v-if="crawlerAccounts.length" class="dashboard__crawler-accounts">
+            <button
+              v-for="account in crawlerAccounts"
+              :key="account.fakeid"
+              class="dashboard__crawler-account"
+              :class="{ 'is-active': crawlerSelectedFakeid === account.fakeid }"
+              @click="pickCrawlerAccount(account.fakeid)"
+            >
+              <strong>{{ account.nickname || account.alias }}</strong>
+              <span>{{ account.alias || '未提供别名' }}</span>
+            </button>
+          </div>
+
+          <div v-if="crawlerHasResult" class="dashboard__crawler-summary">
+            <div>
+              <span>匹配账号</span>
+              <strong>{{ crawlerAccounts.length }}</strong>
+            </div>
+            <div>
+              <span>抓取文章</span>
+              <strong>{{ crawlerArticles.length }}</strong>
+            </div>
+            <div>
+              <span>当前账号</span>
+              <strong>{{ crawlerSelectedAccount?.nickname || '-' }}</strong>
+            </div>
+          </div>
+
+          <Transition name="fade-slide" mode="out-in">
+            <SkeletonLoader v-if="crawlerLoading" key="loading" variant="row" :count="4" />
+            <div v-else-if="crawlerArticles.length" key="articles" class="dashboard__crawler-articles">
+              <article v-for="article in crawlerArticles" :key="article.url" class="dashboard__crawler-article">
+                <div>
+                  <a :href="article.url" target="_blank" rel="noreferrer">{{ article.title }}</a>
+                  <span>{{ formatPublishTime(article.publishTime) }}</span>
+                </div>
+                <p v-if="article.digest">{{ article.digest }}</p>
+                <p v-if="article.contentText" class="dashboard__crawler-content">{{ shortenText(article.contentText, 220) }}</p>
+              </article>
+            </div>
+            <div v-else key="empty" class="dashboard__crawler-empty">
+              <strong>输入目标公众号后开始抓取</strong>
+              <span>结果会在这里展示，并自动生成可下载 JSON。</span>
+            </div>
+          </Transition>
         </div>
       </div>
     </section>
@@ -1058,6 +1299,243 @@ const successRate = computed(() => {
   font-weight: 750;
 }
 
+.dashboard__wechat-crawler {
+  position: relative;
+  overflow: hidden;
+  padding: 22px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 28px;
+  background:
+    radial-gradient(circle at 0% 0%, rgba(45, 212, 191, 0.18), transparent 38%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(248, 250, 252, 0.82));
+  box-shadow: 0 20px 52px rgba(15, 23, 42, 0.08);
+}
+.dashboard__wechat-crawler h2 {
+  margin-top: 4px;
+  color: #111827;
+  font-size: 22px;
+  font-weight: 950;
+  letter-spacing: -0.04em;
+}
+.dashboard__crawler-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.dashboard__crawler-grid {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 16px;
+}
+.dashboard__crawler-control,
+.dashboard__crawler-result {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.dashboard__crawler-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.76);
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+.dashboard__crawler-dot {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: #f43f5e;
+  box-shadow: 0 0 0 6px rgba(244, 63, 94, 0.10);
+}
+.dashboard__crawler-dot.is-ready {
+  background: #10b981;
+  box-shadow: 0 0 0 6px rgba(16, 185, 129, 0.12);
+}
+.dashboard__crawler-status strong,
+.dashboard__crawler-status span,
+.dashboard__crawler-field span,
+.dashboard__crawler-options span,
+.dashboard__crawler-toggle span {
+  display: block;
+}
+.dashboard__crawler-status strong {
+  color: #111827;
+  font-size: 14px;
+  font-weight: 950;
+}
+.dashboard__crawler-status span {
+  margin-top: 3px;
+  color: rgba(71, 85, 105, 0.72);
+  font-size: 12px;
+  font-weight: 760;
+}
+.dashboard__crawler-field,
+.dashboard__crawler-options label {
+  display: grid;
+  gap: 6px;
+}
+.dashboard__crawler-field span,
+.dashboard__crawler-options span {
+  color: rgba(71, 85, 105, 0.76);
+  font-size: 12px;
+  font-weight: 850;
+}
+.dashboard__crawler-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.dashboard__crawler-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: rgba(71, 85, 105, 0.82);
+  font-size: 13px;
+  font-weight: 820;
+}
+.dashboard__crawler-export {
+  justify-self: start;
+}
+.dashboard__crawler-error {
+  padding: 12px 14px;
+  border-radius: 16px;
+  color: #991b1b;
+  background: rgba(254, 242, 242, 0.94);
+  border: 1px solid rgba(239, 68, 68, 0.16);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.dashboard__crawler-accounts {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.dashboard__crawler-account {
+  min-width: 172px;
+  padding: 12px;
+  text-align: left;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.76);
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.dashboard__crawler-account:hover {
+  transform: translateY(-2px);
+  border-color: rgba(20, 184, 166, 0.32);
+  box-shadow: 0 16px 32px rgba(20, 184, 166, 0.10);
+}
+.dashboard__crawler-account.is-active {
+  border-color: rgba(20, 184, 166, 0.38);
+  background: rgba(204, 251, 241, 0.58);
+}
+.dashboard__crawler-account strong,
+.dashboard__crawler-account span {
+  display: block;
+}
+.dashboard__crawler-account strong {
+  color: #111827;
+  font-size: 13px;
+  font-weight: 950;
+}
+.dashboard__crawler-account span {
+  margin-top: 4px;
+  color: rgba(71, 85, 105, 0.66);
+  font-size: 12px;
+}
+.dashboard__crawler-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.dashboard__crawler-summary div {
+  padding: 12px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.76);
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+.dashboard__crawler-summary span,
+.dashboard__crawler-summary strong {
+  display: block;
+}
+.dashboard__crawler-summary span {
+  color: rgba(71, 85, 105, 0.70);
+  font-size: 12px;
+  font-weight: 800;
+}
+.dashboard__crawler-summary strong {
+  margin-top: 5px;
+  color: #111827;
+  font-size: 15px;
+  font-weight: 950;
+  word-break: break-word;
+}
+.dashboard__crawler-articles {
+  display: grid;
+  gap: 10px;
+}
+.dashboard__crawler-article,
+.dashboard__crawler-empty {
+  padding: 14px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+.dashboard__crawler-article div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.dashboard__crawler-article a {
+  color: #111827;
+  font-size: 14px;
+  font-weight: 950;
+  line-height: 1.5;
+  text-decoration: none;
+}
+.dashboard__crawler-article a:hover {
+  color: #0f766e;
+}
+.dashboard__crawler-article span {
+  flex-shrink: 0;
+  color: rgba(71, 85, 105, 0.62);
+  font-size: 12px;
+  font-weight: 760;
+}
+.dashboard__crawler-article p {
+  margin-top: 8px;
+  color: rgba(71, 85, 105, 0.76);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.dashboard__crawler-content {
+  color: rgba(71, 85, 105, 0.64) !important;
+}
+.dashboard__crawler-empty {
+  min-height: 180px;
+  display: grid;
+  place-items: center;
+  text-align: center;
+}
+.dashboard__crawler-empty strong,
+.dashboard__crawler-empty span {
+  display: block;
+}
+.dashboard__crawler-empty strong {
+  color: #111827;
+  font-size: 15px;
+  font-weight: 950;
+}
+.dashboard__crawler-empty span {
+  margin-top: 8px;
+  color: rgba(71, 85, 105, 0.68);
+  font-size: 13px;
+}
+
 @keyframes growWidth {
   from { width: 0; }
 }
@@ -1145,7 +1623,8 @@ const successRate = computed(() => {
     grid-template-columns: 1fr;
   }
   .dashboard__ops-grid,
-  .dashboard__ops-grid--wide {
+  .dashboard__ops-grid--wide,
+  .dashboard__crawler-grid {
     grid-template-columns: 1fr;
   }
   .dashboard__widget-row {
@@ -1204,6 +1683,19 @@ const successRate = computed(() => {
   }
   .dashboard__material-row {
     grid-template-columns: 1fr;
+  }
+  .dashboard__crawler-actions {
+    width: 100%;
+  }
+  .dashboard__crawler-actions > * {
+    flex: 1;
+  }
+  .dashboard__crawler-options,
+  .dashboard__crawler-summary {
+    grid-template-columns: 1fr;
+  }
+  .dashboard__crawler-article div {
+    display: grid;
   }
   .dashboard__calendar-item {
     grid-template-columns: 1fr;
