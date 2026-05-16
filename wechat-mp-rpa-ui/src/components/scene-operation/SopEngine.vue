@@ -348,7 +348,7 @@ onMounted(async () => {
 .sop-engine {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
   color: #111827;
 }
 .sop-engine__hero,
@@ -357,8 +357,8 @@ onMounted(async () => {
 .sop-engine__detail {
   border: 1px solid rgba(15, 23, 42, 0.08);
   background: rgba(255, 255, 255, 0.94);
-  box-shadow: 0 22px 50px rgba(15, 23, 42, 0.07);
-  border-radius: 28px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.06);
+  border-radius: 20px;
 }
 /* glass-card 兼容 */
 .sop-engine__hero.glass-card {
@@ -379,9 +379,9 @@ onMounted(async () => {
   position: relative;
   overflow: hidden;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 420px;
-  gap: 22px;
-  padding: 26px;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 16px;
+  padding: 20px;
   background:
     radial-gradient(circle at 18% 0%, rgba(14, 203, 129, 0.2), transparent 34%),
     radial-gradient(circle at 94% 24%, rgba(96, 165, 250, 0.16), transparent 28%),
@@ -396,10 +396,10 @@ onMounted(async () => {
   margin: 0;
 }
 .sop-engine__hero h2 {
-  margin-top: 10px;
-  font-size: clamp(30px, 4vw, 46px);
-  line-height: 1;
-  letter-spacing: -0.05em;
+  margin-top: 6px;
+  font-size: clamp(24px, 2.6vw, 32px);
+  line-height: 1.15;
+  letter-spacing: -0.035em;
 }
 .sop-engine__hero p,
 .sop-engine__generator p,
@@ -410,8 +410,9 @@ onMounted(async () => {
 }
 .sop-engine__hero-copy > p:not(.sop-engine__eyebrow) {
   max-width: 620px;
-  margin: 12px 0 0;
-  font-size: 15px;
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 1.65;
 }
 .sop-engine__chips,
 .sop-engine__switch,
@@ -426,7 +427,7 @@ onMounted(async () => {
 }
 .sop-engine__chips {
   flex-wrap: wrap;
-  margin-top: 18px;
+  margin-top: 12px;
 }
 .sop-engine__chips span,
 .sop-engine__source-pill,
@@ -444,9 +445,9 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 18px;
-  padding: 18px;
-  border-radius: 24px;
+  gap: 14px;
+  padding: 14px;
+  border-radius: 18px;
   background: rgba(255, 255, 255, 0.72);
   border: 1px solid rgba(14, 203, 129, 0.12);
   backdrop-filter: blur(20px);
@@ -454,12 +455,12 @@ onMounted(async () => {
 .sop-engine__stats {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 .sop-engine__stats article {
-  min-height: 84px;
-  padding: 14px;
-  border-radius: 20px;
+  min-height: 66px;
+  padding: 12px;
+  border-radius: 14px;
   background: rgba(255, 255, 255, 0.86);
   border: 1px solid rgba(15, 23, 42, 0.06);
 }
@@ -478,8 +479,8 @@ onMounted(async () => {
 }
 .sop-engine__stats strong {
   display: block;
-  margin-top: 10px;
-  font-size: 32px;
+  margin-top: 6px;
+  font-size: 26px;
   line-height: 1;
 }
 .sop-engine__switch {
@@ -510,17 +511,17 @@ onMounted(async () => {
 .sop-engine__generator {
   display: grid;
   grid-template-columns: minmax(0, 0.95fr) minmax(340px, 1.05fr);
-  gap: 18px;
-  padding: 18px;
+  gap: 14px;
+  padding: 16px;
   background:
     linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(247, 250, 252, 0.92)),
     radial-gradient(circle at bottom left, rgba(14, 203, 129, 0.12), transparent 30%);
 }
 .sop-engine__dropzone,
 .sop-engine__source-panel {
-  min-height: 300px;
-  padding: 22px;
-  border-radius: 24px;
+  min-height: 230px;
+  padding: 18px;
+  border-radius: 18px;
   border: 1px solid rgba(15, 23, 42, 0.07);
   background: rgba(255, 255, 255, 0.78);
 }
@@ -534,12 +535,12 @@ onMounted(async () => {
     rgba(255, 255, 255, 0.8);
 }
 .sop-engine__drop-icon {
-  width: 68px;
-  height: 68px;
+  width: 52px;
+  height: 52px;
   display: grid;
   place-items: center;
-  margin-bottom: 18px;
-  border-radius: 22px;
+  margin-bottom: 14px;
+  border-radius: 16px;
   color: #0f9f6e;
   font-size: 19px;
   font-weight: 900;
@@ -557,7 +558,7 @@ onMounted(async () => {
 }
 .sop-engine__generator-actions {
   flex-wrap: wrap;
-  margin-top: 18px;
+  margin-top: 14px;
 }
 .sop-engine__upload-btn,
 .sop-engine__primary-btn {
@@ -634,8 +635,8 @@ onMounted(async () => {
 }
 .sop-engine__layout {
   display: grid;
-  grid-template-columns: 340px minmax(0, 1fr);
-  gap: 18px;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 14px;
 }
 .sop-engine__list {
   display: flex;
@@ -667,11 +668,11 @@ onMounted(async () => {
   font-weight: 800;
 }
 .sop-engine__detail {
-  min-height: 430px;
-  padding: 24px;
+  min-height: 360px;
+  padding: 18px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
 }
 .sop-engine__detail-head {
   justify-content: space-between;

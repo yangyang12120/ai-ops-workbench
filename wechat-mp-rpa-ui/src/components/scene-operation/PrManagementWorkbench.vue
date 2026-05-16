@@ -2943,14 +2943,15 @@ onMounted(() => {
             <textarea v-model="drafts.monitoringSchedule.summary" class="pr-input pr-textarea" rows="3" placeholder="写明本周监测重点、重点品牌和风险窗口" />
           </label>
 
-          <div class="pr-block pr-attendance-report">
-            <div class="pr-block__head">
+          <details class="pr-block pr-collapsible-panel pr-attendance-report">
+            <summary class="pr-block__head pr-collapsible-panel__summary">
               <div>
                 <h3>月度考勤报表</h3>
                 <p class="pr-block__hint">根据已保存排班和成员名单生成，实出勤和异常项可人工修正后保存。</p>
               </div>
               <span class="pr-section-tag">{{ drafts.attendanceReport.rows.length }} 人</span>
-            </div>
+            </summary>
+            <div class="pr-collapsible-panel__body">
             <div class="pr-attendance-toolbar">
               <label class="pr-field">
                 <span>统计月份</span>
@@ -3001,13 +3002,14 @@ onMounted(() => {
               </div>
             </div>
             <div v-else class="pr-empty pr-empty--compact">选择月份后点击“按排班生成”，系统会把本月排班转换成考勤初稿。</div>
-          </div>
+            </div>
+          </details>
 
-          <div class="pr-block">
+          <div class="pr-block pr-schedule-matrix-block">
             <div class="pr-block__head">
               <div>
-                <h3>周排班拖拽看板</h3>
-                <p class="pr-block__hint">从左侧成员池拖到班次格，也可以直接在格子里手动选择或输入。</p>
+                <h3>周排班矩阵</h3>
+                <p class="pr-block__hint">先看覆盖率、负载和预警，再在矩阵格里选择、拖入或手动补录成员。</p>
               </div>
               <span class="pr-section-tag">{{ monitoringScheduleWarnings.length }} 条预警</span>
             </div>
@@ -3017,7 +3019,12 @@ onMounted(() => {
                 <span>{{ warning.message }}</span>
               </article>
             </div>
-            <div class="pr-holiday-rotation">
+            <details class="pr-holiday-rotation pr-collapsible-panel">
+              <summary class="pr-holiday-rotation__summary">
+                <strong>节假日轮换建议</strong>
+                <span>{{ holidayRotation.monitoring.result ? '已有建议' : '按需展开' }}</span>
+              </summary>
+              <div class="pr-holiday-rotation__body">
               <div>
                 <p class="pr-block__hint">节假日轮换建议</p>
                 <textarea v-model="holidayRotation.monitoring.dates" class="pr-input" rows="2" placeholder="输入节假日日期，如 2026-10-01，留空则自动取本周周末" />
@@ -3033,7 +3040,8 @@ onMounted(() => {
                   <small>{{ item.reason }}</small>
                 </article>
               </div>
-            </div>
+              </div>
+            </details>
             <ScheduleBoard
               v-model="drafts.monitoringSchedule.days"
               :staff="store.staff"
@@ -3265,11 +3273,11 @@ onMounted(() => {
                 <textarea v-model="drafts.operationsSchedule.summary" class="pr-input pr-textarea" rows="3" placeholder="补充本周运营重点、节点活动与交付事项" />
               </label>
 
-              <div class="pr-block">
+              <div class="pr-block pr-schedule-matrix-block">
                 <div class="pr-block__head">
                   <div>
-                    <h3>运营周排班</h3>
-                    <p class="pr-block__hint">8 个标准班次默认生成，拖拽成员即可分配，也支持手动补录。</p>
+                    <h3>运营周排班矩阵</h3>
+                    <p class="pr-block__hint">8 个标准班次默认生成，先看覆盖率和负载排行，再在矩阵单元格里快速排班。</p>
                   </div>
                   <span class="pr-section-tag">{{ operationsScheduleWarnings.length }} 条预警</span>
                 </div>
@@ -3279,7 +3287,12 @@ onMounted(() => {
                     <span>{{ warning.message }}</span>
                   </article>
                 </div>
-                <div class="pr-holiday-rotation">
+                <details class="pr-holiday-rotation pr-collapsible-panel">
+                  <summary class="pr-holiday-rotation__summary">
+                    <strong>节假日轮换建议</strong>
+                    <span>{{ holidayRotation.operations.result ? '已有建议' : '按需展开' }}</span>
+                  </summary>
+                  <div class="pr-holiday-rotation__body">
                   <div>
                     <p class="pr-block__hint">节假日轮换建议</p>
                     <textarea v-model="holidayRotation.operations.dates" class="pr-input" rows="2" placeholder="输入节假日日期，如 2026-10-01，留空则自动取本周周末" />
@@ -3295,7 +3308,8 @@ onMounted(() => {
                       <small>{{ item.reason }}</small>
                     </article>
                   </div>
-                </div>
+                  </div>
+                </details>
                 <ScheduleBoard
                   v-model="drafts.operationsSchedule.days"
                   :staff="store.staff"
@@ -3316,7 +3330,7 @@ onMounted(() => {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
   color: var(--text-primary, #1e2329);
 }
 
@@ -3568,15 +3582,15 @@ onMounted(() => {
 
 .pr-workbench__hero {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(280px, 0.9fr);
-  gap: 20px;
-  padding: 28px;
-  border-radius: 28px;
+  grid-template-columns: minmax(0, 1.7fr) minmax(250px, 0.8fr);
+  gap: 16px;
+  padding: 22px;
+  border-radius: 22px;
   border: 1px solid rgba(11, 151, 108, 0.12);
   background:
     radial-gradient(circle at top right, rgba(15, 159, 110, 0.16), transparent 35%),
     linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(240, 251, 247, 0.92));
-  box-shadow: 0 18px 48px rgba(15, 159, 110, 0.08);
+  box-shadow: 0 12px 32px rgba(15, 159, 110, 0.07);
 }
 .pr-workbench__hero.glass-card {
   background:
@@ -3599,16 +3613,16 @@ onMounted(() => {
 .pr-section-head h2,
 .pr-detail-head h2 {
   margin: 6px 0 0;
-  font-size: 30px;
-  font-weight: 800;
-  letter-spacing: -0.04em;
-  line-height: 1.1;
+  font-size: 26px;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
 }
 
 .pr-workbench__hero-text {
   max-width: 720px;
-  margin-top: 14px;
-  font-size: 15px;
+  margin-top: 10px;
+  font-size: 14px;
   line-height: 1.7;
   color: var(--text-secondary, #5e6673);
 }
@@ -3616,14 +3630,14 @@ onMounted(() => {
 .pr-workbench__hero-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 18px;
+  gap: 8px;
+  margin-top: 14px;
 }
 
 .pr-workbench__hero-metrics {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
 .pr-mini-metric,
@@ -3639,19 +3653,19 @@ onMounted(() => {
 .pr-mini-metric {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 18px;
-  border-radius: 22px;
+  gap: 4px;
+  padding: 14px;
+  border-radius: 16px;
 }
 
 .pr-mini-metric span {
-  font-size: 13px;
+  font-size: 12px;
   color: var(--text-secondary, #5e6673);
 }
 
 .pr-mini-metric strong {
-  font-size: 36px;
-  font-weight: 800;
+  font-size: 28px;
+  font-weight: 750;
   letter-spacing: -0.04em;
 }
 
@@ -3706,16 +3720,16 @@ onMounted(() => {
 
 .pr-task-hub {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) auto;
-  gap: 16px;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
+  gap: 12px;
   align-items: center;
-  padding: 22px;
-  border-radius: 24px;
+  padding: 16px;
+  border-radius: 18px;
   border: 1px solid rgba(15, 159, 110, 0.12);
   background:
     radial-gradient(circle at top right, rgba(15, 159, 110, 0.14), transparent 38%),
     linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(240, 251, 247, 0.92));
-  box-shadow: 0 16px 36px rgba(15, 159, 110, 0.08);
+  box-shadow: 0 10px 26px rgba(15, 159, 110, 0.07);
 }
 .pr-task-hub.glass-card {
   background:
@@ -3726,15 +3740,15 @@ onMounted(() => {
 }
 
 .pr-task-hub__copy h2 {
-  margin: 6px 0 0;
-  font-size: 24px;
-  font-weight: 800;
-  letter-spacing: -0.03em;
+  margin: 4px 0 0;
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
 }
 
 .pr-task-hub__text {
-  margin-top: 10px;
-  font-size: 14px;
+  margin-top: 7px;
+  font-size: 13px;
   line-height: 1.7;
   color: var(--text-secondary, #5e6673);
 }
@@ -3742,17 +3756,17 @@ onMounted(() => {
 .pr-task-hub__chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
 }
 
 .pr-task-hub__chip {
   display: inline-flex;
   align-items: center;
-  padding: 9px 12px;
+  padding: 7px 10px;
   border-radius: 999px;
   border: 1px solid rgba(15, 23, 42, 0.08);
   background: rgba(255, 255, 255, 0.82);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--text-secondary, #5e6673);
 }
@@ -3780,7 +3794,7 @@ onMounted(() => {
 
 .pr-section-head h2,
 .pr-detail-head h2 {
-  font-size: 24px;
+  font-size: 20px;
 }
 
 .pr-section-tag,
@@ -3869,16 +3883,16 @@ onMounted(() => {
 .pr-tabs {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 
 .pr-tabs__item {
   border: none;
-  border-radius: 18px;
-  padding: 14px 16px;
+  border-radius: 14px;
+  padding: 11px 14px;
   background: rgba(255, 255, 255, 0.72);
   color: var(--text-secondary, #5e6673);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   cursor: pointer;
   transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
@@ -3887,44 +3901,44 @@ onMounted(() => {
 .pr-tabs__item.is-active {
   background: linear-gradient(135deg, #0f9f6e, #22c55e);
   color: white;
-  box-shadow: 0 16px 30px rgba(15, 159, 110, 0.22);
+  box-shadow: 0 10px 22px rgba(15, 159, 110, 0.2);
 }
 
 .pr-stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
 .pr-stat-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 18px;
-  border-radius: 20px;
+  gap: 6px;
+  padding: 14px;
+  border-radius: 16px;
 }
 
 .pr-stat-card span {
-  font-size: 13px;
+  font-size: 12px;
   color: var(--text-secondary, #5e6673);
 }
 
 .pr-stat-card strong {
-  font-size: 32px;
-  font-weight: 800;
+  font-size: 26px;
+  font-weight: 750;
   letter-spacing: -0.04em;
 }
 
 .pr-layout {
   display: grid;
-  grid-template-columns: 360px minmax(0, 1fr);
-  gap: 18px;
+  grid-template-columns: 330px minmax(0, 1fr);
+  gap: 14px;
   align-items: start;
 }
 
 .pr-panel {
-  padding: 22px;
-  border-radius: 24px;
+  padding: 18px;
+  border-radius: 20px;
 }
 
 .pr-list-panel {
@@ -3942,9 +3956,9 @@ onMounted(() => {
 .pr-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin-top: 16px;
-  max-height: calc(100vh - 260px);
+  gap: 8px;
+  margin-top: 12px;
+  max-height: calc(100vh - 230px);
   overflow-y: auto;
   padding-right: 4px;
 }
@@ -3952,11 +3966,11 @@ onMounted(() => {
 .pr-list-item {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   width: 100%;
-  padding: 14px;
+  padding: 12px;
   border: 1px solid rgba(0, 0, 0, 0.06);
-  border-radius: 18px;
+  border-radius: 14px;
   background: rgba(248, 250, 252, 0.92);
   cursor: pointer;
   text-align: left;
@@ -4234,6 +4248,55 @@ onMounted(() => {
     rgba(255, 255, 255, 0.74);
 }
 
+.pr-collapsible-panel {
+  overflow: hidden;
+}
+
+.pr-collapsible-panel__summary,
+.pr-holiday-rotation__summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.pr-collapsible-panel__summary::-webkit-details-marker,
+.pr-holiday-rotation__summary::-webkit-details-marker {
+  display: none;
+}
+
+.pr-collapsible-panel__summary::after,
+.pr-holiday-rotation__summary::after {
+  content: '展开';
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 42px;
+  min-height: 26px;
+  border-radius: 999px;
+  background: rgba(14, 203, 129, 0.1);
+  color: #0f9f6e;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.pr-collapsible-panel[open] .pr-collapsible-panel__summary::after,
+.pr-holiday-rotation[open] .pr-holiday-rotation__summary::after {
+  content: '收起';
+}
+
+.pr-collapsible-panel__body {
+  margin-top: 14px;
+}
+
+.pr-schedule-matrix-block {
+  padding: 16px;
+  border: 1px solid rgba(14, 203, 129, 0.14);
+  border-radius: 24px;
+  background:
+    radial-gradient(circle at 100% 0%, rgba(56, 189, 248, 0.1), transparent 28%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.97), rgba(240, 253, 244, 0.76));
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.055);
+}
+
 .pr-attendance-toolbar {
   display: grid;
   grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
@@ -4335,16 +4398,37 @@ onMounted(() => {
 }
 
 .pr-holiday-rotation {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: start;
   padding: 14px;
   border: 1px solid rgba(14, 203, 129, 0.18);
   border-radius: 18px;
   background:
     radial-gradient(circle at top right, rgba(14, 203, 129, 0.12), transparent 42%),
     rgba(248, 250, 252, 0.82);
+}
+
+.pr-holiday-rotation__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pr-holiday-rotation__summary strong {
+  color: var(--text-primary, #1e2329);
+  font-size: 14px;
+}
+
+.pr-holiday-rotation__summary span {
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+}
+
+.pr-holiday-rotation__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+  margin-top: 12px;
 }
 
 .pr-rotation-result {
@@ -4396,12 +4480,12 @@ onMounted(() => {
 }
 
 .pr-card-sub {
-  padding: 18px;
-  border-radius: 22px;
+  padding: 14px;
+  border-radius: 18px;
 }
 
 .pr-card-sub--large {
-  padding: 22px;
+  padding: 18px;
 }
 
 .pr-card-sub--nested {
@@ -4412,7 +4496,7 @@ onMounted(() => {
 .pr-operations-layout .pr-card-sub--large {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 18px;
 }
 .pr-operations-layout .pr-card-sub--large .pr-block {
   margin-top: 0;
@@ -4446,7 +4530,7 @@ onMounted(() => {
 .pr-operations-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
-  gap: 18px;
+  gap: 14px;
 }
 
 @media (max-width: 1023px) {

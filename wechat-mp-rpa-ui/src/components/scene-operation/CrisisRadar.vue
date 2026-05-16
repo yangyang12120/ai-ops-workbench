@@ -393,10 +393,10 @@ onBeforeUnmount(() => {
 /* ═══ 标题 ═══ */
 .crisis-radar__header {
   display: flex; align-items: flex-start; justify-content: space-between;
-  margin-bottom: var(--space-6, 24px);
+  margin-bottom: var(--space-4, 16px);
 }
 .crisis-radar__title {
-  font-size: var(--text-2xl, 22px); font-weight: var(--weight-bold, 700);
+  font-size: var(--text-xl, 20px); font-weight: var(--weight-bold, 700);
   color: var(--text-primary); letter-spacing: -0.01em;
 }
 .crisis-radar__subtitle {
@@ -434,14 +434,14 @@ onBeforeUnmount(() => {
 .crisis-radar__overview {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: var(--space-3, 12px);
-  margin-bottom: var(--space-6, 24px);
+  gap: var(--space-3, 10px);
+  margin-bottom: var(--space-4, 16px);
 }
 .crisis-radar__stat-card {
   background: var(--bg-elevated, #fff);
   border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
   border-radius: var(--radius-xl, 12px);
-  padding: var(--space-4, 16px);
+  padding: var(--space-3, 14px);
   transition: all var(--duration-fast, 0.15s);
 }
 /* glass-card 兼容：保留自定义背景色 */
@@ -462,7 +462,7 @@ onBeforeUnmount(() => {
   color: var(--text-secondary, #5E6673); margin-bottom: var(--space-2, 8px);
 }
 .crisis-radar__stat-value {
-  font-size: var(--text-3xl, 28px); font-weight: var(--weight-black, 800);
+  font-size: var(--text-2xl, 24px); font-weight: var(--weight-black, 800);
   color: var(--text-primary); line-height: 1;
   letter-spacing: -0.02em;
 }
@@ -489,8 +489,8 @@ onBeforeUnmount(() => {
 /* ═══ 两栏网格 ═══ */
 .crisis-radar__grid {
   display: grid;
-  grid-template-columns: 1fr 360px;
-  gap: var(--space-5, 20px);
+  grid-template-columns: minmax(0, 1fr) 330px;
+  gap: var(--space-4, 16px);
   align-items: start;
   flex: 1;
 }
@@ -500,7 +500,7 @@ onBeforeUnmount(() => {
   background: var(--bg-elevated, #fff);
   border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
   border-radius: var(--radius-2xl, 16px);
-  padding: var(--space-5, 20px);
+  padding: var(--space-4, 16px);
 }
 /* glass-card 兼容 section 区块 */
 .crisis-radar__section.glass-card {
@@ -513,7 +513,7 @@ onBeforeUnmount(() => {
 }
 .crisis-radar__section-head {
   display: flex; align-items: center; justify-content: space-between;
-  margin-bottom: var(--space-4, 16px);
+  margin-bottom: var(--space-3, 12px);
 }
 .crisis-radar__section-title {
   display: flex; align-items: center; gap: var(--space-2, 8px);
@@ -531,15 +531,15 @@ onBeforeUnmount(() => {
 
 /* ═══ 危机预警卡片 ═══ */
 .crisis-radar__crisis-list {
-  display: flex; flex-direction: column; gap: var(--space-3, 12px);
-  max-height: 600px; overflow-y: auto; padding-right: var(--space-1, 4px);
+  display: flex; flex-direction: column; gap: var(--space-2, 8px);
+  max-height: 560px; overflow-y: auto; padding-right: var(--space-1, 4px);
 }
 .crisis-radar__crisis-list::-webkit-scrollbar { width: 4px; }
 .crisis-radar__crisis-list::-webkit-scrollbar-track { background: transparent; }
 .crisis-radar__crisis-list::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.08); border-radius: 2px; }
 
 .crisis-radar__crisis-card {
-  padding: var(--space-4, 16px);
+  padding: var(--space-3, 12px);
   border-radius: var(--radius-xl, 12px);
   border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
   background: var(--bg-elevated, #fff);
@@ -714,11 +714,11 @@ onBeforeUnmount(() => {
 
 /* ═══ 事件时间线 ═══ */
 .crisis-radar__timeline-section {
-  margin-top: var(--space-5, 20px);
+  margin-top: var(--space-4, 16px);
   background: var(--bg-elevated, #fff);
   border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
   border-radius: var(--radius-2xl, 16px);
-  padding: var(--space-5, 20px);
+  padding: var(--space-4, 16px);
 }
 .crisis-radar__timeline-section.glass-card {
   background: var(--bg-elevated, #fff) !important;
