@@ -6838,6 +6838,25 @@ function normalizePrice(value, legacyPriceCode = "") {
     currency: ensureString(source.currency, "CNY") || "CNY",
     billingCycle: ensureString(source.billingCycle, "project") || "project",
     notes: ensureString(source.notes ?? source.note ?? legacyPriceCode),
+    version: ensureString(source.version),
+    validFrom: ensureString(source.validFrom ?? source.startDate),
+    validUntil: ensureString(source.validUntil ?? source.endDate),
+  };
+}
+
+function normalizeQuoteHistoryEntry(entry, index = 0) {
+  const source = ensureObject(entry, {});
+  const price = normalizePrice(source);
+  return {
+    id: ensureString(source.id) || `quote-${Date.now()}-${index}`,
+    version: price.version,
+    validFrom: price.validFrom,
+    validUntil: price.validUntil,
+    amount: price.amount,
+    currency: price.currency,
+    billingCycle: price.billingCycle,
+    notes: price.notes,
+    archivedAt: ensureString(source.archivedAt),
   };
 }
 
@@ -7127,6 +7146,9 @@ function shapePrRecord(kind, payload, options = {}) {
       ensureString(merged.description) ? [ensureString(merged.description)] : [],
     );
     merged.price = normalizePrice(merged.price, merged.priceCode);
+    merged.quoteHistory = ensureArray(merged.quoteHistory).map((item, index) =>
+      normalizeQuoteHistoryEntry(item, index),
+    );
     merged.description = ensureString(
       merged.description,
       merged.mainFunctions.length ? merged.mainFunctions.join("、") : "",

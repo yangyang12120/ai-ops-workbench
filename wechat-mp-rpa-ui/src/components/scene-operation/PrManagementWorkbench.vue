@@ -319,6 +319,14 @@ function formatPrice(price) {
   return `${currency}${amount.toLocaleString('zh-CN')}${cycleMap[price?.billingCycle] || ''}`
 }
 
+function formatQuoteHistoryAmount(entry) {
+  const amount = Number(entry?.amount)
+  if (!Number.isFinite(amount)) return '未填金额'
+  const currency = entry?.currency === 'USD' ? '$' : '¥'
+  const cycleMap = { month: '/ 月', quarter: '/ 季', year: '/ 年', project: '/ 项目' }
+  return `${currency}${amount.toLocaleString('zh-CN')}${cycleMap[entry?.billingCycle] || ''}`
+}
+
 function formatPercent(value) {
   const number = Number(value)
   return Number.isFinite(number) ? `${number}%` : '0%'
@@ -372,10 +380,28 @@ function createEmptyProduct() {
       currency: 'CNY',
       billingCycle: 'month',
       notes: '',
+      version: '',
+      validFrom: '',
+      validUntil: '',
     },
     quoteFileIds: [],
+    quoteHistory: [],
     library: createEmptyProductLibrary(),
     salesIssues: [createEmptySalesIssue()],
+  }
+}
+
+function snapshotQuote(price) {
+  return {
+    id: `quote-${nowStamp()}`,
+    version: String(price?.version || '').trim(),
+    validFrom: String(price?.validFrom || '').trim(),
+    validUntil: String(price?.validUntil || '').trim(),
+    amount: String(price?.amount ?? '').trim() === '' ? null : Number(price.amount),
+    currency: price?.currency || 'CNY',
+    billingCycle: price?.billingCycle || 'month',
+    notes: String(price?.notes || '').trim(),
+    archivedAt: todayString(),
   }
 }
 
@@ -1562,8 +1588,22 @@ function normalizeProductPayload() {
       currency: draft.price?.currency || 'CNY',
       billingCycle: draft.price?.billingCycle || 'month',
       notes: String(draft.price?.notes || '').trim(),
+      version: String(draft.price?.version || '').trim(),
+      validFrom: String(draft.price?.validFrom || '').trim(),
+      validUntil: String(draft.price?.validUntil || '').trim(),
     },
     quoteFileIds: library.quoteFileIds,
+    quoteHistory: (draft.quoteHistory || []).map((item) => ({
+      id: item.id || `quote-${nowStamp()}`,
+      version: String(item.version || '').trim(),
+      validFrom: String(item.validFrom || '').trim(),
+      validUntil: String(item.validUntil || '').trim(),
+      amount: String(item.amount ?? '').trim() === '' ? null : Number(item.amount),
+      currency: item.currency || 'CNY',
+      billingCycle: item.billingCycle || 'month',
+      notes: String(item.notes || '').trim(),
+      archivedAt: String(item.archivedAt || todayString()).trim(),
+    })),
     library,
     salesIssues: (draft.salesIssues || []).map((item) => ({
       id: item.id || `issue-${nowStamp()}`,
@@ -2105,6 +2145,26 @@ function removeSalesIssue(index) {
     return
   }
   drafts.product.salesIssues.splice(index, 1)
+}
+
+function archiveCurrentQuote() {
+  if (!drafts.product) return
+  if (!Array.isArray(drafts.product.quoteHistory)) drafts.product.quoteHistory = []
+  drafts.product.quoteHistory.unshift(snapshotQuote(drafts.product.price))
+  drafts.product.price = {
+    amount: '',
+    currency: drafts.product.price?.currency || 'CNY',
+    billingCycle: drafts.product.price?.billingCycle || 'month',
+    notes: '',
+    version: '',
+    validFrom: '',
+    validUntil: '',
+  }
+}
+
+function removeQuoteHistory(index) {
+  if (!drafts.product?.quoteHistory) return
+  drafts.product.quoteHistory.splice(index, 1)
 }
 
 function addStaffIssue() {
@@ -2684,6 +2744,33 @@ onMounted(() => {
                 <select v-model="drafts.product.price.billingCycle" class="pr-input"><option v-for="item in billingCycleOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
               </label>
               <label class="pr-field"><span>价格备注</span><input v-model="drafts.product.price.notes" class="pr-input" type="text" placeholder="例如：含基础服务包" /></label>
+              <label class="pr-field"><span>报价单版本</span><input v-model="drafts.product.price.version" class="pr-input" type="text" placeholder="例如：v2026-05" /></label>
+              <label class="pr-field"><span>生效日期</span><input v-model="drafts.product.price.validFrom" class="pr-input" type="date" /></label>
+              <label class="pr-field"><span>失效日期</span><input v-model="drafts.product.price.validUntil" class="pr-input" type="date" /></label>
+            </div>
+            <div class="pr-quote-history">
+              <div class="pr-block__head">
+                <div>
+                  <h4>报价历史</h4>
+                  <p class="pr-block__hint">归档当前价格后会落到此清单，方便回查历史报价。</p>
+                </div>
+                <button type="button" class="pr-btn pr-btn--ghost" @click="archiveCurrentQuote">归档当前为历史版本</button>
+              </div>
+              <p v-if="!drafts.product.quoteHistory?.length" class="pr-empty-hint">暂无历史版本。</p>
+              <ul v-else class="pr-quote-history__list">
+                <li v-for="(entry, index) in drafts.product.quoteHistory" :key="entry.id" class="pr-quote-history__item">
+                  <div class="pr-quote-history__main">
+                    <strong>{{ entry.version || '未命名版本' }}</strong>
+                    <span class="pr-quote-history__amount">{{ formatQuoteHistoryAmount(entry) }}</span>
+                  </div>
+                  <div class="pr-quote-history__meta">
+                    <span v-if="entry.validFrom || entry.validUntil">有效期 {{ entry.validFrom || '—' }} ~ {{ entry.validUntil || '—' }}</span>
+                    <span v-if="entry.archivedAt">归档于 {{ entry.archivedAt }}</span>
+                    <span v-if="entry.notes">备注：{{ entry.notes }}</span>
+                  </div>
+                  <button type="button" class="pr-btn pr-btn--ghost pr-btn--sm" @click="removeQuoteHistory(index)">删除</button>
+                </li>
+              </ul>
             </div>
           </div>
 
@@ -4231,6 +4318,68 @@ onMounted(() => {
   border-radius: 20px;
   border: 1px solid rgba(15, 23, 42, 0.08);
   background: rgba(248, 250, 252, 0.82);
+}
+
+.pr-quote-history {
+  margin-top: 12px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(248, 250, 252, 0.6);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pr-quote-history__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pr-quote-history__item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.pr-quote-history__main {
+  grid-column: 1 / 2;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.pr-quote-history__amount {
+  color: rgba(15, 23, 42, 0.7);
+}
+
+.pr-quote-history__meta {
+  grid-column: 1 / 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 12px;
+  color: rgba(15, 23, 42, 0.6);
+}
+
+.pr-empty-hint {
+  font-size: 12px;
+  color: rgba(15, 23, 42, 0.55);
+  margin: 0;
+}
+
+.pr-btn--sm {
+  padding: 4px 10px;
+  font-size: 12px;
 }
 
 .pr-profile-grid {
