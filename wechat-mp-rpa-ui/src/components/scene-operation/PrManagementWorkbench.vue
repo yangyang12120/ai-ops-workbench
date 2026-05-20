@@ -2014,6 +2014,55 @@ async function copyScheduleForFeishu(kind) {
   }
 }
 
+async function copyTextToClipboard(text) {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text)
+    return
+  }
+  const textarea = document.createElement('textarea')
+  textarea.value = text
+  textarea.setAttribute('readonly', 'readonly')
+  textarea.style.position = 'fixed'
+  textarea.style.left = '-9999px'
+  document.body.appendChild(textarea)
+  textarea.select()
+  document.execCommand('copy')
+  document.body.removeChild(textarea)
+}
+
+function buildCustomerProductIntro(product) {
+  const name = String(product?.name || '').trim() || '未命名产品'
+  const description = String(product?.description || '').trim()
+  const functions = normalizeTextList(product?.mainFunctions, [])
+  const price = product?.price || {}
+  const version = String(price.version || '').trim() || '待确认'
+  const notes = String(price.notes || '').trim() || '待补充'
+  const lines = [
+    `# ${name}`,
+    '',
+    '## 产品定位',
+    description || '待补充产品定位与适用场景。',
+    '',
+    '## 主要功能',
+    ...(functions.length ? functions.map((item, index) => `${index + 1}. ${item}`) : ['1. 待补充核心功能']),
+    '',
+    '## 报价信息',
+    `- 当前报价：${formatPrice(price)}`,
+    `- 报价版本：${version}`,
+    `- 报价说明：${notes}`,
+  ]
+  return lines.join('\n')
+}
+
+async function exportCustomerProductIntro() {
+  try {
+    await copyTextToClipboard(buildCustomerProductIntro(drafts.product))
+    showFeedback('success', '已复制到剪贴板，可直接粘贴给客户或放入飞书文档')
+  } catch (error) {
+    showFeedback('error', error.message || '复制失败，请检查浏览器剪贴板权限')
+  }
+}
+
 async function exportScheduleCsv(kind) {
   const payload = normalizeSchedulePayload(kind)
   if (!payload.weekStart) {
@@ -2709,6 +2758,7 @@ onMounted(() => {
               <h2>{{ drafts.product.id ? '编辑产品' : '新建产品' }}</h2>
             </div>
             <div class="pr-detail-head__actions">
+              <button type="button" class="pr-button" @click="exportCustomerProductIntro">导出客户版介绍</button>
               <button type="button" class="pr-button" :disabled="pending.products" @click="deleteProduct">删除</button>
               <button type="button" class="pr-button pr-button--primary" :disabled="pending.products" @click="saveProduct">
                 {{ pending.products ? '保存中...' : '保存产品' }}
