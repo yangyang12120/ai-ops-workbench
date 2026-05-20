@@ -54,11 +54,11 @@ const lifecycleStatusOptions = [
 ]
 
 const usageStatusOptions = [
-  { value: 'unknown', label: '待确认' },
-  { value: 'trial', label: '试用中' },
-  { value: 'active', label: '实际使用' },
-  { value: 'idle', label: '暂未使用' },
-  { value: 'stopped', label: '已停用' },
+  { value: 'notProvisioned', label: '未开通' },
+  { value: 'provisionedUnused', label: '已开通未使用' },
+  { value: 'lowUsage', label: '低频使用' },
+  { value: 'normalUsage', label: '正常使用' },
+  { value: 'highUsage', label: '高频使用' },
 ]
 
 const renewalIntentOptions = [
@@ -257,6 +257,15 @@ function normalizeTextList(values, fallback = []) {
   return result.length ? result : fallback
 }
 
+function normalizeUsageStatus(value, isTrial = false) {
+  const status = String(value || '').trim()
+  if (['notProvisioned', 'provisionedUnused', 'lowUsage', 'normalUsage', 'highUsage'].includes(status)) return status
+  if (['active', 'using'].includes(status)) return 'normalUsage'
+  if (status === 'trial' || isTrial) return 'lowUsage'
+  if (status === 'idle') return 'provisionedUnused'
+  return 'notProvisioned'
+}
+
 function splitDateList(value) {
   return String(value || '')
     .split(/[,\n，、;；\s]+/)
@@ -427,7 +436,7 @@ function createEmptyProductRelation(productId = '') {
     id: `relation-${nowStamp()}`,
     productId,
     lifecycleStatus: 'potential',
-    usageStatus: 'unknown',
+    usageStatus: 'notProvisioned',
     trialStart: '',
     trialEnd: '',
     purchaseNeeds: ['product'],
@@ -694,12 +703,17 @@ function normalizeProductForDraft(product = {}) {
 
 function normalizeCustomerRelations(customer = {}) {
   const explicit = Array.isArray(customer.productRelations) ? customer.productRelations : []
-  if (explicit.length) return explicit
+  if (explicit.length) {
+    return explicit.map((item) => ({
+      ...item,
+      usageStatus: normalizeUsageStatus(item.usageStatus, customer.isTrial),
+    }))
+  }
   const products = Array.isArray(customer.products) ? customer.products : []
   return products.map((productId) => ({
     ...createEmptyProductRelation(productId),
     lifecycleStatus: customer.status || (customer.isTrial ? 'trial' : 'potential'),
-    usageStatus: customer.isTrial ? 'trial' : 'unknown',
+    usageStatus: normalizeUsageStatus('', customer.isTrial),
     trialStart: customer.trialStartDate || '',
     trialEnd: customer.trialEndDate || '',
     renewalIntent: customer.renewalIntent || 'unknown',
@@ -909,7 +923,7 @@ const productCustomerMatrix = computed(() =>
       trial: countBy((relation, customer) => relation.lifecycleStatus === 'trial' || relation.usageStatus === 'trial' || customer.isTrial),
       intent: countBy((relation, customer) => ['potential', 'pendingContact', 'pendingSign'].includes(relation.lifecycleStatus) || ['interested', 'watching'].includes(relation.renewalIntent || customer.renewalIntent)),
       pendingContact: countBy((relation) => relation.lifecycleStatus === 'pendingContact'),
-      actualUsage: countBy((relation) => ['active', 'using'].includes(relation.usageStatus)),
+      actualUsage: countBy((relation) => ['normalUsage', 'highUsage'].includes(normalizeUsageStatus(relation.usageStatus))),
     }
   }),
 )
@@ -1624,7 +1638,7 @@ function normalizeCustomerPayload() {
     id: item.id || `relation-${nowStamp()}`,
     productId: String(item.productId || '').trim(),
     lifecycleStatus: item.lifecycleStatus || draft.status || 'potential',
-    usageStatus: item.usageStatus || 'unknown',
+    usageStatus: normalizeUsageStatus(item.usageStatus, draft.isTrial),
     trialStart: String(item.trialStart || draft.trialStartDate || '').trim(),
     trialEnd: String(item.trialEnd || draft.trialEndDate || '').trim(),
     purchaseNeeds: normalizeTextList(item.purchaseNeeds, []),

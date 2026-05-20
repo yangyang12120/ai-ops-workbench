@@ -6912,18 +6912,30 @@ function normalizeProductRelation(relation, index = 0) {
     source.lifecycleStatus ?? source.status,
     source.isTrial ? "trial" : "potential",
   ) || "potential";
+  const usageStatus = normalizeUsageStatus(source.usageStatus, source.isTrial);
 
   return {
     id: ensureString(source.id) || `relation-${index + 1}-${crypto.randomUUID()}`,
     productId: ensureString(source.productId ?? source.id),
     lifecycleStatus,
-    usageStatus: ensureString(source.usageStatus, source.isTrial ? "trial" : "unknown") || "unknown",
+    usageStatus,
     trialStart: ensureString(source.trialStart),
     trialEnd: ensureString(source.trialEnd ?? source.trialEndDate),
     purchaseNeeds: normalizeStringArray(source.purchaseNeeds, []),
     renewalIntent: ensureString(source.renewalIntent),
     feedback: ensureString(source.feedback),
   };
+}
+
+function normalizeUsageStatus(value, isTrial = false) {
+  const status = ensureString(value);
+  if (["notProvisioned", "provisionedUnused", "lowUsage", "normalUsage", "highUsage"].includes(status)) {
+    return status;
+  }
+  if (["active", "using"].includes(status)) return "normalUsage";
+  if (status === "trial" || isTrial) return "lowUsage";
+  if (status === "idle") return "provisionedUnused";
+  return "notProvisioned";
 }
 
 function normalizeContract(contract, index = 0) {
@@ -7183,7 +7195,7 @@ function shapePrRecord(kind, payload, options = {}) {
     const legacyRelations = merged.products.map((productId, index) => ({
       productId,
       lifecycleStatus: merged.status,
-      usageStatus: merged.isTrial ? "trial" : "unknown",
+      usageStatus: normalizeUsageStatus("", merged.isTrial),
       trialEnd: merged.trialEndDate,
       renewalIntent: merged.renewalIntent,
       id: `legacy-relation-${index + 1}-${productId}`,
