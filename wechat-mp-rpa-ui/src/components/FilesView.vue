@@ -161,6 +161,21 @@ async function copyArchiveSnippet(item) {
   setTimeout(() => { uploadResult.value = null }, 2500)
 }
 
+async function summarizeArchiveFile(file) {
+  if (!isArchiveLibrary.value) return
+  try {
+    const result = await ws.summarizeArchiveFile(file)
+    uploadResult.value = {
+      type: 'success',
+      text: result?.model === 'local-fallback' ? '已生成本地摘要并写入档案索引' : 'AI 摘要已生成并写入档案索引',
+    }
+  } catch (error) {
+    uploadResult.value = { type: 'error', text: error.message || '摘要生成失败' }
+  } finally {
+    setTimeout(() => { uploadResult.value = null }, 3000)
+  }
+}
+
 function serializeRefineVariant(title, variant) {
   if (!variant) return ''
   const lines = [`# ${variant.title || title}`]
@@ -513,7 +528,7 @@ watch(
         <button class="btn-ghost-sm" @click="ws.clearFileFilters()">清空筛选</button>
       </section>
 
-      <FileListPanel @preview="openFilePreview" @view="openFileViewer" />
+      <FileListPanel @preview="openFilePreview" @view="openFileViewer" @summarize="summarizeArchiveFile" />
     </GlassCard>
 
     <ImmersivePreview

@@ -2205,6 +2205,20 @@ async function handleListFiles(req, res) {
     if (tagFilter) {
       files = files.filter(f => Array.isArray(f.tags) && f.tags.includes(tagFilter));
     }
+    const archivePayload = await readArchiveIndex();
+    const archiveByFileId = new Map(archivePayload.items.map((item) => [item.fileId, item]));
+    files = files.map((file) => {
+      const indexed = archiveByFileId.get(file.id);
+      if (!indexed) return file;
+      return {
+        ...file,
+        summary: indexed.summary,
+        archiveSummary: indexed.summary,
+        keywords: indexed.keywords,
+        indexStatus: indexed.indexStatus,
+        indexedAt: indexed.indexedAt,
+      };
+    });
     res.json({ ok: true, data: files, files });
   } catch (error) {
     res.status(500).json({ ok: false, error: error.message });
@@ -2915,6 +2929,114 @@ function scoreArchiveIndexItem(item, query) {
   return score;
 }
 
+function normalizeArchiveAiSummaryPayload(value, parsed, sourceText) {
+  const fallbackSummary = summarizeFeishuFolderChildText(sourceText, parsed?.fileName || parsed?.title || "");
+  const fallbackKeywords = buildArchiveKeywords(sourceText, parsed?.fileName || "");
+  const source = ensureObject(value, {});
+  return {
+    summary: ensureString(source.summary, fallbackSummary).slice(0, 360) || fallbackSummary,
+    keywords: normalizeStringArray(source.keywords, fallbackKeywords).slice(0, 12),
+  };
+}
+
+async function summarizeArchiveFile(fileRef = {}) {
+  const resolved = resolveWorkspaceFileReference(fileRef);
+  if (!resolved || !(await fileExists(resolved.localPath))) {
+    throw createHttpError(404, "file not found");
+  }
+
+  const parsed = await parseImportedFile(resolved.localPath, {
+    title: ensureString(fileRef.title || fileRef.name).trim() || path.parse(resolved.name).name,
+    fileUrl: resolved.url,
+  });
+  const sourceText = normalizeImportedText(parsed.text || stripHtmlToText(parsed.html || ""));
+  if (!sourceText) {
+    throw createHttpError(400, "Unable to extract readable text from this file");
+  }
+
+  let aiPayload = null;
+  if (OPENAI_API_KEY) {
+    const content = await callOpenAiChatJson({
+      messages: [
+        {
+          role: "system",
+          content: [
+            "你是运营档案摘要助手，只输出 JSON，不输出 Markdown。",
+            "JSON schema: { summary: string, keywords: string[] }",
+            "要求：summary 用 80-160 字提取这份档案对产品、客户、运营或舆情工作的可用信息；keywords 给 5-10 个可检索关键词；不要复述无意义表头、乱码或文件路径。",
+          ].join("\n"),
+        },
+        {
+          role: "user",
+          content: `[档案：${decodePossiblyMojibakeFilename(parsed.fileName || resolved.name)}]\n${sourceText.slice(0, 12000)}`,
+        },
+      ],
+      temperature: 0.2,
+      maxTokens: 900,
+    });
+    aiPayload = extractJsonObjectFromText(content);
+  }
+
+  const result = normalizeArchiveAiSummaryPayload(aiPayload, parsed, sourceText);
+  return {
+    file: {
+      id: resolved.id,
+      name: decodePossiblyMojibakeFilename(parsed.fileName || resolved.name),
+      url: resolved.url,
+      type: fileTypeFromName(resolved.name),
+      parser: parsed.parser || fileTypeFromName(resolved.name),
+    },
+    summary: result.summary,
+    keywords: result.keywords,
+    text: sourceText.slice(0, 120000),
+    model: OPENAI_API_KEY ? OPENAI_MODEL : "local-fallback",
+    summarizedAt: new Date().toISOString(),
+  };
+}
+
+async function handleArchiveSummarize(req, res) {
+  try {
+    await ensureBaseDirs();
+    const fileId = ensureString(req.body?.fileId || req.body?.id);
+    const fileRef = ensureObject(req.body?.file, {});
+    const targetRef = {
+      ...fileRef,
+      id: fileId || ensureString(fileRef.id),
+    };
+    const data = await summarizeArchiveFile(targetRef);
+    const payload = await readArchiveIndex();
+    const existing = payload.items.find((item) => item.fileId === data.file.id);
+    const nowItem = {
+      ...(existing || {}),
+      id: existing?.id || `file_index_${crypto.createHash("sha1").update(data.file.id).digest("hex").slice(0, 16)}`,
+      fileId: data.file.id,
+      name: data.file.name,
+      module: ensureString(existing?.module || fileRef.module, "archive") || "archive",
+      relatedObjectType: ensureString(existing?.relatedObjectType || fileRef.relatedObjectType),
+      relatedObjectId: ensureString(existing?.relatedObjectId || fileRef.relatedObjectId),
+      tags: [...new Set([...(existing?.tags || []), data.file.type, ...normalizeStringArray(fileRef.tags, [])].filter(Boolean))],
+      text: data.text,
+      summary: data.summary,
+      keywords: data.keywords,
+      url: data.file.url,
+      type: data.file.type,
+      dir: data.file.id.split(":")[0] || existing?.dir || "",
+      parser: data.file.parser,
+      indexed: true,
+      indexStatus: data.model === "local-fallback" ? "local-summary" : "ai-summary",
+      indexedAt: data.summarizedAt,
+    };
+    const nextItems = [
+      nowItem,
+      ...payload.items.filter((item) => item.fileId !== data.file.id),
+    ];
+    const nextPayload = await writeArchiveIndex(nextItems);
+    res.json({ ok: true, data: { ...data, indexItem: nowItem, lastUpdated: nextPayload.updatedAt } });
+  } catch (error) {
+    res.status(error?.statusCode || 500).json({ ok: false, error: error.message });
+  }
+}
+
 async function rebuildArchiveIndex(limit = 300) {
   const files = await scanFiles(limit);
   const indexedAt = new Date().toISOString();
@@ -3037,6 +3159,7 @@ app.get("/api/v1/files/view", handleViewWorkspaceFile);
 app.get("/archive-reader", handleViewWorkspaceFile);
 app.get("/api/archive/index", handleArchiveIndexGet);
 app.post("/api/archive/index/rebuild", handleArchiveIndexRebuild);
+app.post("/api/archive/summarize", handleArchiveSummarize);
 app.get("/api/archive/search", handleArchiveSearch);
 app.post("/api/files/upload", upload.array("files", 20), handleUploadFiles);
 app.post("/api/v1/files/upload", upload.array("files", 20), handleUploadFiles);
