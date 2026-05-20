@@ -2191,6 +2191,25 @@ function removeCustomerContract(index) {
   drafts.customer.contracts.splice(index, 1)
 }
 
+function addContractServiceItem(contract) {
+  if (!Array.isArray(contract.serviceItems) || !contract.serviceItems.length) {
+    contract.serviceItems = ['']
+  }
+  contract.serviceItems.push('')
+}
+
+function removeContractServiceItem(contract, index) {
+  if (!Array.isArray(contract.serviceItems) || !contract.serviceItems.length) {
+    contract.serviceItems = ['']
+    return
+  }
+  if (contract.serviceItems.length === 1) {
+    contract.serviceItems = ['']
+    return
+  }
+  contract.serviceItems.splice(index, 1)
+}
+
 function toggleContractProduct(contract, productId) {
   const set = new Set(contract.productIds || [])
   if (set.has(productId)) set.delete(productId)
@@ -2955,7 +2974,18 @@ onMounted(() => {
                     <span>回款状态</span>
                     <select v-model="contract.paymentStatus" class="pr-input"><option v-for="item in paymentStatusOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
                   </label>
-                  <label class="pr-field"><span>服务项</span><input v-model="contract.serviceItems[0]" class="pr-input" type="text" placeholder="例如：系统使用、舆情服务、培训支持" /></label>
+                  <div class="pr-field pr-field--full">
+                    <div class="pr-field__label-row">
+                      <span>服务项</span>
+                      <button type="button" class="pr-link-btn" @click="addContractServiceItem(contract)">新增服务项</button>
+                    </div>
+                    <div class="pr-repeater">
+                      <div v-for="(item, serviceIndex) in contract.serviceItems" :key="`${contract.id || index}-service-${serviceIndex}`" class="pr-inline-row">
+                        <input v-model="contract.serviceItems[serviceIndex]" class="pr-input" type="text" placeholder="例如：系统使用、舆情服务、培训支持" />
+                        <button type="button" class="pr-icon-btn" @click="removeContractServiceItem(contract, serviceIndex)">移除</button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </article>
             </div>
@@ -4168,6 +4198,17 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 7px;
+}
+
+.pr-field--full {
+  grid-column: 1 / -1;
+}
+
+.pr-field__label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 .pr-field span {
