@@ -10,8 +10,7 @@ import mammoth from "mammoth";
 import multer from "multer";
 import dotenv from "dotenv";
 import { Readable } from "node:stream";
-import pkg from "pdf-parse";
-const { PDFParse } = pkg;
+import { PDFParse } from "pdf-parse";
 import { fileURLToPath } from "node:url";
 import {
   launchFeishuShareContext,
