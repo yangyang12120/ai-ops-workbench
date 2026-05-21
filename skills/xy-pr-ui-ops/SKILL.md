@@ -91,3 +91,35 @@ function addShiftAcrossWeek(kind) {
 日期单源：`weekStart` 是唯一真源，`weekEnd` 改动通过 `syncScheduleWeek(kind, 'end')` 反推回 weekStart 再走主流程。**不要在每天表头放独立的 date input**，会破坏单源契约（用户实测会 confused 为什么"上面设了一次还要再改下面"）。
 
 预警面板务必包 `<details>`：>5 条默认折叠、≤5 条默认展开、内部 `max-height: 240px; overflow-y: auto`，否则 15 条预警直接把整页撑爆。无预警时给绿色空状态 `当前周排班无规则冲突。`，用户主观上需要"看到"清除信号。
+
+## 运营 tab 内层 layout 单列原则（added 2026-05-21）
+
+PR 模块外层用 `pr-layout`（list-detail），运营 tab 的右栏 detail 区已经是独立一栏。**运营 tab 内层 `.pr-operations-layout` 必须用 `display: flex; flex-direction: column`，不要再嵌一层两列 grid**。原代码用 `grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr)` 把"成员编辑卡 + 排班矩阵卡"横排，结果在 1920px 屏上算下来排班板第三栏只有 ~480px，矩阵班次列被挤成 1 字宽、detail-head 顶部按钮被压成竖排单字符列。
+
+正解：
+
+```css
+.pr-operations-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+```
+
+配套规则：
+
+- `.pr-detail-head__actions` 必须独立加 `flex-wrap: wrap` + 子按钮 `white-space: nowrap; flex-shrink: 0`。这是个不依赖 layout 的独立防御，将来即使再调成两列也防按钮压成竖排。
+- ScheduleBoard `.schedule-board__insight` 在 1280px 以下要折成 2×2，`.schedule-board__calendar` 同步退化为 `minmax(140px, 1fr); overflow-x: auto`。1280 是中等桌面（笔记本 1366 屏开侧栏后）的真实痛点断点，不要塞到老的 1023 平板断点里。
+- `.schedule-board__calendar` 桌面默认 `minmax(160px, 1fr)`，160×7=1120px 在 1200px 容器里有足够富余给 gap+padding。
+
+## 共享 list-item 加 modifier 的瘦身原则（added 2026-05-21）
+
+`.pr-list-item` 是 PR 模块全局共享的列表卡（产品 / 客户 / 排班 / 成员 / 合同 / SOP 都用），**不要直接改它本体的样式**。需要瘦身或加新视觉只针对某一个列表时，给容器和卡片各加一个 modifier class（例如 `.pr-list--staff` + `.pr-list-item--staff`）再写限定样式。
+
+成员列表的具体取舍（用户截图反馈空洞 / 高度过大 / 脏数据外露）：
+
+- 卡片高度 ~96px → ~60px：`padding: 8px 12px`、`gap: 4px`、`strong` 字号 15→14、`pr-pill` 字号收 11px / `padding: 2px 8px`。
+- "未填写岗位 / 待补充本周重点 / 问题记录 N 条"三行从纵向堆叠改成 `pr-list-item__meta` 单行 flex（role + warn badge + focus 文本省略号），节省两行高度同时保留信息密度。
+- 兜底文案：`item.name || item.position || \`成员 ${ID 后 6 位}\``，避免脏数据时空字符串看着像断行。
+- `pr-list-item__focus` 用 `flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis` 吃掉剩余空间——长文本不会撑破卡片，hover 时通过 `title` 属性显示完整内容。
+

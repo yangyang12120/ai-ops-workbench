@@ -553,7 +553,7 @@ const calendarColumns = computed(() => {
 
 .schedule-board__calendar {
   display: grid;
-  grid-template-columns: repeat(7, minmax(180px, 1fr));
+  grid-template-columns: repeat(7, minmax(160px, 1fr));
   gap: 12px;
   overflow-x: auto;
   padding: 4px;
@@ -1181,6 +1181,16 @@ const calendarColumns = computed(() => {
 .schedule-board__empty--table {
   padding: 20px;
   text-align: center;
+}
+
+@media (max-width: 1280px) {
+  .schedule-board__insight {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .schedule-board__calendar {
+    grid-template-columns: repeat(7, minmax(140px, 1fr));
+    overflow-x: auto;
+  }
 }
 
 @media (max-width: 1023px) {

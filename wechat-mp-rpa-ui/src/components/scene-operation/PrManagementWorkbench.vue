@@ -2742,22 +2742,24 @@ onMounted(() => {
               </select>
             </label>
           </div>
-          <div class="pr-list">
+          <div class="pr-list pr-list--staff">
             <button
               v-for="item in filteredStaff"
               :key="item.id"
               type="button"
-              class="pr-list-item"
+              class="pr-list-item pr-list-item--staff"
               :class="{ 'is-active': selections.staffId === item.id }"
               @click="selectStaff(item.id)"
             >
               <div class="pr-list-item__top">
-                <strong>{{ item.name }}</strong>
-                <span class="pr-pill">{{ item.status }}</span>
+                <strong>{{ item.name || item.position || `成员 ${String(item.id || '').slice(-6) || '未命名'}` }}</strong>
+                <span class="pr-pill">{{ item.status || '未设状态' }}</span>
               </div>
-              <p>{{ item.position || '未填写岗位' }}</p>
-              <small>{{ item.workStatus?.currentFocus || '待补充本周重点' }}</small>
-              <small v-if="(item.issues || []).length">问题记录 {{ item.issues.length }} 条</small>
+              <div class="pr-list-item__meta">
+                <span v-if="item.position" class="pr-list-item__role">{{ item.position }}</span>
+                <span v-if="(item.issues || []).length" class="pr-list-item__badge pr-list-item__badge--warn">问题 {{ item.issues.length }}</span>
+                <span v-if="item.workStatus?.currentFocus" class="pr-list-item__focus" :title="item.workStatus.currentFocus">{{ item.workStatus.currentFocus }}</span>
+              </div>
             </button>
             <div v-if="!filteredStaff.length" class="pr-empty">暂无匹配的运营成员。</div>
           </div>
@@ -4246,6 +4248,76 @@ onMounted(() => {
   line-height: 1.5;
 }
 
+/* 运营成员列表卡片瘦身（限定 staff 列表，不影响其他 tab 的 pr-list-item） */
+.pr-list--staff {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pr-list-item--staff {
+  gap: 4px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  min-height: 0;
+}
+
+.pr-list-item--staff .pr-list-item__top {
+  align-items: center;
+  gap: 8px;
+}
+
+.pr-list-item--staff strong {
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.pr-list-item--staff .pr-pill {
+  font-size: 11px;
+  padding: 2px 8px;
+}
+
+.pr-list-item__meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--text-secondary, #5e6673);
+  line-height: 1.4;
+}
+
+.pr-list-item__role {
+  flex-shrink: 0;
+  font-weight: 600;
+  color: var(--text-primary, #1e2329);
+}
+
+.pr-list-item__badge {
+  flex-shrink: 0;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.6;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.pr-list-item__badge--warn {
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+}
+
+.pr-list-item__focus {
+  min-width: 0;
+  flex: 1 1 auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.85;
+}
+
 .pr-empty,
 .pr-reminders__empty {
   padding: 24px 12px;
@@ -4273,6 +4345,17 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.pr-detail-head__actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 8px;
+}
+
+.pr-detail-head__actions .pr-button {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .pr-button,
@@ -4893,17 +4976,16 @@ onMounted(() => {
 }
 
 .pr-operations-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
-  gap: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 
 @media (max-width: 1023px) {
   .pr-task-hub,
   .pr-workbench__chart-row,
   .pr-workbench__hero,
-  .pr-layout,
-  .pr-operations-layout {
+  .pr-layout {
     grid-template-columns: 1fr;
   }
 
