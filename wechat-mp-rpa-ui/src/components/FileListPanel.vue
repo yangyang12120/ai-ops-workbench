@@ -148,14 +148,20 @@ onMounted(() => store.fetchFiles())
 
           <!-- 文件信息 -->
           <div class="file-info min-w-0 flex-1">
-            <a
-              v-if="file.downloadUrl"
-              :href="file.downloadUrl"
-              target="_blank"
-              class="file-name file-name--link truncate"
-              @click.stop
-            >{{ file.name }}</a>
-            <p v-else class="file-name truncate">{{ file.name }}</p>
+            <div class="file-name-row">
+              <a
+                v-if="file.downloadUrl"
+                :href="file.downloadUrl"
+                target="_blank"
+                class="file-name file-name--link truncate"
+                @click.stop
+              >{{ file.name }}</a>
+              <p v-else class="file-name truncate">{{ file.name }}</p>
+              <span v-if="store.selectedFileIds.has(file.id)" class="file-selected-badge" title="已选中">
+                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
+                已选
+              </span>
+            </div>
             <p class="file-meta">{{ formatSize(file.size) }} · {{ formatTime(file.mtime) }}</p>
             <div v-if="store.activePage === 'training-vault'" class="file-tags">
               <span>{{ archiveModuleLabel(file.module) }}</span>
@@ -293,11 +299,13 @@ onMounted(() => store.fetchFiles())
   border-color: var(--border-subtle);
 }
 .file-row--selected {
-  background: var(--brand-glow);
-  border-color: var(--brand-border);
+  background: rgba(252, 213, 53, 0.16);
+  border-color: rgba(252, 213, 53, 0.45);
+  box-shadow: inset 3px 0 0 var(--brand);
 }
 .file-row--selected:hover {
-  background: var(--brand-glow);
+  background: rgba(252, 213, 53, 0.22);
+  border-color: rgba(252, 213, 53, 0.55);
 }
 
 /* 类型图标 */
@@ -334,6 +342,35 @@ onMounted(() => store.fetchFiles())
 }
 .file-name--link:hover {
   border-bottom-color: var(--brand);
+}
+.file-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.file-name-row .file-name {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.file-selected-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fcd535;
+  background: rgba(252, 213, 53, 0.18);
+  border: 1px solid rgba(252, 213, 53, 0.5);
+  flex-shrink: 0;
+  letter-spacing: 0.02em;
+  animation: file-selected-badge-pop 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes file-selected-badge-pop {
+  from { transform: scale(0.6); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
 }
 .file-meta {
   font-size: 12px;

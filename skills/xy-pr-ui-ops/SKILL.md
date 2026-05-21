@@ -123,3 +123,79 @@ PR 模块外层用 `pr-layout`（list-detail），运营 tab 的右栏 detail �
 - 兜底文案：`item.name || item.position || \`成员 ${ID 后 6 位}\``，避免脏数据时空字符串看着像断行。
 - `pr-list-item__focus` 用 `flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis` 吃掉剩余空间——长文本不会撑破卡片，hover 时通过 `title` 属性显示完整内容。
 
+## 列表多选视觉反馈最低强度（added 2026-05-21）
+
+文件列表 / 多选场景里 `--selected` 状态的视觉强度有底线，用户截图反馈「点了没勾选反馈」**九成不是功能 bug，而是 CSS 透明度太低**。`FileListPanel.vue` 原本暗色 `.file-row--selected` 用 `var(--brand-glow)` 做背景（黄色 ~6% 透明度），亮色 scene-operation 用 `rgba(14, 203, 129, 0.06)`——两个都低于 10%，普通显示器上几乎和未选中态没区别。
+
+底线 + 推荐配方（多选行 row 选中态）：
+
+- **背景透明度 ≥ 16%**（暗色 `rgba(252, 213, 53, 0.16)` / 亮色 `rgba(14, 203, 129, 0.18)`）
+- **边框透明度 ≥ 40%**（实色边比 dim glow 更明显）
+- **左侧 3px 实色 inset shadow** 当 indicator：`box-shadow: inset 3px 0 0 var(--brand)` / `inset 3px 0 0 #0ab874`——这条几何形状反馈天然不受透明度影响，是兜底
+- **checkbox 选中态加光环**：`box-shadow: 0 0 0 3px rgba(brand, 0.2)`，进一步强化"我点中了"反馈
+
+顶部"已选 N 项" pill 同理：`!bg-yellow-500/10 !border-yellow-500/20` 这种 10%/20% 的 tailwind inline class 在淡色背景上看不清，要升到 18%/50% + 加 SVG icon + 数字 `<strong>` 加粗。
+
+**关键判断准则**：当用户报"点击没反馈"先 Grep 验证 `toggleX` / `isSelected` 链路是否完整，链路对的就是视觉强度问题，**不要去改逻辑层**。
+
+**进阶：反馈 indicator 要长在视线焦点位置而不是控件位置**。文件列表的 checkbox 在最左侧 28-46px 区域，但用户点击后眼睛盯着文件名，所以反馈也要在那里。在 `.file-name-row` 里把文件名 + 选中徽章并排 `display: flex`，文件名 `truncate + flex: 0 1 auto`、徽章 `flex-shrink: 0` 确保长文件名先省略徽章不消失。徽章用 `cubic-bezier(0.16, 1, 0.3, 1) 0.18s` 弹出动画（项目既有 ease-out spring 曲线，与 ScheduleBoard/AiTaskBar 同款）强化"我刚刚点中了"瞬时反馈。
+
+## 多选场景显式化隐含规则（added 2026-05-21）
+
+后端协议是单文件操作（如 `/api/v1/ai/document-refine` body `{ file, force }`），但用户在前端多选了 N 个文件，UI 不能只显示第一个文件名假装其他都不存在。**改 `selectedFile = ws.selectedFiles[0]` 这个 computed 的语义不是好选项**——后端不支持多文件、产品语义也不一定合理（三版本精炼 = 单文档三角度，合并精炼是另一个决策）。
+
+正解：UI 显式化隐含规则。三态自适应展示：
+
+```vue
+<p class="xxx-current">
+  <template v-if="!ws.selectedFiles?.length">
+    <span class="hint">请先在下方文件列表选择一个文件</span>
+  </template>
+  <template v-else-if="ws.selectedFiles.length === 1">
+    当前文件：<strong>{{ ws.selectedFiles[0].name }}</strong>
+  </template>
+  <template v-else>
+    <span class="lead">已选 {{ ws.selectedFiles.length }} 个文件，将对第 1 个生成精炼：</span>
+    <span class="list">
+      <span v-for="(f, idx) in ws.selectedFiles" :class="{ 'item--target': idx === 0 }" :title="f.name">
+        <span v-if="idx === 0" class="dot" />{{ f.name }}
+      </span>
+    </span>
+  </template>
+</p>
+```
+
+第 1 个文件加 emerald 圆点 + 加粗 + brand 色，其他文件正常字重灰色——告诉用户"我们只会处理这个，你选的其他几个也展示给你确认"。比强行改后端协议或不告诉用户都好。
+
+## Authorization header ASCII 防御（added 2026-05-21）
+
+`services/http.js` 的 axios 请求拦截器把 `tokenStorage.get()` 写入 `config.headers['Authorization']` 时，如果 token 含非 ASCII 字符（>0xFF code point），axios 底层 `XHR.setRequestHeader` 直接抛 `String contains non ISO-8859-1 code point`——HTTP header 值规范要求 ByteString，非 ASCII 字符不允许。这个未捕获错误浏览器会弹成顶部红条提示。
+
+症状特征：用户操作（点击、上传、任何触发 axios 请求的动作）后偶发弹"... ByteString ..."红条，但功能本身没受影响。
+
+修复方案（不是 `encodeURIComponent`——会破坏后端解码）：
+
+```js
+function isAsciiSafe(str) {
+  if (typeof str !== 'string') return false
+  for (let i = 0; i < str.length; i += 1) {
+    if (str.charCodeAt(i) > 0xff) return false
+  }
+  return true
+}
+
+http.interceptors.request.use((config) => {
+  const token = tokenStorage.get()
+  if (token && isAsciiSafe(token)) {
+    config.headers['Authorization'] = `Bearer ${token}`
+  } else if (token) {
+    tokenStorage.clear() // 损坏的 token 直接清掉，下次匿名请求触发 401 → 登录流程
+  }
+  return config
+})
+```
+
+**为什么是清掉而不是逃逸**：Bearer token 协议本来就要求 ASCII（base64 / JWT），含非 ASCII 字符 = token 已经损坏（手动改、第三方扩展注入、跨标签页同步异常），逃逸只是带病发请求，后端也解码不出来。生产端（LoginModal/LoginView 的 `tokenStorage.set`）建议同步加同款校验，从源头拦截。
+
+**诊断路径**：遇到 ByteString 错误先 Grep 全 src/ `setRequestHeader|new Headers|Content-Disposition|X-File-Name|X-Filename` 排除显眼嫌疑（自定义 header 塞中文文件名），最后落到 axios/fetch 拦截器的运行时变量注入点。
+

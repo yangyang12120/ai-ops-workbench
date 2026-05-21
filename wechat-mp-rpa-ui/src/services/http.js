@@ -51,11 +51,27 @@ const http = axios.create({
 // ─────────────────────────────────────────────
 // 请求拦截器：注入 Token
 // ─────────────────────────────────────────────
+// HTTP header 值必须是 ByteString（ISO-8859-1 / 0x00-0xFF）。
+// 如果 token 含中文/emoji 等非 ASCII 字符，axios 在底层调
+// XHR.setRequestHeader 时会抛 "String contains non ISO-8859-1 code point"，
+// 浏览器把这个未捕获错误弹成顶部提示。这里在写入前过滤一遍，
+// 非法 token 直接清掉而不是带病发请求。
+function isAsciiSafe(str) {
+  if (typeof str !== 'string') return false
+  for (let i = 0; i < str.length; i += 1) {
+    if (str.charCodeAt(i) > 0xff) return false
+  }
+  return true
+}
+
 http.interceptors.request.use(
   (config) => {
     const token = tokenStorage.get()
-    if (token) {
+    if (token && isAsciiSafe(token)) {
       config.headers['Authorization'] = `Bearer ${token}`
+    } else if (token) {
+      // token 损坏（含非 ASCII 字符），清掉避免后续请求继续抛 ByteString
+      tokenStorage.clear()
     }
     return config
   },
