@@ -67,3 +67,27 @@ The PR scene should feel like a calm command center for crisis response: informa
 - Section labels are readable without oversized hero typography.
 - Empty/loading/error states are still visible and understandable.
 - Build passes and no unrelated files are changed.
+
+## ScheduleBoard view-switch pattern (added 2026-05-21)
+
+监测排班和运营排班共用一个 `ScheduleBoard.vue`，**不要 fork 成两个组件**。用 `view` prop 区分：
+
+- `view="matrix"`（监测默认）：dense 7×N 表格，sticky 班次列 + sticky 日期表头，适合班次类型固定、需要横向对比成员负载的场景。
+- `view="calendar"`（运营默认）：7 列 day-column 卡片布局，每列一个班次卡片堆 + 当天交接 textarea，自带 `+ 添加班次` 入口，适合班次数量灵活、关注当天工作量分布的场景。
+
+两套视图共享同一个 `modelValue`（`days[].shifts[]`）、同一个 staff 池、同一套 drag/drop 处理函数和 warnings 渲染。新增 emit：`add-shift`（无参，父组件自己决定加在哪一行）、`remove-shift`（参数 = shiftIndex，父组件遍历 7 天 splice）。
+
+班次增减必须**跨整周一起做**，否则 `shiftRows = computed(() => modelValue[0]?.shifts)` 会让矩阵第一行 vs 其他天行数错位、列对不上。父组件套路：
+
+```js
+function addShiftAcrossWeek(kind) {
+  const days = drafts[draftKey].days
+  const nextIndex = days[0]?.shifts?.length || 0
+  days.forEach((day) => day.shifts.push(createEmptyShift(nextIndex)))
+  drafts[draftKey].warnings = validateSchedule(days, store.staff)
+}
+```
+
+日期单源：`weekStart` 是唯一真源，`weekEnd` 改动通过 `syncScheduleWeek(kind, 'end')` 反推回 weekStart 再走主流程。**不要在每天表头放独立的 date input**，会破坏单源契约（用户实测会 confused 为什么"上面设了一次还要再改下面"）。
+
+预警面板务必包 `<details>`：>5 条默认折叠、≤5 条默认展开、内部 `max-height: 240px; overflow-y: auto`，否则 15 条预警直接把整页撑爆。无预警时给绿色空状态 `当前周排班无规则冲突。`，用户主观上需要"看到"清除信号。

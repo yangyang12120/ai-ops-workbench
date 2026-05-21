@@ -2315,8 +2315,39 @@ function removeScheduleShift(day, index) {
   day.shifts.splice(index, 1)
 }
 
-function syncScheduleWeek(kind) {
+function addShiftAcrossWeek(kind) {
   const draftKey = kind === 'monitoring' ? 'monitoringSchedule' : 'operationsSchedule'
+  const days = drafts[draftKey].days || drafts[draftKey].shifts || []
+  const nextIndex = (days[0]?.shifts?.length) || 0
+  days.forEach((day) => {
+    if (!Array.isArray(day.shifts)) day.shifts = []
+    day.shifts.push(createEmptyShift(nextIndex))
+  })
+  drafts[draftKey].days = days
+  drafts[draftKey].shifts = days
+  drafts[draftKey].warnings = validateSchedule(days, store.staff)
+}
+
+function removeShiftAcrossWeek(kind, shiftIndex) {
+  const draftKey = kind === 'monitoring' ? 'monitoringSchedule' : 'operationsSchedule'
+  const days = drafts[draftKey].days || drafts[draftKey].shifts || []
+  const totalShifts = days[0]?.shifts?.length || 0
+  if (totalShifts <= 1) return
+  days.forEach((day) => {
+    if (!Array.isArray(day.shifts)) return
+    if (shiftIndex >= 0 && shiftIndex < day.shifts.length) day.shifts.splice(shiftIndex, 1)
+  })
+  drafts[draftKey].days = days
+  drafts[draftKey].shifts = days
+  drafts[draftKey].warnings = validateSchedule(days, store.staff)
+}
+
+function syncScheduleWeek(kind, source = 'start') {
+  const draftKey = kind === 'monitoring' ? 'monitoringSchedule' : 'operationsSchedule'
+  if (source === 'end') {
+    if (!drafts[draftKey].weekEnd) return
+    drafts[draftKey].weekStart = addDays(drafts[draftKey].weekEnd, -6)
+  }
   if (!drafts[draftKey].weekStart) return
   drafts[draftKey].weekEnd = addDays(drafts[draftKey].weekStart, 6)
   const days = (drafts[draftKey].days || drafts[draftKey].shifts || createWeeklyScheduleDays(drafts[draftKey].weekStart)).map((day, index) => {
@@ -3116,7 +3147,7 @@ onMounted(() => {
               <select v-model="drafts.monitoringSchedule.scheduleType" class="pr-input" disabled><option v-for="item in scheduleTypeOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
             </label>
             <label class="pr-field"><span>周起始日</span><input v-model="drafts.monitoringSchedule.weekStart" class="pr-input" type="date" @change="syncScheduleWeek('monitoring')" /></label>
-            <label class="pr-field"><span>周结束日</span><input v-model="drafts.monitoringSchedule.weekEnd" class="pr-input" type="date" /></label>
+            <label class="pr-field"><span>周结束日</span><input v-model="drafts.monitoringSchedule.weekEnd" class="pr-input" type="date" @change="syncScheduleWeek('monitoring', 'end')" /></label>
           </div>
 
           <label class="pr-field">
@@ -3192,14 +3223,27 @@ onMounted(() => {
                 <h3>周排班矩阵</h3>
                 <p class="pr-block__hint">先看覆盖率、负载和预警，再在矩阵格里选择、拖入或手动补录成员。</p>
               </div>
-              <span class="pr-section-tag">{{ monitoringScheduleWarnings.length }} 条预警</span>
+              <span class="pr-section-tag" :class="{ 'pr-section-tag--ok': !monitoringScheduleWarnings.length }">
+                {{ monitoringScheduleWarnings.length ? `${monitoringScheduleWarnings.length} 条预警` : '当前规则正常' }}
+              </span>
             </div>
-            <div v-if="monitoringScheduleWarnings.length" class="pr-warning-panel">
-              <article v-for="warning in monitoringScheduleWarnings" :key="warning.id || warning.message" :class="`is-${warning.severity}`">
-                <strong>{{ warning.staffName || '成员' }}</strong>
-                <span>{{ warning.message }}</span>
-              </article>
-            </div>
+            <details
+              v-if="monitoringScheduleWarnings.length"
+              class="pr-warning-collapsible pr-collapsible-panel"
+              :open="monitoringScheduleWarnings.length <= 5"
+            >
+              <summary class="pr-warning-collapsible__summary pr-collapsible-panel__summary">
+                <strong>规则预警 · {{ monitoringScheduleWarnings.length }} 条</strong>
+                <span>{{ monitoringScheduleWarnings.length > 5 ? '默认折叠，点击查看全部' : '已展开' }}</span>
+              </summary>
+              <div class="pr-warning-panel pr-warning-panel--scroll">
+                <article v-for="warning in monitoringScheduleWarnings" :key="warning.id || warning.message" :class="`is-${warning.severity}`">
+                  <strong>{{ warning.staffName || '成员' }}</strong>
+                  <span>{{ warning.message }}</span>
+                </article>
+              </div>
+            </details>
+            <p v-else class="pr-warning-empty">当前周排班无规则冲突。</p>
             <details class="pr-holiday-rotation pr-collapsible-panel">
               <summary class="pr-holiday-rotation__summary">
                 <strong>节假日轮换建议</strong>
@@ -3227,7 +3271,10 @@ onMounted(() => {
               v-model="drafts.monitoringSchedule.days"
               :staff="store.staff"
               :warnings="monitoringScheduleWarnings"
+              view="matrix"
               @warnings-change="updateScheduleWarnings('monitoring', $event)"
+              @add-shift="addShiftAcrossWeek('monitoring')"
+              @remove-shift="removeShiftAcrossWeek('monitoring', $event)"
             />
           </div>
         </template>
@@ -3446,7 +3493,7 @@ onMounted(() => {
 
               <div class="pr-form-grid">
                 <label class="pr-field"><span>周起始日</span><input v-model="drafts.operationsSchedule.weekStart" class="pr-input" type="date" @change="syncScheduleWeek('operations')" /></label>
-                <label class="pr-field"><span>周结束日</span><input v-model="drafts.operationsSchedule.weekEnd" class="pr-input" type="date" /></label>
+                <label class="pr-field"><span>周结束日</span><input v-model="drafts.operationsSchedule.weekEnd" class="pr-input" type="date" @change="syncScheduleWeek('operations', 'end')" /></label>
               </div>
 
               <label class="pr-field">
@@ -3460,14 +3507,27 @@ onMounted(() => {
                     <h3>运营周排班矩阵</h3>
                     <p class="pr-block__hint">8 个标准班次默认生成，先看覆盖率和负载排行，再在矩阵单元格里快速排班。</p>
                   </div>
-                  <span class="pr-section-tag">{{ operationsScheduleWarnings.length }} 条预警</span>
+                  <span class="pr-section-tag" :class="{ 'pr-section-tag--ok': !operationsScheduleWarnings.length }">
+                    {{ operationsScheduleWarnings.length ? `${operationsScheduleWarnings.length} 条预警` : '当前规则正常' }}
+                  </span>
                 </div>
-                <div v-if="operationsScheduleWarnings.length" class="pr-warning-panel">
-                  <article v-for="warning in operationsScheduleWarnings" :key="warning.id || warning.message" :class="`is-${warning.severity}`">
-                    <strong>{{ warning.staffName || '成员' }}</strong>
-                    <span>{{ warning.message }}</span>
-                  </article>
-                </div>
+                <details
+                  v-if="operationsScheduleWarnings.length"
+                  class="pr-warning-collapsible pr-collapsible-panel"
+                  :open="operationsScheduleWarnings.length <= 5"
+                >
+                  <summary class="pr-warning-collapsible__summary pr-collapsible-panel__summary">
+                    <strong>规则预警 · {{ operationsScheduleWarnings.length }} 条</strong>
+                    <span>{{ operationsScheduleWarnings.length > 5 ? '默认折叠，点击查看全部' : '已展开' }}</span>
+                  </summary>
+                  <div class="pr-warning-panel pr-warning-panel--scroll">
+                    <article v-for="warning in operationsScheduleWarnings" :key="warning.id || warning.message" :class="`is-${warning.severity}`">
+                      <strong>{{ warning.staffName || '成员' }}</strong>
+                      <span>{{ warning.message }}</span>
+                    </article>
+                  </div>
+                </details>
+                <p v-else class="pr-warning-empty">当前周排班无规则冲突。</p>
                 <details class="pr-holiday-rotation pr-collapsible-panel">
                   <summary class="pr-holiday-rotation__summary">
                     <strong>节假日轮换建议</strong>
@@ -3495,7 +3555,10 @@ onMounted(() => {
                   v-model="drafts.operationsSchedule.days"
                   :staff="store.staff"
                   :warnings="operationsScheduleWarnings"
+                  view="calendar"
                   @warnings-change="updateScheduleWarnings('operations', $event)"
+                  @add-shift="addShiftAcrossWeek('operations')"
+                  @remove-shift="removeShiftAcrossWeek('operations', $event)"
                 />
               </div>
             </section>
@@ -4624,6 +4687,54 @@ onMounted(() => {
 .pr-warning-panel {
   display: grid;
   gap: 8px;
+}
+
+.pr-warning-panel--scroll {
+  max-height: 240px;
+  overflow-y: auto;
+  margin-top: 12px;
+  padding-right: 4px;
+}
+
+.pr-warning-collapsible {
+  border: 1px solid rgba(245, 158, 11, 0.22);
+  border-radius: 16px;
+  padding: 12px 14px;
+  background: rgba(255, 251, 235, 0.5);
+}
+
+.pr-warning-collapsible__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.pr-warning-collapsible__summary strong {
+  color: #92400e;
+  font-weight: 800;
+}
+
+.pr-warning-collapsible__summary span {
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+}
+
+.pr-warning-empty {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px dashed rgba(14, 203, 129, 0.32);
+  border-radius: 14px;
+  background: rgba(240, 253, 244, 0.55);
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pr-section-tag--ok {
+  background: rgba(14, 203, 129, 0.12) !important;
+  color: #0f9f6e !important;
 }
 
 .pr-warning-panel article {
