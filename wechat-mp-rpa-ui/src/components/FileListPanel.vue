@@ -65,7 +65,7 @@ function archiveModuleLabel(value) {
   return archiveModuleLabels[value] || value || '通用档案'
 }
 
-const emit = defineEmits(['preview', 'view'])
+const emit = defineEmits(['preview', 'view', 'summarize'])
 
 onMounted(() => store.fetchFiles())
 </script>
@@ -128,7 +128,7 @@ onMounted(() => store.fetchFiles())
     <!-- 文件列表 -->
     <VirtualScroller
       :items="store.filteredFiles"
-      :item-height="58"
+      :item-height="store.activePage === 'training-vault' ? 128 : 58"
       :overscan="4"
       container-class="max-h-[420px] overflow-y-auto pr-1 space-y-1"
     >
@@ -148,23 +148,45 @@ onMounted(() => store.fetchFiles())
 
           <!-- 文件信息 -->
           <div class="file-info min-w-0 flex-1">
-            <a
-              v-if="file.downloadUrl"
-              :href="file.downloadUrl"
-              target="_blank"
-              class="file-name file-name--link truncate"
-              @click.stop
-            >{{ file.name }}</a>
-            <p v-else class="file-name truncate">{{ file.name }}</p>
+            <div class="file-name-row">
+              <a
+                v-if="file.downloadUrl"
+                :href="file.downloadUrl"
+                target="_blank"
+                class="file-name file-name--link truncate"
+                @click.stop
+              >{{ file.name }}</a>
+              <p v-else class="file-name truncate">{{ file.name }}</p>
+              <span v-if="store.selectedFileIds.has(file.id)" class="file-selected-badge" title="已选中">
+                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
+                已选
+              </span>
+            </div>
             <p class="file-meta">{{ formatSize(file.size) }} · {{ formatTime(file.mtime) }}</p>
             <div v-if="store.activePage === 'training-vault'" class="file-tags">
               <span>{{ archiveModuleLabel(file.module) }}</span>
+              <span v-if="file.indexStatus">{{ file.indexStatus }}</span>
               <span v-for="tag in (file.tags || []).filter(tag => tag !== file.type && tag !== file.dir).slice(0, 3)" :key="`${file.id}-${tag}`">{{ tag }}</span>
+            </div>
+            <p v-if="store.activePage === 'training-vault' && file.archiveSummary" class="file-archive-summary">
+              {{ file.archiveSummary }}
+            </p>
+            <div v-if="store.activePage === 'training-vault' && file.keywords?.length" class="file-keywords">
+              <span v-for="keyword in file.keywords.slice(0, 5)" :key="`${file.id}-keyword-${keyword}`">{{ keyword }}</span>
             </div>
           </div>
 
           <!-- 操作按钮 -->
           <div class="flex items-center gap-1 flex-shrink-0" @click.stop>
+            <button
+              v-if="store.activePage === 'training-vault'"
+              type="button"
+              class="file-summary-btn"
+              :disabled="store.archiveSummaryPendingId === file.id"
+              @click="emit('summarize', file)"
+            >
+              {{ store.archiveSummaryPendingId === file.id ? '生成中' : (file.archiveSummary ? '更新摘要' : '生成摘要') }}
+            </button>
             <ActionIcon
               v-if="file.type === 'image' || file.type === 'pdf'"
               tip="预览"
@@ -277,11 +299,13 @@ onMounted(() => store.fetchFiles())
   border-color: var(--border-subtle);
 }
 .file-row--selected {
-  background: var(--brand-glow);
-  border-color: var(--brand-border);
+  background: rgba(252, 213, 53, 0.16);
+  border-color: rgba(252, 213, 53, 0.45);
+  box-shadow: inset 3px 0 0 var(--brand);
 }
 .file-row--selected:hover {
-  background: var(--brand-glow);
+  background: rgba(252, 213, 53, 0.22);
+  border-color: rgba(252, 213, 53, 0.55);
 }
 
 /* 类型图标 */
@@ -319,6 +343,35 @@ onMounted(() => store.fetchFiles())
 .file-name--link:hover {
   border-bottom-color: var(--brand);
 }
+.file-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.file-name-row .file-name {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.file-selected-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fcd535;
+  background: rgba(252, 213, 53, 0.18);
+  border: 1px solid rgba(252, 213, 53, 0.5);
+  flex-shrink: 0;
+  letter-spacing: 0.02em;
+  animation: file-selected-badge-pop 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes file-selected-badge-pop {
+  from { transform: scale(0.6); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
 .file-meta {
   font-size: 12px;
   color: var(--text-secondary);
@@ -341,6 +394,50 @@ onMounted(() => store.fetchFiles())
   color: var(--brand);
   background: var(--brand-glow);
   border: 1px solid var(--brand-border);
+}
+.file-archive-summary {
+  margin-top: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.file-keywords {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.file-keywords span {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(15, 159, 110, 0.08);
+  border: 1px solid rgba(15, 159, 110, 0.18);
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 700;
+}
+.file-summary-btn {
+  min-width: 68px;
+  padding: 6px 8px;
+  border: 1px solid var(--brand-border);
+  border-radius: 10px;
+  background: var(--brand-glow);
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+.file-summary-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+.file-summary-btn:disabled {
+  cursor: wait;
+  opacity: 0.65;
 }
 .file-text-primary { color: var(--text-primary); }
 .file-text-secondary { color: var(--text-secondary); }

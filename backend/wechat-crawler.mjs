@@ -6,9 +6,7 @@ const LIST_APPMSG_URL = "https://mp.weixin.qq.com/cgi-bin/appmsg";
 
 function clampNumber(value, min, max, fallback) {
   const numeric = Number(value);
-  if (!Number.isFinite(numeric)) {
-    return fallback;
-  }
+  if (!Number.isFinite(numeric)) return fallback;
   return Math.min(max, Math.max(min, Math.trunc(numeric)));
 }
 
@@ -25,26 +23,15 @@ function decodeHtmlEntities(value) {
 
 function normalizeArticleUrl(value) {
   const raw = decodeHtmlEntities(value);
-  if (!raw) {
-    return "";
-  }
-
-  if (raw.startsWith("//")) {
-    return `https:${raw}`;
-  }
-
-  if (raw.startsWith("/")) {
-    return `https://mp.weixin.qq.com${raw}`;
-  }
-
+  if (!raw) return "";
+  if (raw.startsWith("//")) return `https:${raw}`;
+  if (raw.startsWith("/")) return `https://mp.weixin.qq.com${raw}`;
   return raw;
 }
 
 function normalizeTimestamp(value) {
   const numeric = Number(value);
-  if (!Number.isFinite(numeric) || numeric <= 0) {
-    return 0;
-  }
+  if (!Number.isFinite(numeric) || numeric <= 0) return 0;
   return numeric < 1e12 ? numeric * 1000 : numeric;
 }
 
@@ -65,26 +52,16 @@ function stripHtml(html) {
 
 function extractArticleBody(html) {
   const bodyMatch = String(html ?? "").match(/<div[^>]+id="js_content"[^>]*>([\s\S]*?)<\/div>/i);
-  if (!bodyMatch) {
-    return "";
-  }
-  return stripHtml(bodyMatch[1]);
+  return bodyMatch ? stripHtml(bodyMatch[1]) : "";
 }
 
 async function fetchWechatJson(page, url) {
   const response = await page.evaluate(async (requestUrl) => {
     const res = await fetch(requestUrl, {
       credentials: "include",
-      headers: {
-        "X-Requested-With": "XMLHttpRequest",
-      },
+      headers: { "X-Requested-With": "XMLHttpRequest" },
     });
-    const text = await res.text();
-    return {
-      ok: res.ok,
-      status: res.status,
-      text,
-    };
+    return { ok: res.ok, status: res.status, text: await res.text() };
   }, url);
 
   if (!response?.ok) {
@@ -154,9 +131,7 @@ async function searchOfficialAccounts(page, token, keyword, accountLimit) {
       ? data.biz_list
       : [];
 
-  return list
-    .map(normalizeAccount)
-    .filter((item) => item.fakeid && (item.nickname || item.alias));
+  return list.map(normalizeAccount).filter((item) => item.fakeid && (item.nickname || item.alias));
 }
 
 async function listOfficialAccountArticles(page, token, fakeid, articleLimit, includeContent) {
@@ -181,29 +156,19 @@ async function listOfficialAccountArticles(page, token, fakeid, articleLimit, in
       : [];
 
   const articles = list.map((item) => normalizeArticle(item, includeContent)).filter((item) => item.title && item.url);
-
-  if (!includeContent || !articles.length) {
-    return articles;
-  }
+  if (!includeContent || !articles.length) return articles;
 
   const limit = Math.min(articles.length, 5);
   for (let index = 0; index < limit; index += 1) {
     const article = articles[index];
     try {
-      const res = await fetch(article.url, {
-        headers: {
-          "User-Agent": "Mozilla/5.0",
-        },
-      });
-      if (!res.ok) {
-        continue;
-      }
-      const html = await res.text();
-      const contentText = extractArticleBody(html);
+      const res = await fetch(article.url, { headers: { "User-Agent": "Mozilla/5.0" } });
+      if (!res.ok) continue;
+      const contentText = extractArticleBody(await res.text());
       article.contentText = contentText;
       article.contentLength = contentText.length;
     } catch {
-      // Ignore single-article extraction failures and keep the metadata result.
+      // Keep metadata even if one article body cannot be extracted.
     }
   }
 
@@ -212,12 +177,9 @@ async function listOfficialAccountArticles(page, token, fakeid, articleLimit, in
 
 export async function crawlWechatOfficialAccount(page, runDir, options = {}) {
   await page.goto(MP_HOME_URL, { waitUntil: "domcontentloaded" }).catch(() => {});
-
   const token = await ensureLoggedIn(page, runDir);
   const keyword = String(options.keyword ?? "").trim();
-  if (!keyword) {
-    throw new Error("Keyword is required");
-  }
+  if (!keyword) throw new Error("Keyword is required");
 
   const accountLimit = clampNumber(options.accountLimit, 1, 20, 6);
   const articleLimit = clampNumber(options.articleLimit, 1, 20, 10);
@@ -225,11 +187,7 @@ export async function crawlWechatOfficialAccount(page, runDir, options = {}) {
   const selectedFakeid = String(options.selectedFakeid ?? "").trim();
 
   const accounts = await searchOfficialAccounts(page, token, keyword, accountLimit);
-  const selectedAccount =
-    accounts.find((item) => item.fakeid === selectedFakeid) ??
-    accounts[0] ??
-    null;
-
+  const selectedAccount = accounts.find((item) => item.fakeid === selectedFakeid) ?? accounts[0] ?? null;
   const articles = selectedAccount
     ? await listOfficialAccountArticles(page, token, selectedAccount.fakeid, articleLimit, includeContent)
     : [];

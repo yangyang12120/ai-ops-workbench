@@ -54,11 +54,11 @@ const lifecycleStatusOptions = [
 ]
 
 const usageStatusOptions = [
-  { value: 'unknown', label: '待确认' },
-  { value: 'trial', label: '试用中' },
-  { value: 'active', label: '实际使用' },
-  { value: 'idle', label: '暂未使用' },
-  { value: 'stopped', label: '已停用' },
+  { value: 'notProvisioned', label: '未开通' },
+  { value: 'provisionedUnused', label: '已开通未使用' },
+  { value: 'lowUsage', label: '低频使用' },
+  { value: 'normalUsage', label: '正常使用' },
+  { value: 'highUsage', label: '高频使用' },
 ]
 
 const renewalIntentOptions = [
@@ -257,6 +257,15 @@ function normalizeTextList(values, fallback = []) {
   return result.length ? result : fallback
 }
 
+function normalizeUsageStatus(value, isTrial = false) {
+  const status = String(value || '').trim()
+  if (['notProvisioned', 'provisionedUnused', 'lowUsage', 'normalUsage', 'highUsage'].includes(status)) return status
+  if (['active', 'using'].includes(status)) return 'normalUsage'
+  if (status === 'trial' || isTrial) return 'lowUsage'
+  if (status === 'idle') return 'provisionedUnused'
+  return 'notProvisioned'
+}
+
 function splitDateList(value) {
   return String(value || '')
     .split(/[,\n，、;；\s]+/)
@@ -319,6 +328,14 @@ function formatPrice(price) {
   return `${currency}${amount.toLocaleString('zh-CN')}${cycleMap[price?.billingCycle] || ''}`
 }
 
+function formatQuoteHistoryAmount(entry) {
+  const amount = Number(entry?.amount)
+  if (!Number.isFinite(amount)) return '未填金额'
+  const currency = entry?.currency === 'USD' ? '$' : '¥'
+  const cycleMap = { month: '/ 月', quarter: '/ 季', year: '/ 年', project: '/ 项目' }
+  return `${currency}${amount.toLocaleString('zh-CN')}${cycleMap[entry?.billingCycle] || ''}`
+}
+
 function formatPercent(value) {
   const number = Number(value)
   return Number.isFinite(number) ? `${number}%` : '0%'
@@ -372,10 +389,28 @@ function createEmptyProduct() {
       currency: 'CNY',
       billingCycle: 'month',
       notes: '',
+      version: '',
+      validFrom: '',
+      validUntil: '',
     },
     quoteFileIds: [],
+    quoteHistory: [],
     library: createEmptyProductLibrary(),
     salesIssues: [createEmptySalesIssue()],
+  }
+}
+
+function snapshotQuote(price) {
+  return {
+    id: `quote-${nowStamp()}`,
+    version: String(price?.version || '').trim(),
+    validFrom: String(price?.validFrom || '').trim(),
+    validUntil: String(price?.validUntil || '').trim(),
+    amount: String(price?.amount ?? '').trim() === '' ? null : Number(price.amount),
+    currency: price?.currency || 'CNY',
+    billingCycle: price?.billingCycle || 'month',
+    notes: String(price?.notes || '').trim(),
+    archivedAt: todayString(),
   }
 }
 
@@ -401,7 +436,7 @@ function createEmptyProductRelation(productId = '') {
     id: `relation-${nowStamp()}`,
     productId,
     lifecycleStatus: 'potential',
-    usageStatus: 'unknown',
+    usageStatus: 'notProvisioned',
     trialStart: '',
     trialEnd: '',
     purchaseNeeds: ['product'],
@@ -668,12 +703,17 @@ function normalizeProductForDraft(product = {}) {
 
 function normalizeCustomerRelations(customer = {}) {
   const explicit = Array.isArray(customer.productRelations) ? customer.productRelations : []
-  if (explicit.length) return explicit
+  if (explicit.length) {
+    return explicit.map((item) => ({
+      ...item,
+      usageStatus: normalizeUsageStatus(item.usageStatus, customer.isTrial),
+    }))
+  }
   const products = Array.isArray(customer.products) ? customer.products : []
   return products.map((productId) => ({
     ...createEmptyProductRelation(productId),
     lifecycleStatus: customer.status || (customer.isTrial ? 'trial' : 'potential'),
-    usageStatus: customer.isTrial ? 'trial' : 'unknown',
+    usageStatus: normalizeUsageStatus('', customer.isTrial),
     trialStart: customer.trialStartDate || '',
     trialEnd: customer.trialEndDate || '',
     renewalIntent: customer.renewalIntent || 'unknown',
@@ -883,7 +923,7 @@ const productCustomerMatrix = computed(() =>
       trial: countBy((relation, customer) => relation.lifecycleStatus === 'trial' || relation.usageStatus === 'trial' || customer.isTrial),
       intent: countBy((relation, customer) => ['potential', 'pendingContact', 'pendingSign'].includes(relation.lifecycleStatus) || ['interested', 'watching'].includes(relation.renewalIntent || customer.renewalIntent)),
       pendingContact: countBy((relation) => relation.lifecycleStatus === 'pendingContact'),
-      actualUsage: countBy((relation) => ['active', 'using'].includes(relation.usageStatus)),
+      actualUsage: countBy((relation) => ['normalUsage', 'highUsage'].includes(normalizeUsageStatus(relation.usageStatus))),
     }
   }),
 )
@@ -1562,8 +1602,22 @@ function normalizeProductPayload() {
       currency: draft.price?.currency || 'CNY',
       billingCycle: draft.price?.billingCycle || 'month',
       notes: String(draft.price?.notes || '').trim(),
+      version: String(draft.price?.version || '').trim(),
+      validFrom: String(draft.price?.validFrom || '').trim(),
+      validUntil: String(draft.price?.validUntil || '').trim(),
     },
     quoteFileIds: library.quoteFileIds,
+    quoteHistory: (draft.quoteHistory || []).map((item) => ({
+      id: item.id || `quote-${nowStamp()}`,
+      version: String(item.version || '').trim(),
+      validFrom: String(item.validFrom || '').trim(),
+      validUntil: String(item.validUntil || '').trim(),
+      amount: String(item.amount ?? '').trim() === '' ? null : Number(item.amount),
+      currency: item.currency || 'CNY',
+      billingCycle: item.billingCycle || 'month',
+      notes: String(item.notes || '').trim(),
+      archivedAt: String(item.archivedAt || todayString()).trim(),
+    })),
     library,
     salesIssues: (draft.salesIssues || []).map((item) => ({
       id: item.id || `issue-${nowStamp()}`,
@@ -1584,7 +1638,7 @@ function normalizeCustomerPayload() {
     id: item.id || `relation-${nowStamp()}`,
     productId: String(item.productId || '').trim(),
     lifecycleStatus: item.lifecycleStatus || draft.status || 'potential',
-    usageStatus: item.usageStatus || 'unknown',
+    usageStatus: normalizeUsageStatus(item.usageStatus, draft.isTrial),
     trialStart: String(item.trialStart || draft.trialStartDate || '').trim(),
     trialEnd: String(item.trialEnd || draft.trialEndDate || '').trim(),
     purchaseNeeds: normalizeTextList(item.purchaseNeeds, []),
@@ -1974,6 +2028,55 @@ async function copyScheduleForFeishu(kind) {
   }
 }
 
+async function copyTextToClipboard(text) {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text)
+    return
+  }
+  const textarea = document.createElement('textarea')
+  textarea.value = text
+  textarea.setAttribute('readonly', 'readonly')
+  textarea.style.position = 'fixed'
+  textarea.style.left = '-9999px'
+  document.body.appendChild(textarea)
+  textarea.select()
+  document.execCommand('copy')
+  document.body.removeChild(textarea)
+}
+
+function buildCustomerProductIntro(product) {
+  const name = String(product?.name || '').trim() || '未命名产品'
+  const description = String(product?.description || '').trim()
+  const functions = normalizeTextList(product?.mainFunctions, [])
+  const price = product?.price || {}
+  const version = String(price.version || '').trim() || '待确认'
+  const notes = String(price.notes || '').trim() || '待补充'
+  const lines = [
+    `# ${name}`,
+    '',
+    '## 产品定位',
+    description || '待补充产品定位与适用场景。',
+    '',
+    '## 主要功能',
+    ...(functions.length ? functions.map((item, index) => `${index + 1}. ${item}`) : ['1. 待补充核心功能']),
+    '',
+    '## 报价信息',
+    `- 当前报价：${formatPrice(price)}`,
+    `- 报价版本：${version}`,
+    `- 报价说明：${notes}`,
+  ]
+  return lines.join('\n')
+}
+
+async function exportCustomerProductIntro() {
+  try {
+    await copyTextToClipboard(buildCustomerProductIntro(drafts.product))
+    showFeedback('success', '已复制到剪贴板，可直接粘贴给客户或放入飞书文档')
+  } catch (error) {
+    showFeedback('error', error.message || '复制失败，请检查浏览器剪贴板权限')
+  }
+}
+
 async function exportScheduleCsv(kind) {
   const payload = normalizeSchedulePayload(kind)
   if (!payload.weekStart) {
@@ -2107,6 +2210,26 @@ function removeSalesIssue(index) {
   drafts.product.salesIssues.splice(index, 1)
 }
 
+function archiveCurrentQuote() {
+  if (!drafts.product) return
+  if (!Array.isArray(drafts.product.quoteHistory)) drafts.product.quoteHistory = []
+  drafts.product.quoteHistory.unshift(snapshotQuote(drafts.product.price))
+  drafts.product.price = {
+    amount: '',
+    currency: drafts.product.price?.currency || 'CNY',
+    billingCycle: drafts.product.price?.billingCycle || 'month',
+    notes: '',
+    version: '',
+    validFrom: '',
+    validUntil: '',
+  }
+}
+
+function removeQuoteHistory(index) {
+  if (!drafts.product?.quoteHistory) return
+  drafts.product.quoteHistory.splice(index, 1)
+}
+
 function addStaffIssue() {
   drafts.staff.issues.push(createEmptyStaffIssue())
 }
@@ -2129,6 +2252,25 @@ function removeCustomerContract(index) {
     return
   }
   drafts.customer.contracts.splice(index, 1)
+}
+
+function addContractServiceItem(contract) {
+  if (!Array.isArray(contract.serviceItems) || !contract.serviceItems.length) {
+    contract.serviceItems = ['']
+  }
+  contract.serviceItems.push('')
+}
+
+function removeContractServiceItem(contract, index) {
+  if (!Array.isArray(contract.serviceItems) || !contract.serviceItems.length) {
+    contract.serviceItems = ['']
+    return
+  }
+  if (contract.serviceItems.length === 1) {
+    contract.serviceItems = ['']
+    return
+  }
+  contract.serviceItems.splice(index, 1)
 }
 
 function toggleContractProduct(contract, productId) {
@@ -2173,8 +2315,39 @@ function removeScheduleShift(day, index) {
   day.shifts.splice(index, 1)
 }
 
-function syncScheduleWeek(kind) {
+function addShiftAcrossWeek(kind) {
   const draftKey = kind === 'monitoring' ? 'monitoringSchedule' : 'operationsSchedule'
+  const days = drafts[draftKey].days || drafts[draftKey].shifts || []
+  const nextIndex = (days[0]?.shifts?.length) || 0
+  days.forEach((day) => {
+    if (!Array.isArray(day.shifts)) day.shifts = []
+    day.shifts.push(createEmptyShift(nextIndex))
+  })
+  drafts[draftKey].days = days
+  drafts[draftKey].shifts = days
+  drafts[draftKey].warnings = validateSchedule(days, store.staff)
+}
+
+function removeShiftAcrossWeek(kind, shiftIndex) {
+  const draftKey = kind === 'monitoring' ? 'monitoringSchedule' : 'operationsSchedule'
+  const days = drafts[draftKey].days || drafts[draftKey].shifts || []
+  const totalShifts = days[0]?.shifts?.length || 0
+  if (totalShifts <= 1) return
+  days.forEach((day) => {
+    if (!Array.isArray(day.shifts)) return
+    if (shiftIndex >= 0 && shiftIndex < day.shifts.length) day.shifts.splice(shiftIndex, 1)
+  })
+  drafts[draftKey].days = days
+  drafts[draftKey].shifts = days
+  drafts[draftKey].warnings = validateSchedule(days, store.staff)
+}
+
+function syncScheduleWeek(kind, source = 'start') {
+  const draftKey = kind === 'monitoring' ? 'monitoringSchedule' : 'operationsSchedule'
+  if (source === 'end') {
+    if (!drafts[draftKey].weekEnd) return
+    drafts[draftKey].weekStart = addDays(drafts[draftKey].weekEnd, -6)
+  }
   if (!drafts[draftKey].weekStart) return
   drafts[draftKey].weekEnd = addDays(drafts[draftKey].weekStart, 6)
   const days = (drafts[draftKey].days || drafts[draftKey].shifts || createWeeklyScheduleDays(drafts[draftKey].weekStart)).map((day, index) => {
@@ -2569,22 +2742,24 @@ onMounted(() => {
               </select>
             </label>
           </div>
-          <div class="pr-list">
+          <div class="pr-list pr-list--staff">
             <button
               v-for="item in filteredStaff"
               :key="item.id"
               type="button"
-              class="pr-list-item"
+              class="pr-list-item pr-list-item--staff"
               :class="{ 'is-active': selections.staffId === item.id }"
               @click="selectStaff(item.id)"
             >
               <div class="pr-list-item__top">
-                <strong>{{ item.name }}</strong>
-                <span class="pr-pill">{{ item.status }}</span>
+                <strong>{{ item.name || item.position || `成员 ${String(item.id || '').slice(-6) || '未命名'}` }}</strong>
+                <span class="pr-pill">{{ item.status || '未设状态' }}</span>
               </div>
-              <p>{{ item.position || '未填写岗位' }}</p>
-              <small>{{ item.workStatus?.currentFocus || '待补充本周重点' }}</small>
-              <small v-if="(item.issues || []).length">问题记录 {{ item.issues.length }} 条</small>
+              <div class="pr-list-item__meta">
+                <span v-if="item.position" class="pr-list-item__role">{{ item.position }}</span>
+                <span v-if="(item.issues || []).length" class="pr-list-item__badge pr-list-item__badge--warn">问题 {{ item.issues.length }}</span>
+                <span v-if="item.workStatus?.currentFocus" class="pr-list-item__focus" :title="item.workStatus.currentFocus">{{ item.workStatus.currentFocus }}</span>
+              </div>
             </button>
             <div v-if="!filteredStaff.length" class="pr-empty">暂无匹配的运营成员。</div>
           </div>
@@ -2630,6 +2805,7 @@ onMounted(() => {
               <h2>{{ drafts.product.id ? '编辑产品' : '新建产品' }}</h2>
             </div>
             <div class="pr-detail-head__actions">
+              <button type="button" class="pr-button" @click="exportCustomerProductIntro">导出客户版介绍</button>
               <button type="button" class="pr-button" :disabled="pending.products" @click="deleteProduct">删除</button>
               <button type="button" class="pr-button pr-button--primary" :disabled="pending.products" @click="saveProduct">
                 {{ pending.products ? '保存中...' : '保存产品' }}
@@ -2684,6 +2860,33 @@ onMounted(() => {
                 <select v-model="drafts.product.price.billingCycle" class="pr-input"><option v-for="item in billingCycleOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
               </label>
               <label class="pr-field"><span>价格备注</span><input v-model="drafts.product.price.notes" class="pr-input" type="text" placeholder="例如：含基础服务包" /></label>
+              <label class="pr-field"><span>报价单版本</span><input v-model="drafts.product.price.version" class="pr-input" type="text" placeholder="例如：v2026-05" /></label>
+              <label class="pr-field"><span>生效日期</span><input v-model="drafts.product.price.validFrom" class="pr-input" type="date" /></label>
+              <label class="pr-field"><span>失效日期</span><input v-model="drafts.product.price.validUntil" class="pr-input" type="date" /></label>
+            </div>
+            <div class="pr-quote-history">
+              <div class="pr-block__head">
+                <div>
+                  <h4>报价历史</h4>
+                  <p class="pr-block__hint">归档当前价格后会落到此清单，方便回查历史报价。</p>
+                </div>
+                <button type="button" class="pr-btn pr-btn--ghost" @click="archiveCurrentQuote">归档当前为历史版本</button>
+              </div>
+              <p v-if="!drafts.product.quoteHistory?.length" class="pr-empty-hint">暂无历史版本。</p>
+              <ul v-else class="pr-quote-history__list">
+                <li v-for="(entry, index) in drafts.product.quoteHistory" :key="entry.id" class="pr-quote-history__item">
+                  <div class="pr-quote-history__main">
+                    <strong>{{ entry.version || '未命名版本' }}</strong>
+                    <span class="pr-quote-history__amount">{{ formatQuoteHistoryAmount(entry) }}</span>
+                  </div>
+                  <div class="pr-quote-history__meta">
+                    <span v-if="entry.validFrom || entry.validUntil">有效期 {{ entry.validFrom || '—' }} ~ {{ entry.validUntil || '—' }}</span>
+                    <span v-if="entry.archivedAt">归档于 {{ entry.archivedAt }}</span>
+                    <span v-if="entry.notes">备注：{{ entry.notes }}</span>
+                  </div>
+                  <button type="button" class="pr-btn pr-btn--ghost pr-btn--sm" @click="removeQuoteHistory(index)">删除</button>
+                </li>
+              </ul>
             </div>
           </div>
 
@@ -2868,7 +3071,18 @@ onMounted(() => {
                     <span>回款状态</span>
                     <select v-model="contract.paymentStatus" class="pr-input"><option v-for="item in paymentStatusOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
                   </label>
-                  <label class="pr-field"><span>服务项</span><input v-model="contract.serviceItems[0]" class="pr-input" type="text" placeholder="例如：系统使用、舆情服务、培训支持" /></label>
+                  <div class="pr-field pr-field--full">
+                    <div class="pr-field__label-row">
+                      <span>服务项</span>
+                      <button type="button" class="pr-link-btn" @click="addContractServiceItem(contract)">新增服务项</button>
+                    </div>
+                    <div class="pr-repeater">
+                      <div v-for="(item, serviceIndex) in contract.serviceItems" :key="`${contract.id || index}-service-${serviceIndex}`" class="pr-inline-row">
+                        <input v-model="contract.serviceItems[serviceIndex]" class="pr-input" type="text" placeholder="例如：系统使用、舆情服务、培训支持" />
+                        <button type="button" class="pr-icon-btn" @click="removeContractServiceItem(contract, serviceIndex)">移除</button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </article>
             </div>
@@ -2935,7 +3149,7 @@ onMounted(() => {
               <select v-model="drafts.monitoringSchedule.scheduleType" class="pr-input" disabled><option v-for="item in scheduleTypeOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
             </label>
             <label class="pr-field"><span>周起始日</span><input v-model="drafts.monitoringSchedule.weekStart" class="pr-input" type="date" @change="syncScheduleWeek('monitoring')" /></label>
-            <label class="pr-field"><span>周结束日</span><input v-model="drafts.monitoringSchedule.weekEnd" class="pr-input" type="date" /></label>
+            <label class="pr-field"><span>周结束日</span><input v-model="drafts.monitoringSchedule.weekEnd" class="pr-input" type="date" @change="syncScheduleWeek('monitoring', 'end')" /></label>
           </div>
 
           <label class="pr-field">
@@ -3011,14 +3225,27 @@ onMounted(() => {
                 <h3>周排班矩阵</h3>
                 <p class="pr-block__hint">先看覆盖率、负载和预警，再在矩阵格里选择、拖入或手动补录成员。</p>
               </div>
-              <span class="pr-section-tag">{{ monitoringScheduleWarnings.length }} 条预警</span>
+              <span class="pr-section-tag" :class="{ 'pr-section-tag--ok': !monitoringScheduleWarnings.length }">
+                {{ monitoringScheduleWarnings.length ? `${monitoringScheduleWarnings.length} 条预警` : '当前规则正常' }}
+              </span>
             </div>
-            <div v-if="monitoringScheduleWarnings.length" class="pr-warning-panel">
-              <article v-for="warning in monitoringScheduleWarnings" :key="warning.id || warning.message" :class="`is-${warning.severity}`">
-                <strong>{{ warning.staffName || '成员' }}</strong>
-                <span>{{ warning.message }}</span>
-              </article>
-            </div>
+            <details
+              v-if="monitoringScheduleWarnings.length"
+              class="pr-warning-collapsible pr-collapsible-panel"
+              :open="monitoringScheduleWarnings.length <= 5"
+            >
+              <summary class="pr-warning-collapsible__summary pr-collapsible-panel__summary">
+                <strong>规则预警 · {{ monitoringScheduleWarnings.length }} 条</strong>
+                <span>{{ monitoringScheduleWarnings.length > 5 ? '默认折叠，点击查看全部' : '已展开' }}</span>
+              </summary>
+              <div class="pr-warning-panel pr-warning-panel--scroll">
+                <article v-for="warning in monitoringScheduleWarnings" :key="warning.id || warning.message" :class="`is-${warning.severity}`">
+                  <strong>{{ warning.staffName || '成员' }}</strong>
+                  <span>{{ warning.message }}</span>
+                </article>
+              </div>
+            </details>
+            <p v-else class="pr-warning-empty">当前周排班无规则冲突。</p>
             <details class="pr-holiday-rotation pr-collapsible-panel">
               <summary class="pr-holiday-rotation__summary">
                 <strong>节假日轮换建议</strong>
@@ -3046,7 +3273,10 @@ onMounted(() => {
               v-model="drafts.monitoringSchedule.days"
               :staff="store.staff"
               :warnings="monitoringScheduleWarnings"
+              view="matrix"
               @warnings-change="updateScheduleWarnings('monitoring', $event)"
+              @add-shift="addShiftAcrossWeek('monitoring')"
+              @remove-shift="removeShiftAcrossWeek('monitoring', $event)"
             />
           </div>
         </template>
@@ -3265,7 +3495,7 @@ onMounted(() => {
 
               <div class="pr-form-grid">
                 <label class="pr-field"><span>周起始日</span><input v-model="drafts.operationsSchedule.weekStart" class="pr-input" type="date" @change="syncScheduleWeek('operations')" /></label>
-                <label class="pr-field"><span>周结束日</span><input v-model="drafts.operationsSchedule.weekEnd" class="pr-input" type="date" /></label>
+                <label class="pr-field"><span>周结束日</span><input v-model="drafts.operationsSchedule.weekEnd" class="pr-input" type="date" @change="syncScheduleWeek('operations', 'end')" /></label>
               </div>
 
               <label class="pr-field">
@@ -3279,14 +3509,27 @@ onMounted(() => {
                     <h3>运营周排班矩阵</h3>
                     <p class="pr-block__hint">8 个标准班次默认生成，先看覆盖率和负载排行，再在矩阵单元格里快速排班。</p>
                   </div>
-                  <span class="pr-section-tag">{{ operationsScheduleWarnings.length }} 条预警</span>
+                  <span class="pr-section-tag" :class="{ 'pr-section-tag--ok': !operationsScheduleWarnings.length }">
+                    {{ operationsScheduleWarnings.length ? `${operationsScheduleWarnings.length} 条预警` : '当前规则正常' }}
+                  </span>
                 </div>
-                <div v-if="operationsScheduleWarnings.length" class="pr-warning-panel">
-                  <article v-for="warning in operationsScheduleWarnings" :key="warning.id || warning.message" :class="`is-${warning.severity}`">
-                    <strong>{{ warning.staffName || '成员' }}</strong>
-                    <span>{{ warning.message }}</span>
-                  </article>
-                </div>
+                <details
+                  v-if="operationsScheduleWarnings.length"
+                  class="pr-warning-collapsible pr-collapsible-panel"
+                  :open="operationsScheduleWarnings.length <= 5"
+                >
+                  <summary class="pr-warning-collapsible__summary pr-collapsible-panel__summary">
+                    <strong>规则预警 · {{ operationsScheduleWarnings.length }} 条</strong>
+                    <span>{{ operationsScheduleWarnings.length > 5 ? '默认折叠，点击查看全部' : '已展开' }}</span>
+                  </summary>
+                  <div class="pr-warning-panel pr-warning-panel--scroll">
+                    <article v-for="warning in operationsScheduleWarnings" :key="warning.id || warning.message" :class="`is-${warning.severity}`">
+                      <strong>{{ warning.staffName || '成员' }}</strong>
+                      <span>{{ warning.message }}</span>
+                    </article>
+                  </div>
+                </details>
+                <p v-else class="pr-warning-empty">当前周排班无规则冲突。</p>
                 <details class="pr-holiday-rotation pr-collapsible-panel">
                   <summary class="pr-holiday-rotation__summary">
                     <strong>节假日轮换建议</strong>
@@ -3314,7 +3557,10 @@ onMounted(() => {
                   v-model="drafts.operationsSchedule.days"
                   :staff="store.staff"
                   :warnings="operationsScheduleWarnings"
+                  view="calendar"
                   @warnings-change="updateScheduleWarnings('operations', $event)"
+                  @add-shift="addShiftAcrossWeek('operations')"
+                  @remove-shift="removeShiftAcrossWeek('operations', $event)"
                 />
               </div>
             </section>
@@ -4002,6 +4248,76 @@ onMounted(() => {
   line-height: 1.5;
 }
 
+/* 运营成员列表卡片瘦身（限定 staff 列表，不影响其他 tab 的 pr-list-item） */
+.pr-list--staff {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pr-list-item--staff {
+  gap: 4px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  min-height: 0;
+}
+
+.pr-list-item--staff .pr-list-item__top {
+  align-items: center;
+  gap: 8px;
+}
+
+.pr-list-item--staff strong {
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.pr-list-item--staff .pr-pill {
+  font-size: 11px;
+  padding: 2px 8px;
+}
+
+.pr-list-item__meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--text-secondary, #5e6673);
+  line-height: 1.4;
+}
+
+.pr-list-item__role {
+  flex-shrink: 0;
+  font-weight: 600;
+  color: var(--text-primary, #1e2329);
+}
+
+.pr-list-item__badge {
+  flex-shrink: 0;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.6;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.pr-list-item__badge--warn {
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+}
+
+.pr-list-item__focus {
+  min-width: 0;
+  flex: 1 1 auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.85;
+}
+
 .pr-empty,
 .pr-reminders__empty {
   padding: 24px 12px;
@@ -4029,6 +4345,17 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.pr-detail-head__actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 8px;
+}
+
+.pr-detail-head__actions .pr-button {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .pr-button,
@@ -4081,6 +4408,17 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 7px;
+}
+
+.pr-field--full {
+  grid-column: 1 / -1;
+}
+
+.pr-field__label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 .pr-field span {
@@ -4233,6 +4571,68 @@ onMounted(() => {
   background: rgba(248, 250, 252, 0.82);
 }
 
+.pr-quote-history {
+  margin-top: 12px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(248, 250, 252, 0.6);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pr-quote-history__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pr-quote-history__item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.pr-quote-history__main {
+  grid-column: 1 / 2;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.pr-quote-history__amount {
+  color: rgba(15, 23, 42, 0.7);
+}
+
+.pr-quote-history__meta {
+  grid-column: 1 / 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 12px;
+  color: rgba(15, 23, 42, 0.6);
+}
+
+.pr-empty-hint {
+  font-size: 12px;
+  color: rgba(15, 23, 42, 0.55);
+  margin: 0;
+}
+
+.pr-btn--sm {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
 .pr-profile-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -4370,6 +4770,54 @@ onMounted(() => {
 .pr-warning-panel {
   display: grid;
   gap: 8px;
+}
+
+.pr-warning-panel--scroll {
+  max-height: 240px;
+  overflow-y: auto;
+  margin-top: 12px;
+  padding-right: 4px;
+}
+
+.pr-warning-collapsible {
+  border: 1px solid rgba(245, 158, 11, 0.22);
+  border-radius: 16px;
+  padding: 12px 14px;
+  background: rgba(255, 251, 235, 0.5);
+}
+
+.pr-warning-collapsible__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.pr-warning-collapsible__summary strong {
+  color: #92400e;
+  font-weight: 800;
+}
+
+.pr-warning-collapsible__summary span {
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+}
+
+.pr-warning-empty {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px dashed rgba(14, 203, 129, 0.32);
+  border-radius: 14px;
+  background: rgba(240, 253, 244, 0.55);
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pr-section-tag--ok {
+  background: rgba(14, 203, 129, 0.12) !important;
+  color: #0f9f6e !important;
 }
 
 .pr-warning-panel article {
@@ -4528,17 +4976,16 @@ onMounted(() => {
 }
 
 .pr-operations-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
-  gap: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 
 @media (max-width: 1023px) {
   .pr-task-hub,
   .pr-workbench__chart-row,
   .pr-workbench__hero,
-  .pr-layout,
-  .pr-operations-layout {
+  .pr-layout {
     grid-template-columns: 1fr;
   }
 

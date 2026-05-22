@@ -13,3 +13,6 @@ dist/
 logs/
 workspace/
 sessions/
+
+cloudflare/*.zip
+cloudflare/.wrangler/

@@ -44,7 +44,7 @@ function clearAll() {
 <template>
   <Teleport to="body">
     <Transition name="taskbar-slide">
-      <div v-if="store.hasSelection" class="ai-taskbar">
+      <div v-if="store.hasSelection && store.activePage !== 'training-vault'" class="ai-taskbar">
         <!-- 毛玻璃遮罩层 -->
         <div class="ai-taskbar__backdrop" @click="clearAll" />
 

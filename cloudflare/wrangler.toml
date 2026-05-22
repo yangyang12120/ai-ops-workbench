@@ -21,3 +21,8 @@ zone_name = "xiaoyingying.top"
 
 [vars]
 BACKEND_ORIGIN = "https://api.xiaoyingying.top"
+# Tencent Cloud blocks requests whose Host is an unfiled API domain.
+# Keep the normal origin as fallback, but prefer Worker TCP socket origin for runtime traffic.
+BACKEND_TCP_HOST = "api-origin.xiaoyingying.top"
+BACKEND_TCP_PORT = "3088"
+BACKEND_TCP_HOST_HEADER = "YOUR_SERVER_IP:3088"

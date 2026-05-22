@@ -1,4 +1,4 @@
-import express from "express";
+﻿import express from "express";
 import ExcelJS from "exceljs";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -42,6 +42,8 @@ const uploadsDir = path.join(workspaceDir, "uploads");
 const generatedDir = path.join(workspaceDir, "generated");
 const feishuImportDir = path.join(uploadsDir, "feishu-share-imports");
 const aiMemoryDir = path.join(workspaceDir, "ai-memory");
+const archiveIndexPath = path.join(workspaceDir, "archive-index.json");
+const fileMetadataPath = path.join(workspaceDir, "file-metadata.json");
 // ── UI 偏好：按 session token 隔离存储 ────────────────
 // 每个浏览器登录后拿到独立 token，偏好互不干扰
 const uiPrefsByToken = new Map(); // token → { sceneId: string }
@@ -131,6 +133,27 @@ function setPublicStaticHeaders(req, res, next) {
 
   if (req.method === "OPTIONS") {
     return res.status(204).end();
+  }
+
+  return next();
+}
+
+function isAuthStateRequestPath(pathname) {
+  return (
+    pathname === "/api/state"
+    || pathname === "/api/auth/login"
+    || pathname === "/api/auth/logout"
+    || pathname === "/api/v1/ui-preferences"
+  );
+}
+
+function setAuthNoStoreHeaders(req, res, next) {
+  if (isAuthStateRequestPath(req.path)) {
+    res.setHeader("Cache-Control", "no-store, no-cache, max-age=0, must-revalidate, proxy-revalidate");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+    res.setHeader("Surrogate-Control", "no-store");
+    res.setHeader("Vary", "Cookie, Authorization, Origin, Accept-Encoding");
   }
 
   return next();
@@ -823,29 +846,131 @@ function buildComposeRequest(body) {
 }
 
 async function generateCoverViaProvider(options, runDir) {
-  if (options.provider === "web") {
-    const { context, page } = await launchGeminiContext({
-      userDataDir: geminiWebSessionDir,
-      headless: false,
-    });
+  return generateGptImage({
+    prompt: options.prompt,
+    size: options.size || imageSizeFromAspectRatio(options.aspectRatio || "9:16"),
+    quality: options.quality || "high",
+    outputDir: generatedDir,
+  });
+}
 
+function imageSizeFromAspectRatio(aspectRatio = "9:16") {
+  const map = {
+    "9:16": "1024x1536",
+    "3:4": "1024x1536",
+    "1:1": "1024x1024",
+    "16:9": "1536x1024",
+  };
+  return map[String(aspectRatio || "").trim()] || "1024x1536";
+}
+
+function detectImageExtensionFromBuffer(buffer) {
+  if (buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "png";
+  if (buffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return "jpg";
+  if (buffer.subarray(0, 4).toString("ascii") === "RIFF" && buffer.subarray(8, 12).toString("ascii") === "WEBP") return "webp";
+  if (buffer.subarray(0, 3).toString("ascii") === "GIF") return "gif";
+  return "png";
+}
+
+function extractImageBase64FromResponsesPayload(payload) {
+  if (!payload || typeof payload !== "object") return "";
+  const response = payload.response;
+  if (response && Array.isArray(response.output)) {
+    for (const item of response.output) {
+      if (item?.type === "image_generation_call" && item.result) return item.result;
+    }
+  }
+  if (payload.result) return payload.result;
+  return "";
+}
+
+function extractResponsesErrorMessage(payload) {
+  if (!payload || typeof payload !== "object") return "";
+  if (payload.error?.message) return payload.error.message;
+  if (payload.response?.error?.message) return payload.response.error.message;
+  return "";
+}
+
+async function generateGptImage(options = {}) {
+  const prompt = ensureString(options.prompt).trim();
+  if (!prompt) throw new Error("prompt is required");
+  if (!OPENAI_API_KEY) throw new Error("OPENAI_API_KEY not configured");
+
+  const baseUrl = ensureString(OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
+  const responsesUrl = baseUrl.endsWith("/v1") ? `${baseUrl}/responses` : `${baseUrl}/v1/responses`;
+  const routeModel = process.env.OPENAI_IMAGE_ROUTE_MODEL || OPENAI_MODEL || "gpt-5.4";
+  const imageModel = process.env.OPENAI_IMAGE_MODEL || "gpt-image-2";
+  const size = ensureString(options.size, "1024x1536");
+  const quality = ensureString(options.quality, "high");
+  const outputDir = options.outputDir || generatedDir;
+
+  const upstream = await fetch(responsesUrl, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${OPENAI_API_KEY}`,
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+    },
+    body: JSON.stringify({
+      model: routeModel,
+      input: prompt,
+      tools: [{ type: "image_generation", model: imageModel, size, quality, output_format: "png" }],
+      tool_choice: { type: "image_generation" },
+      stream: true,
+    }),
+  });
+
+  if (!upstream.ok) {
+    const detail = await upstream.text().catch(() => "");
+    throw new Error(`GPT image request failed (${upstream.status}): ${detail.slice(0, 500)}`);
+  }
+
+  const text = await upstream.text();
+  let currentEvent = "";
+  let latestPartial = "";
+  let latestFinal = "";
+  let eventError = "";
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (line.startsWith("event: ")) {
+      currentEvent = line.slice(7);
+      continue;
+    }
+    if (!line.startsWith("data: ")) continue;
+    let payload = null;
     try {
-      return await generateGeminiWebImage(page, runDir, {
-        prompt: options.prompt,
-        outputDir: generatedDir,
-      });
-    } finally {
-      await context.close();
+      payload = JSON.parse(line.slice(6));
+    } catch {
+      continue;
+    }
+    if (currentEvent === "response.image_generation_call.partial_image" && payload.partial_image_b64) {
+      latestPartial = payload.partial_image_b64;
+      continue;
+    }
+    if (["response.image_generation_call.completed", "response.completed", "response.failed"].includes(currentEvent)) {
+      const image = extractImageBase64FromResponsesPayload(payload);
+      if (image) latestFinal = image;
+      const message = extractResponsesErrorMessage(payload);
+      if (message) eventError = message;
+    }
+    if (currentEvent === "error") {
+      const message = extractResponsesErrorMessage(payload);
+      if (message) eventError = message;
     }
   }
 
-  return generateGeminiImage({
-    apiKey: options.apiKey || undefined,
-    model: options.model || undefined,
-    prompt: options.prompt,
-    aspectRatio: options.aspectRatio || "9:16",
-    outputDir: generatedDir,
-  });
+  const selectedImage = latestFinal || latestPartial;
+  if (!selectedImage) throw new Error(eventError || "GPT image response completed without image data");
+
+  const imageBytes = Buffer.from(selectedImage, "base64");
+  const extension = detectImageExtensionFromBuffer(imageBytes);
+  const safeBase = sanitizeName(prompt.slice(0, 32)) || "gpt-image";
+  const filename = `${Date.now()}-${safeBase}-${crypto.randomUUID().slice(0, 8)}.${extension}`;
+  const filePath = path.join(outputDir, filename);
+  await fs.mkdir(outputDir, { recursive: true });
+  await fs.writeFile(filePath, imageBytes);
+  return { filename, path: filePath, prompt, provider: "gpt-image", model: imageModel, routeModel, size, quality };
 }
 
 async function createRuntimeInfo(token) {
@@ -884,8 +1009,11 @@ async function createRuntimeInfo(token) {
     headless: ensureBool(process.env.WECHAT_MP_HEADLESS, false),
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
     openaiConfigured: Boolean(process.env.OPENAI_API_KEY),
-    openaiModel: process.env.OPENAI_MODEL || "gpt-5.4-mini",
+    openaiModel: process.env.OPENAI_MODEL || "gpt-5.4",
     openaiBaseUrl: process.env.OPENAI_BASE_URL || "",
+    gptImageConfigured: Boolean(OPENAI_API_KEY),
+    gptImageModel: process.env.OPENAI_IMAGE_MODEL || "gpt-image-2",
+    gptImageRouteModel: process.env.OPENAI_IMAGE_ROUTE_MODEL || OPENAI_MODEL || "gpt-5.4",
     feishuWebhook: {
       publicUrl: buildAbsoluteUrl(FEISHU_WEBHOOK_PUBLIC_BASE_URL, FEISHU_WEBHOOK_PATH),
       validationMode: getFeishuWebhookValidationMode(),
@@ -898,6 +1026,7 @@ async function createRuntimeInfo(token) {
 app.use(express.json({ limit: "1mb", verify: captureRawJsonBody }));
 app.use(canonicalizePublicPageHost);
 app.use(setPublicStaticHeaders);
+app.use(setAuthNoStoreHeaders);
 
 // 认证中间件（在所有路由前挂载）
 app.use(authMiddleware);
@@ -914,9 +1043,12 @@ app.post("/api/auth/login", (req, res) => {
     const token = generateToken();
     activeSessions.set(token, { expiresAt: Date.now() + TOKEN_EXPIRY_MS, ip: clientIp, username, sceneId });
     setUiPrefsForToken(token, { sceneId });
+    // 根据请求协议动态设置 Secure 标志（HTTP 下不设置 Secure）
+    const isSecure = req.secure || req.headers['x-forwarded-proto'] === 'https';
+    const cookieFlags = isSecure ? 'SameSite=None; Secure' : 'SameSite=Lax';
     res.setHeader(
       "Set-Cookie",
-      `${TOKEN_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${TOKEN_EXPIRY_MS / 1000}`,
+      `${TOKEN_COOKIE}=${token}; Path=/; HttpOnly; ${cookieFlags}; Max-Age=${TOKEN_EXPIRY_MS / 1000}`,
     );
     return res.json({ ok: true, sceneId, kickedSessions: kickedCount });
   }
@@ -1036,6 +1168,185 @@ app.post("/api/v1/ai/document-intel", async (req, res) => {
   }
 });
 
+function normalizeDocumentRefFromBody(body = {}) {
+  const file = ensureObject(body.file, {});
+  return {
+    id: ensureString(body.fileId || file.id),
+    name: ensureString(body.name || file.name || body.title),
+    title: ensureString(body.title || file.title || file.name),
+    url: ensureString(body.url || file.url),
+  };
+}
+
+function extractJsonObjectFromText(text) {
+  const raw = ensureString(text);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    const match = raw.match(/\{[\s\S]*\}/);
+    if (!match) return null;
+    try {
+      return JSON.parse(match[0]);
+    } catch {
+      return null;
+    }
+  }
+}
+
+function fallbackDocumentRefinement(parsed, sourceText = "") {
+  const compact = normalizeImportedText(sourceText).replace(/\s+/g, " ");
+  const sentences = compact.split(/[。！？!?；;]/).map((item) => item.trim()).filter(Boolean);
+  const title = decodePossiblyMojibakeFilename(parsed?.fileName || parsed?.title || "文档精炼");
+  const highlights = sentences.slice(0, 5);
+  const actionSeeds = buildSopSentencesFromText(sourceText).slice(0, 5);
+  return {
+    concise: {
+      title: `${title} - 精简版`,
+      summary: highlights.slice(0, 2).join("；") || compact.slice(0, 180) || "当前文件可读内容较少，请打开原文核对。",
+      keyPoints: highlights.length ? highlights : ["当前文件内容较少，建议先核对原文。"],
+    },
+    execution: {
+      title: `${title} - 执行版`,
+      objective: "把文档内容转成可执行事项。",
+      actions: (actionSeeds.length ? actionSeeds : highlights).slice(0, 5).map((text, index) => ({
+        step: index + 1,
+        action: text,
+        owner: inferSopOwner(text, inferSopArea(sourceText)),
+        output: "处理结果与记录",
+      })),
+      risks: ["如原文信息不足，先补充资料来源和负责人。"],
+    },
+    report: {
+      title: `${title} - 汇报版`,
+      background: highlights[0] || "根据所选档案文件生成。",
+      findings: highlights.slice(1, 5),
+      recommendation: actionSeeds[0] || "建议按执行版动作拆入任务看板。",
+    },
+  };
+}
+
+function normalizeDocumentRefinementPayload(value, parsed, sourceText) {
+  const source = ensureObject(value, {});
+  const fallback = fallbackDocumentRefinement(parsed, sourceText);
+  return {
+    concise: {
+      ...fallback.concise,
+      ...ensureObject(source.concise, {}),
+      keyPoints: normalizeStringArray(source.concise?.keyPoints, fallback.concise.keyPoints),
+    },
+    execution: {
+      ...fallback.execution,
+      ...ensureObject(source.execution, {}),
+      actions: ensureArray(source.execution?.actions).length ? ensureArray(source.execution.actions).slice(0, 8).map((item, index) => ({
+        step: Number(item?.step || index + 1),
+        action: ensureString(item?.action || item?.text),
+        owner: ensureString(item?.owner, "待分配"),
+        output: ensureString(item?.output || item?.deliverable),
+      })).filter((item) => item.action) : fallback.execution.actions,
+      risks: normalizeStringArray(source.execution?.risks, fallback.execution.risks),
+    },
+    report: {
+      ...fallback.report,
+      ...ensureObject(source.report, {}),
+      findings: normalizeStringArray(source.report?.findings, fallback.report.findings),
+    },
+  };
+}
+
+async function generateDocumentRefinement({ fileRef, username, force = false }) {
+  const resolved = resolveWorkspaceFileReference(fileRef);
+  if (!resolved || !(await fileExists(resolved.localPath))) {
+    throw createHttpError(404, "file not found");
+  }
+
+  const cacheKey = `document-refine:${resolved.id}:${resolved.url}`;
+  if (!force) {
+    const cached = await readDocumentIntelRecord(username, cacheKey);
+    if (cached?.content) {
+      try {
+        const parsedContent = JSON.parse(cached.content);
+        return { ...parsedContent, cached: true, cacheKey };
+      } catch {
+        // Fall through and regenerate if the old cache is not structured.
+      }
+    }
+  }
+
+  const parsed = await parseImportedFile(resolved.localPath, {
+    title: fileRef.title || fileRef.name || path.parse(resolved.name).name,
+    fileUrl: resolved.url,
+  });
+  const sourceText = normalizeImportedText(parsed.text || stripHtmlToText(parsed.html || ""));
+  if (!sourceText) {
+    throw createHttpError(400, "Unable to extract readable text from this file");
+  }
+
+  let refinement = null;
+  if (OPENAI_API_KEY) {
+    const content = await callOpenAiChatJson({
+      messages: [
+        {
+          role: "system",
+          content: [
+            "你是运营档案精炼助手，只输出 JSON，不输出 Markdown。",
+            "JSON schema: { concise: { title, summary, keyPoints: [] }, execution: { title, objective, actions: [{ step, action, owner, output }], risks: [] }, report: { title, background, findings: [], recommendation } }",
+            "要求：简体中文；不要乱码；不要复述无用表头；把文件内容转成可执行、可汇报、可留存的三种版本。",
+          ].join("\n"),
+        },
+        {
+          role: "user",
+          content: `[文件：${decodePossiblyMojibakeFilename(parsed.fileName || resolved.name)}]\n${sourceText.slice(0, 12000)}`,
+        },
+      ],
+      temperature: 0.2,
+      maxTokens: 2800,
+    });
+    refinement = extractJsonObjectFromText(content);
+  }
+
+  const variants = normalizeDocumentRefinementPayload(refinement, parsed, sourceText);
+  const payload = {
+    file: {
+      id: resolved.id,
+      name: decodePossiblyMojibakeFilename(parsed.fileName || resolved.name),
+      url: resolved.url,
+      parser: parsed.parser || fileTypeFromName(resolved.name),
+    },
+    variants,
+    model: OPENAI_API_KEY ? OPENAI_MODEL : "local-fallback",
+    generatedAt: new Date().toISOString(),
+    cached: false,
+  };
+
+  await writeDocumentIntelRecord(username, {
+    key: cacheKey,
+    title: payload.file.name,
+    fileName: payload.file.name,
+    model: payload.model,
+    content: JSON.stringify(payload),
+    status: "completed",
+  });
+
+  return { ...payload, cacheKey };
+}
+
+app.post("/api/v1/ai/document-refine", async (req, res) => {
+  try {
+    await ensureBaseDirs();
+    const username = getUsernameForRequest(req);
+    const fileRef = normalizeDocumentRefFromBody(req.body);
+    const data = await generateDocumentRefinement({
+      fileRef,
+      username,
+      force: Boolean(req.body?.force),
+    });
+    res.json({ ok: true, data });
+  } catch (error) {
+    res.status(error?.statusCode || 500).json({ ok: false, error: error.message });
+  }
+});
+
 app.get("/login", (req, res) => {
   res.sendFile(path.join(distDir, "login.html"));
 });
@@ -1057,6 +1368,66 @@ app.get("/api/history/:id", async (req, res) => {
   }
 
   res.json(summary);
+});
+
+app.get("/api/feishu/share-login/:id/preview", async (req, res) => {
+  try {
+    const runName = path.basename(String(req.params.id || "").trim());
+    if (!runName) {
+      res.status(400).json({ ok: false, error: "task id is required" });
+      return;
+    }
+
+    const requestedName = path.basename(String(req.query.file || "").trim());
+    const candidates = [
+      requestedName,
+      "feishu-share-login-start.png",
+      "feishu-share-login-ready.png",
+      "feishu-share-login-timeout.png",
+    ].filter(Boolean);
+
+    const runDir = path.join(logsDir, runName);
+    const normalizedRunDir = path.resolve(runDir);
+    for (const fileName of candidates) {
+      const targetPath = path.join(runDir, fileName);
+      const normalized = path.resolve(targetPath);
+      if (!normalized.startsWith(normalizedRunDir + path.sep)) {
+        continue;
+      }
+      if (await fileExists(normalized)) {
+        res.setHeader("Content-Type", "image/png");
+        res.setHeader("Cache-Control", "no-store");
+        res.sendFile(normalized);
+        return;
+      }
+    }
+
+    const entries = await fs.readdir(runDir, { withFileTypes: true }).catch(() => []);
+    const imageEntries = [];
+    for (const entry of entries) {
+      if (!entry.isFile() || !/\.(png|jpe?g|webp)$/i.test(entry.name)) continue;
+      const targetPath = path.join(runDir, entry.name);
+      const normalized = path.resolve(targetPath);
+      if (!normalized.startsWith(normalizedRunDir + path.sep)) continue;
+      const stat = await fs.stat(normalized).catch(() => null);
+      if (stat) imageEntries.push({ path: normalized, name: entry.name, mtimeMs: stat.mtimeMs });
+    }
+
+    const latest = imageEntries.sort((a, b) => b.mtimeMs - a.mtimeMs)[0];
+    if (latest) {
+      const ext = path.extname(latest.name).toLowerCase();
+      const contentType = ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : ext === ".webp" ? "image/webp" : "image/png";
+      res.setHeader("Content-Type", contentType);
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("X-Feishu-Preview-Fallback", latest.name);
+      res.sendFile(latest.path);
+      return;
+    }
+
+    res.status(404).json({ ok: false, error: "Feishu login preview image not found yet" });
+  } catch (error) {
+    res.status(500).json({ ok: false, error: error.message });
+  }
 });
 
 app.get("/api/topic-templates", async (req, res) => {
@@ -1121,10 +1492,7 @@ async function handleWechatLoginRequest(req, res) {
 }
 
 app.post("/api/login", handleWechatLoginRequest);
-
-app.post("/api/wechat-login", async (req, res) => {
-  return handleWechatLoginRequest(req, res);
-});
+app.post("/api/wechat-login", handleWechatLoginRequest);
 
 app.post("/api/gemini-web-login", async (req, res) => {
   try {
@@ -1342,7 +1710,7 @@ app.post("/api/feishu/share-login", async (req, res) => {
   }
 });
 
-app.post("/api/gemini-image", async (req, res) => {
+async function handleGptImageRequest(req, res) {
   try {
     const prompt = String(req.body?.prompt ?? "").trim();
     if (!prompt) {
@@ -1350,55 +1718,18 @@ app.post("/api/gemini-image", async (req, res) => {
       return;
     }
 
-    const provider = (req.body?.provider?.trim() || "api").toLowerCase();
-    const taskKind = provider === "web" ? "gemini-image-web" : "gemini-image-api";
-    const task = await runAutomation(taskKind, async (runDir) => {
-      if (provider === "web") {
-        const { context, page } = await launchGeminiContext({
-          userDataDir: geminiWebSessionDir,
-          headless: false,
-        });
-
-        const result = {
-          command: "gemini-image-web",
-          runDir,
-          ok: false,
-        };
-
-        try {
-          const image = await generateGeminiWebImage(page, runDir, {
-            prompt,
-            outputDir: generatedDir,
-          });
-          result.ok = true;
-          result.image = image;
-          await writeRunMeta(runDir, result);
-          return image;
-        } catch (error) {
-          result.error = {
-            message: error instanceof Error ? error.message : String(error),
-            stack: error instanceof Error ? error.stack : null,
-          };
-          await writeRunMeta(runDir, result);
-          throw error;
-        } finally {
-          await context.close();
-        }
-      }
-
+    const task = await runAutomation("gpt-image", async (runDir) => {
       const result = {
-        command: "gemini-image-api",
+        command: "gpt-image",
         runDir,
         ok: false,
       };
 
       try {
-        const image = await generateGeminiImage({
-          apiKey: req.body?.apiKey?.trim() || undefined,
-          model: req.body?.model?.trim() || undefined,
+        const image = await generateGptImage({
           prompt,
-          aspectRatio: req.body?.aspectRatio?.trim() || "9:16",
-          imageSize: req.body?.imageSize?.trim() || undefined,
+          size: req.body?.size?.trim() || imageSizeFromAspectRatio(req.body?.aspectRatio?.trim() || "9:16"),
+          quality: req.body?.quality?.trim() || "high",
           outputDir: generatedDir,
         });
         result.ok = true;
@@ -1429,7 +1760,10 @@ app.post("/api/gemini-image", async (req, res) => {
       error: error instanceof Error ? error.message : String(error),
     });
   }
-});
+}
+
+app.post("/api/gpt-image", handleGptImageRequest);
+app.post("/api/gemini-image", handleGptImageRequest);
 
 app.post("/api/compose-article", async (req, res) => {
   try {
@@ -1602,8 +1936,69 @@ function fileTypeFromName(name) {
   return FILE_TYPE_MAP[ext] ?? "other";
 }
 
+function splitLooseStringList(value) {
+  if (Array.isArray(value)) {
+    return value
+      .flatMap((item) => splitLooseStringList(item))
+      .filter(Boolean);
+  }
+  return ensureString(value)
+    .split(/[,\n，、;；|]/)
+    .map((item) => ensureString(item))
+    .filter(Boolean);
+}
+
+function normalizeFileMetadata(value = {}) {
+  const source = ensureObject(value, {});
+  const moduleValue = ensureString(source.module, "archive") || "archive";
+  return {
+    module: moduleValue,
+    relatedObjectType: ensureString(source.relatedObjectType),
+    relatedObjectId: ensureString(source.relatedObjectId),
+    tags: [...new Set(splitLooseStringList(source.tags))],
+    notes: ensureString(source.notes),
+    updatedAt: ensureString(source.updatedAt),
+  };
+}
+
+async function readFileMetadataStore() {
+  try {
+    const parsed = JSON.parse(await fs.readFile(fileMetadataPath, "utf8"));
+    const items = ensureObject(parsed?.items, {});
+    return Object.fromEntries(
+      Object.entries(items).map(([fileId, metadata]) => [fileId, normalizeFileMetadata(metadata)])
+    );
+  } catch {
+    return {};
+  }
+}
+
+async function writeFileMetadataStore(items = {}) {
+  await fs.mkdir(path.dirname(fileMetadataPath), { recursive: true });
+  const payload = {
+    version: 1,
+    updatedAt: new Date().toISOString(),
+    items,
+  };
+  await fs.writeFile(fileMetadataPath, JSON.stringify(payload, null, 2), "utf8");
+  return payload;
+}
+
+function mergeFileMetadata(file, metadataStore = {}) {
+  const metadata = normalizeFileMetadata(metadataStore[file.id] ?? {});
+  return {
+    ...file,
+    module: metadata.module,
+    relatedObjectType: metadata.relatedObjectType,
+    relatedObjectId: metadata.relatedObjectId,
+    tags: [...new Set([...(metadata.tags || []), file.type, file.dir].filter(Boolean))],
+    archiveMetadata: metadata,
+  };
+}
+
 async function scanFiles(limit = 100) {
   const allFiles = [];
+  const metadataStore = await readFileMetadataStore();
   for (const dir of FILE_SCAN_DIRS) {
     try {
       const entries = await fs.readdir(dir, { withFileTypes: true });
@@ -1612,7 +2007,7 @@ async function scanFiles(limit = 100) {
         const filePath = path.join(dir, entry.name);
         try {
           const stat = await fs.stat(filePath);
-          allFiles.push({
+          const file = {
             id: `${path.basename(dir)}:${entry.name}`,
             name: entry.name,
             dir: path.basename(dir),        // "uploads" | "generated"
@@ -1620,7 +2015,8 @@ async function scanFiles(limit = 100) {
             size: stat.size,
             mtime: stat.mtimeMs,
             url: `/${path.basename(dir)}/${encodeURIComponent(entry.name)}`,
-          });
+          };
+          allFiles.push(mergeFileMetadata(file, metadataStore));
         } catch { /* skip */ }
       }
     } catch { /* dir may not exist yet */ }
@@ -1631,7 +2027,7 @@ async function scanFiles(limit = 100) {
 }
 
 function buildWorkspaceFileEntry(dirName, fileName, stat) {
-  return {
+  const file = {
     id: `${dirName}:${fileName}`,
     name: fileName,
     dir: dirName,
@@ -1640,6 +2036,7 @@ function buildWorkspaceFileEntry(dirName, fileName, stat) {
     mtime: stat.mtimeMs,
     url: `/${dirName}/${encodeURIComponent(fileName)}`,
   };
+  return mergeFileMetadata(file, {});
 }
 
 function buildWorkspaceUploadUrl(filePath) {
@@ -1795,10 +2192,32 @@ async function handleListFiles(req, res) {
   try {
     const limit = Math.min(Number(req.query.limit) || 100, 500);
     const typeFilter = req.query.type?.trim() || "";
+    const moduleFilter = req.query.module?.trim() || "";
+    const tagFilter = req.query.tag?.trim() || "";
     let files = await scanFiles(limit);
     if (typeFilter) {
       files = files.filter(f => f.type === typeFilter);
     }
+    if (moduleFilter) {
+      files = files.filter(f => ensureString(f.module) === moduleFilter);
+    }
+    if (tagFilter) {
+      files = files.filter(f => Array.isArray(f.tags) && f.tags.includes(tagFilter));
+    }
+    const archivePayload = await readArchiveIndex();
+    const archiveByFileId = new Map(archivePayload.items.map((item) => [item.fileId, item]));
+    files = files.map((file) => {
+      const indexed = archiveByFileId.get(file.id);
+      if (!indexed) return file;
+      return {
+        ...file,
+        summary: indexed.summary,
+        archiveSummary: indexed.summary,
+        keywords: indexed.keywords,
+        indexStatus: indexed.indexStatus,
+        indexedAt: indexed.indexedAt,
+      };
+    });
     res.json({ ok: true, data: files, files });
   } catch (error) {
     res.status(500).json({ ok: false, error: error.message });
@@ -1814,12 +2233,23 @@ async function handleUploadFiles(req, res) {
   const storedPaths = [];
   try {
     const uploaded = [];
+    const metadataStore = await readFileMetadataStore();
+    const uploadMetadata = normalizeFileMetadata({
+      module: req.body?.module || req.body?.archive_module || "archive",
+      relatedObjectType: req.body?.related_object_type || req.body?.relatedObjectType || "",
+      relatedObjectId: req.body?.related_object_id || req.body?.relatedObjectId || "",
+      tags: req.body?.tags || req.body?.archive_tags || "",
+      notes: req.body?.notes || "",
+    });
     for (const file of incomingFiles) {
       const destination = await moveWorkspaceUpload(file);
       storedPaths.push(destination);
       const stat = await fs.stat(destination);
-      uploaded.push(buildWorkspaceFileEntry("uploads", path.basename(destination), stat));
+      const entry = buildWorkspaceFileEntry("uploads", path.basename(destination), stat);
+      metadataStore[entry.id] = { ...uploadMetadata, updatedAt: new Date().toISOString() };
+      uploaded.push(mergeFileMetadata(entry, metadataStore));
     }
+    await writeFileMetadataStore(metadataStore);
     res.json({
       ok: true,
       sceneId: req.body?.scene_id ?? null,
@@ -1853,6 +2283,9 @@ async function handleDeleteFile(req, res) {
       return res.status(403).json({ ok: false, error: "Path traversal blocked" });
     }
     await fs.unlink(target);
+    const metadataStore = await readFileMetadataStore();
+    delete metadataStore[req.params.id];
+    await writeFileMetadataStore(metadataStore);
     res.json({ ok: true });
   } catch (error) {
     if (error.code === "ENOENT") {
@@ -2405,6 +2838,317 @@ async function handleViewWorkspaceFile(req, res) {
   }
 }
 
+async function readArchiveIndex() {
+  try {
+    const parsed = JSON.parse(await fs.readFile(archiveIndexPath, "utf8"));
+    const items = Array.isArray(parsed?.items) ? parsed.items : [];
+    return {
+      version: 1,
+      updatedAt: ensureString(parsed?.updatedAt),
+      items: items.map((item) => ({
+        id: ensureString(item.id),
+        fileId: ensureString(item.fileId),
+        name: ensureString(item.name),
+        module: ensureString(item.module, "archive") || "archive",
+        relatedObjectType: ensureString(item.relatedObjectType),
+        relatedObjectId: ensureString(item.relatedObjectId),
+        tags: normalizeStringArray(item.tags, []),
+        text: normalizeImportedText(item.text).slice(0, 120000),
+        summary: ensureString(item.summary),
+        keywords: normalizeStringArray(item.keywords, []),
+        url: ensureString(item.url),
+        type: ensureString(item.type, "other") || "other",
+        dir: ensureString(item.dir),
+        parser: ensureString(item.parser),
+        indexed: item.indexed !== false,
+        indexStatus: ensureString(item.indexStatus, "indexed") || "indexed",
+        indexedAt: ensureString(item.indexedAt),
+      })).filter((item) => item.fileId && item.name),
+    };
+  } catch {
+    return { version: 1, updatedAt: "", items: [] };
+  }
+}
+
+async function writeArchiveIndex(items) {
+  await fs.mkdir(path.dirname(archiveIndexPath), { recursive: true });
+  const payload = {
+    version: 1,
+    updatedAt: new Date().toISOString(),
+    items,
+  };
+  await fs.writeFile(archiveIndexPath, JSON.stringify(payload, null, 2), "utf8");
+  return payload;
+}
+
+function buildArchiveKeywords(text, name = "") {
+  const source = normalizeImportedText(`${name}\n${text}`);
+  const matches = source.match(/[\p{Script=Han}A-Za-z0-9][\p{Script=Han}A-Za-z0-9_-]{1,24}/gu) || [];
+  const stopWords = new Set(["the", "and", "for", "with", "this", "that", "from", "html", "file"]);
+  const counts = new Map();
+  for (const raw of matches) {
+    const keyword = raw.toLowerCase();
+    if (stopWords.has(keyword)) continue;
+    counts.set(raw, (counts.get(raw) || 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort((left, right) => right[1] - left[1])
+    .map(([keyword]) => keyword)
+    .slice(0, 20);
+}
+
+function buildArchiveSnippet(text, query = "") {
+  const compact = normalizeImportedText(text).replace(/\s+/g, " ");
+  if (!compact) return "";
+  const needle = ensureString(query).toLowerCase();
+  const index = needle ? compact.toLowerCase().indexOf(needle) : -1;
+  if (index < 0) {
+    return compact.slice(0, 180);
+  }
+  const start = Math.max(0, index - 70);
+  const end = Math.min(compact.length, index + needle.length + 110);
+  return `${start > 0 ? "..." : ""}${compact.slice(start, end)}${end < compact.length ? "..." : ""}`;
+}
+
+function scoreArchiveIndexItem(item, query) {
+  const needle = ensureString(query).toLowerCase();
+  if (!needle) return 1;
+  const haystacks = [
+    item.name,
+    item.summary,
+    item.text,
+    ...(Array.isArray(item.keywords) ? item.keywords : []),
+    ...(Array.isArray(item.tags) ? item.tags : []),
+  ].map((value) => ensureString(value).toLowerCase());
+  let score = 0;
+  haystacks.forEach((value, index) => {
+    if (!value.includes(needle)) return;
+    score += index === 0 ? 8 : index === 1 ? 5 : index === 2 ? 3 : 2;
+  });
+  return score;
+}
+
+function normalizeArchiveAiSummaryPayload(value, parsed, sourceText) {
+  const fallbackSummary = summarizeFeishuFolderChildText(sourceText, parsed?.fileName || parsed?.title || "");
+  const fallbackKeywords = buildArchiveKeywords(sourceText, parsed?.fileName || "");
+  const source = ensureObject(value, {});
+  return {
+    summary: ensureString(source.summary, fallbackSummary).slice(0, 360) || fallbackSummary,
+    keywords: normalizeStringArray(source.keywords, fallbackKeywords).slice(0, 12),
+  };
+}
+
+async function summarizeArchiveFile(fileRef = {}) {
+  const resolved = resolveWorkspaceFileReference(fileRef);
+  if (!resolved || !(await fileExists(resolved.localPath))) {
+    throw createHttpError(404, "file not found");
+  }
+
+  const parsed = await parseImportedFile(resolved.localPath, {
+    title: ensureString(fileRef.title || fileRef.name).trim() || path.parse(resolved.name).name,
+    fileUrl: resolved.url,
+  });
+  const sourceText = normalizeImportedText(parsed.text || stripHtmlToText(parsed.html || ""));
+  if (!sourceText) {
+    throw createHttpError(400, "Unable to extract readable text from this file");
+  }
+
+  let aiPayload = null;
+  if (OPENAI_API_KEY) {
+    const content = await callOpenAiChatJson({
+      messages: [
+        {
+          role: "system",
+          content: [
+            "你是运营档案摘要助手，只输出 JSON，不输出 Markdown。",
+            "JSON schema: { summary: string, keywords: string[] }",
+            "要求：summary 用 80-160 字提取这份档案对产品、客户、运营或舆情工作的可用信息；keywords 给 5-10 个可检索关键词；不要复述无意义表头、乱码或文件路径。",
+          ].join("\n"),
+        },
+        {
+          role: "user",
+          content: `[档案：${decodePossiblyMojibakeFilename(parsed.fileName || resolved.name)}]\n${sourceText.slice(0, 12000)}`,
+        },
+      ],
+      temperature: 0.2,
+      maxTokens: 900,
+    });
+    aiPayload = extractJsonObjectFromText(content);
+  }
+
+  const result = normalizeArchiveAiSummaryPayload(aiPayload, parsed, sourceText);
+  return {
+    file: {
+      id: resolved.id,
+      name: decodePossiblyMojibakeFilename(parsed.fileName || resolved.name),
+      url: resolved.url,
+      type: fileTypeFromName(resolved.name),
+      parser: parsed.parser || fileTypeFromName(resolved.name),
+    },
+    summary: result.summary,
+    keywords: result.keywords,
+    text: sourceText.slice(0, 120000),
+    model: OPENAI_API_KEY ? OPENAI_MODEL : "local-fallback",
+    summarizedAt: new Date().toISOString(),
+  };
+}
+
+async function handleArchiveSummarize(req, res) {
+  try {
+    await ensureBaseDirs();
+    const fileId = ensureString(req.body?.fileId || req.body?.id);
+    const fileRef = ensureObject(req.body?.file, {});
+    const targetRef = {
+      ...fileRef,
+      id: fileId || ensureString(fileRef.id),
+    };
+    const data = await summarizeArchiveFile(targetRef);
+    const payload = await readArchiveIndex();
+    const existing = payload.items.find((item) => item.fileId === data.file.id);
+    const nowItem = {
+      ...(existing || {}),
+      id: existing?.id || `file_index_${crypto.createHash("sha1").update(data.file.id).digest("hex").slice(0, 16)}`,
+      fileId: data.file.id,
+      name: data.file.name,
+      module: ensureString(existing?.module || fileRef.module, "archive") || "archive",
+      relatedObjectType: ensureString(existing?.relatedObjectType || fileRef.relatedObjectType),
+      relatedObjectId: ensureString(existing?.relatedObjectId || fileRef.relatedObjectId),
+      tags: [...new Set([...(existing?.tags || []), data.file.type, ...normalizeStringArray(fileRef.tags, [])].filter(Boolean))],
+      text: data.text,
+      summary: data.summary,
+      keywords: data.keywords,
+      url: data.file.url,
+      type: data.file.type,
+      dir: data.file.id.split(":")[0] || existing?.dir || "",
+      parser: data.file.parser,
+      indexed: true,
+      indexStatus: data.model === "local-fallback" ? "local-summary" : "ai-summary",
+      indexedAt: data.summarizedAt,
+    };
+    const nextItems = [
+      nowItem,
+      ...payload.items.filter((item) => item.fileId !== data.file.id),
+    ];
+    const nextPayload = await writeArchiveIndex(nextItems);
+    res.json({ ok: true, data: { ...data, indexItem: nowItem, lastUpdated: nextPayload.updatedAt } });
+  } catch (error) {
+    res.status(error?.statusCode || 500).json({ ok: false, error: error.message });
+  }
+}
+
+async function rebuildArchiveIndex(limit = 300) {
+  const files = await scanFiles(limit);
+  const indexedAt = new Date().toISOString();
+  const items = [];
+
+  for (const file of files) {
+    const localPath = resolveWorkspaceServedFilePath(file.url);
+    if (!localPath || !(await fileExists(localPath))) {
+      continue;
+    }
+
+    let text = "";
+    let summary = "";
+    let parser = "";
+    let indexed = true;
+    let indexStatus = "indexed";
+    try {
+      const parsed = await parseImportedFile(localPath, {
+        title: file.name,
+        fileUrl: file.url,
+      });
+      parser = parsed.parser || file.type || "local";
+      text = normalizeImportedText(parsed.text || stripHtmlToText(parsed.html || ""));
+      summary = summarizeFeishuFolderChildText(text, file.name);
+    } catch {
+      text = file.name;
+      summary = file.name;
+      parser = "unindexed";
+      indexed = false;
+      indexStatus = "unindexed";
+    }
+
+    if (!text || text === file.name) {
+      indexed = ["image", "other"].includes(file.type) ? false : indexed;
+      indexStatus = indexed ? "name-only" : "unindexed";
+    }
+
+    const keywords = buildArchiveKeywords(text, file.name);
+    items.push({
+      id: `file_index_${crypto.createHash("sha1").update(file.id).digest("hex").slice(0, 16)}`,
+      fileId: file.id,
+      name: file.name,
+      module: ensureString(file.module, "archive") || "archive",
+      relatedObjectType: ensureString(file.relatedObjectType),
+      relatedObjectId: ensureString(file.relatedObjectId),
+      tags: [...new Set([...(file.tags || []), file.type, file.dir].filter(Boolean))],
+      text: text.slice(0, 120000),
+      summary,
+      keywords,
+      url: file.url,
+      type: file.type,
+      dir: file.dir,
+      parser,
+      indexed,
+      indexStatus,
+      indexedAt,
+    });
+  }
+
+  return writeArchiveIndex(items);
+}
+
+async function handleArchiveIndexGet(req, res) {
+  try {
+    const payload = await readArchiveIndex();
+    res.json({ ok: true, data: payload, items: payload.items, lastUpdated: payload.updatedAt });
+  } catch (error) {
+    res.status(500).json({ ok: false, error: error.message });
+  }
+}
+
+async function handleArchiveIndexRebuild(req, res) {
+  try {
+    const limit = Math.min(Number(req.body?.limit || req.query.limit) || 300, 500);
+    const payload = await rebuildArchiveIndex(limit);
+    res.json({ ok: true, data: payload, items: payload.items, lastUpdated: payload.updatedAt });
+  } catch (error) {
+    res.status(500).json({ ok: false, error: error.message });
+  }
+}
+
+async function handleArchiveSearch(req, res) {
+  try {
+    const query = ensureString(req.query.q || req.query.keyword);
+    const limit = Math.min(Number(req.query.limit) || 50, 100);
+    const payload = await readArchiveIndex();
+    const results = payload.items
+      .map((item) => ({
+        fileId: item.fileId,
+        name: item.name,
+        url: item.url,
+        module: item.module,
+        relatedObjectType: item.relatedObjectType,
+        relatedObjectId: item.relatedObjectId,
+        type: item.type,
+        parser: item.parser,
+        indexed: item.indexed,
+        indexStatus: item.indexStatus,
+        tags: item.tags,
+        summary: item.summary,
+        snippet: buildArchiveSnippet(`${item.name}\n${item.summary}\n${item.text}`, query),
+        score: scoreArchiveIndexItem(item, query),
+        indexedAt: item.indexedAt,
+      }))
+      .filter((item) => !query || item.score > 0)
+      .sort((left, right) => right.score - left.score || String(right.indexedAt).localeCompare(String(left.indexedAt)))
+      .slice(0, limit);
+    res.json({ ok: true, data: { query, items: results, lastUpdated: payload.updatedAt }, items: results });
+  } catch (error) {
+    res.status(500).json({ ok: false, error: error.message });
+  }
+}
+
 app.get("/api/files", handleListFiles);
 app.get("/api/v1/files", handleListFiles);
 app.get("/api/files/open", handleOpenWorkspaceFile);
@@ -2412,6 +3156,10 @@ app.get("/api/v1/files/open", handleOpenWorkspaceFile);
 app.get("/api/files/view", handleViewWorkspaceFile);
 app.get("/api/v1/files/view", handleViewWorkspaceFile);
 app.get("/archive-reader", handleViewWorkspaceFile);
+app.get("/api/archive/index", handleArchiveIndexGet);
+app.post("/api/archive/index/rebuild", handleArchiveIndexRebuild);
+app.post("/api/archive/summarize", handleArchiveSummarize);
+app.get("/api/archive/search", handleArchiveSearch);
 app.post("/api/files/upload", upload.array("files", 20), handleUploadFiles);
 app.post("/api/v1/files/upload", upload.array("files", 20), handleUploadFiles);
 app.delete("/api/files/:id", handleDeleteFile);
@@ -2474,7 +3222,7 @@ app.post("/api/codx/process", async (req, res) => {
 // OpenAI 兼容的 Chat Completion 流式代理
 const OPENAI_BASE_URL = process.env.OPENAI_BASE_URL || "";
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY || "";
-const OPENAI_MODEL   = process.env.OPENAI_MODEL || "gpt-4o-mini";
+const OPENAI_MODEL   = process.env.OPENAI_MODEL || "gpt-5.4";
 
 function writeAiSse(res, payload) {
   res.write(`data: ${JSON.stringify(payload)}\n\n`);
@@ -2517,6 +3265,35 @@ function buildAiSystemPrompt(context = {}, sourceContexts = []) {
     "3. 先给结论，再给依据和行动项；涉及任务时写清负责人、优先级、截止建议。",
     "4. 如果用户要求 SOP，请按「适用场景 / 输入资料 / 流程步骤 / 责任人 / 输出物 / 检查点 / 风险处理」输出。",
   ].join("\n");
+}
+
+async function callOpenAiChatJson({ messages, temperature = 0.2, maxTokens = 2800, timeoutMs = 120_000 }) {
+  if (!OPENAI_API_KEY) {
+    throw new Error("OPENAI_API_KEY not configured");
+  }
+  const baseUrl = (OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
+  const useUrl = baseUrl.endsWith("/v1") ? `${baseUrl}/chat/completions` : `${baseUrl}/v1/chat/completions`;
+  const chatRes = await fetch(useUrl, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${OPENAI_API_KEY}`,
+    },
+    body: JSON.stringify({
+      model: OPENAI_MODEL,
+      messages,
+      stream: false,
+      temperature,
+      max_tokens: maxTokens,
+    }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!chatRes.ok) {
+    const errText = await chatRes.text().catch(() => "Unknown error");
+    throw new Error(`Upstream error: ${chatRes.status} - ${errText}`);
+  }
+  const payload = await chatRes.json();
+  return normalizeAiDelta(payload?.choices?.[0]?.message?.content || "");
 }
 
 async function loadAiSourceContexts(fileRefs = []) {
@@ -2978,6 +3755,7 @@ const prResourceConfigs = {
     idPrefix: "schedule",
   },
 };
+const attendanceReportsFileName = "attendance-reports.json";
 let prManagementDirPromise;
 
 // 飞书开放平台配置
@@ -6182,6 +6960,53 @@ function normalizePrice(value, legacyPriceCode = "") {
     currency: ensureString(source.currency, "CNY") || "CNY",
     billingCycle: ensureString(source.billingCycle, "project") || "project",
     notes: ensureString(source.notes ?? source.note ?? legacyPriceCode),
+    version: ensureString(source.version),
+    validFrom: ensureString(source.validFrom ?? source.startDate),
+    validUntil: ensureString(source.validUntil ?? source.endDate),
+  };
+}
+
+function normalizeQuoteHistoryEntry(entry, index = 0) {
+  const source = ensureObject(entry, {});
+  const price = normalizePrice(source);
+  return {
+    id: ensureString(source.id) || `quote-${Date.now()}-${index}`,
+    version: price.version,
+    validFrom: price.validFrom,
+    validUntil: price.validUntil,
+    amount: price.amount,
+    currency: price.currency,
+    billingCycle: price.billingCycle,
+    notes: price.notes,
+    archivedAt: ensureString(source.archivedAt),
+  };
+}
+
+function normalizeFileIdArray(value) {
+  return normalizeStringArray(value, []);
+}
+
+function normalizeProductLibrary(value = {}) {
+  const source = ensureObject(value, {});
+  return {
+    introFileIds: normalizeFileIdArray(source.introFileIds ?? source.introFiles),
+    quoteFileIds: normalizeFileIdArray(source.quoteFileIds ?? source.quoteFiles),
+    followUpFileIds: normalizeFileIdArray(source.followUpFileIds ?? source.followUpFiles),
+    issueFileIds: normalizeFileIdArray(source.issueFileIds ?? source.issueFiles),
+  };
+}
+
+function normalizeSalesIssue(issue, index = 0) {
+  const source = ensureObject(issue, {});
+  return {
+    id: ensureString(source.id) || `issue-${index + 1}-${crypto.randomUUID()}`,
+    title: ensureString(source.title ?? source.problem),
+    scenario: ensureString(source.scenario),
+    customerId: ensureString(source.customerId),
+    solution: ensureString(source.solution),
+    owner: ensureString(source.owner),
+    status: ensureString(source.status, "open") || "open",
+    createdAt: ensureString(source.createdAt) || new Date().toISOString(),
   };
 }
 
@@ -6189,12 +7014,67 @@ function normalizeFollowUpRecord(record, index = 0) {
   const source = ensureObject(record, {});
   return {
     id: ensureString(source.id) || `follow-${index + 1}-${crypto.randomUUID()}`,
-    date: ensureString(source.date),
-    result: ensureString(source.result),
-    nextStep: ensureString(source.nextStep),
+    date: ensureString(source.date ?? source.contactDate),
+    contactDate: ensureString(source.contactDate ?? source.date),
+    result: ensureString(source.result ?? source.feedback),
+    feedback: ensureString(source.feedback ?? source.result ?? source.notes),
+    nextStep: ensureString(source.nextStep ?? source.nextAction),
+    nextAction: ensureString(source.nextAction ?? source.nextStep),
     notes: ensureString(source.notes),
     owner: ensureString(source.owner),
     status: ensureString(source.status),
+    intent: ensureString(source.intent),
+    productId: ensureString(source.productId),
+  };
+}
+
+function normalizeProductRelation(relation, index = 0) {
+  const source = ensureObject(relation, {});
+  const lifecycleStatus = ensureString(
+    source.lifecycleStatus ?? source.status,
+    source.isTrial ? "trial" : "potential",
+  ) || "potential";
+  const usageStatus = normalizeUsageStatus(source.usageStatus, source.isTrial);
+
+  return {
+    id: ensureString(source.id) || `relation-${index + 1}-${crypto.randomUUID()}`,
+    productId: ensureString(source.productId ?? source.id),
+    lifecycleStatus,
+    usageStatus,
+    trialStart: ensureString(source.trialStart),
+    trialEnd: ensureString(source.trialEnd ?? source.trialEndDate),
+    purchaseNeeds: normalizeStringArray(source.purchaseNeeds, []),
+    renewalIntent: ensureString(source.renewalIntent),
+    feedback: ensureString(source.feedback),
+  };
+}
+
+function normalizeUsageStatus(value, isTrial = false) {
+  const status = ensureString(value);
+  if (["notProvisioned", "provisionedUnused", "lowUsage", "normalUsage", "highUsage"].includes(status)) {
+    return status;
+  }
+  if (["active", "using"].includes(status)) return "normalUsage";
+  if (status === "trial" || isTrial) return "lowUsage";
+  if (status === "idle") return "provisionedUnused";
+  return "notProvisioned";
+}
+
+function normalizeContract(contract, index = 0) {
+  const source = ensureObject(contract, {});
+  const amountRaw = source.amount ?? source.price ?? "";
+  const amountText = String(amountRaw ?? "").trim();
+  const amount = amountText ? Number(amountText) : Number.NaN;
+
+  return {
+    id: ensureString(source.id) || `contract-${index + 1}-${crypto.randomUUID()}`,
+    productIds: normalizeStringArray(source.productIds ?? source.products, []),
+    periodType: ensureString(source.periodType, "year") || "year",
+    startDate: ensureString(source.startDate),
+    endDate: ensureString(source.endDate),
+    amount: Number.isFinite(amount) ? amount : null,
+    serviceItems: normalizeStringArray(source.serviceItems, []),
+    paymentStatus: ensureString(source.paymentStatus),
   };
 }
 
@@ -6228,6 +7108,38 @@ function normalizeWorkStatus(value) {
   };
 }
 
+function normalizeStaffDirection(value) {
+  const source = ensureObject(value, {});
+  return {
+    personalWish: ensureString(source.personalWish),
+    managerExpectation: ensureString(source.managerExpectation),
+    nextReviewDate: ensureString(source.nextReviewDate),
+  };
+}
+
+function normalizeStaffOnboarding(value) {
+  const source = ensureObject(value, {});
+  return {
+    trainingStatus: ensureString(source.trainingStatus),
+    adaptationStatus: ensureString(source.adaptationStatus),
+    abilityMatch: ensureString(source.abilityMatch),
+    proposedRole: ensureString(source.proposedRole),
+  };
+}
+
+function normalizeStaffIssue(issue, index = 0) {
+  const source = ensureObject(issue, {});
+  return {
+    id: ensureString(source.id) || `staff-issue-${index + 1}-${crypto.randomUUID()}`,
+    date: ensureString(source.date),
+    type: ensureString(source.type),
+    description: ensureString(source.description),
+    impact: ensureString(source.impact),
+    resolution: ensureString(source.resolution),
+    performanceImpact: ensureString(source.performanceImpact),
+  };
+}
+
 function inferScheduleType(payload) {
   const direct = ensureString(payload.scheduleType);
   if (direct) return direct;
@@ -6236,12 +7148,51 @@ function inferScheduleType(payload) {
   return "monitoring";
 }
 
+function dateFromWeekStart(weekStart, offset) {
+  const base = ensureString(weekStart);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(base)) {
+    return "";
+  }
+  const date = new Date(`${base}T00:00:00`);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+  date.setDate(date.getDate() + offset);
+  return date.toISOString().slice(0, 10);
+}
+
+function inferWeekdayLabel(dateText, index = 0) {
+  const labels = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+  const date = new Date(`${ensureString(dateText)}T00:00:00`);
+  if (!Number.isNaN(date.getTime())) {
+    return labels[date.getDay()];
+  }
+  return ["周一", "周二", "周三", "周四", "周五", "周六", "周日"][index % 7];
+}
+
+function defaultShiftTemplates() {
+  return [
+    { id: "early_late_1", name: "早晚班 1", shiftType: "earlyLate", time: "07:00-09:00 / 18:00-22:00" },
+    { id: "early_late_2", name: "早晚班 2", shiftType: "earlyLate", time: "07:00-09:00 / 18:00-22:00" },
+    { id: "early_late_3", name: "早晚班 3", shiftType: "earlyLate", time: "07:00-09:00 / 18:00-22:00" },
+    { id: "day_1", name: "白班 1", shiftType: "day", time: "09:00-18:00" },
+    { id: "day_2", name: "白班 2", shiftType: "day", time: "09:00-18:00" },
+    { id: "day_3", name: "白班 3", shiftType: "day", time: "09:00-18:00" },
+    { id: "day_4", name: "白班 4", shiftType: "day", time: "09:00-18:00" },
+    { id: "day_5", name: "白班 5", shiftType: "day", time: "09:00-18:00" },
+  ];
+}
+
 function normalizeScheduleShift(shift, index = 0) {
   const source = ensureObject(shift, {});
   return {
     id: ensureString(source.id) || `shift-${index + 1}-${crypto.randomUUID()}`,
+    name: ensureString(source.name),
+    shiftType: ensureString(source.shiftType),
     time: ensureString(source.time),
-    staff: ensureString(source.staff),
+    staff: ensureString(source.staff ?? source.staffName),
+    staffId: ensureString(source.staffId),
+    staffName: ensureString(source.staffName ?? source.staff),
     role: ensureString(source.role),
     notes: ensureString(source.notes),
   };
@@ -6253,10 +7204,48 @@ function normalizeScheduleDay(day, index = 0) {
   return {
     id: ensureString(source.id) || `day-${index + 1}-${crypto.randomUUID()}`,
     date: ensureString(source.date),
-    dayName: ensureString(source.dayName),
+    dayName: ensureString(source.dayName) || inferWeekdayLabel(source.date, index),
     handoverNotes: ensureString(source.handoverNotes),
     shifts: shifts.length ? shifts : [normalizeScheduleShift({}, 0)],
   };
+}
+
+function createDefaultScheduleDays(weekStart = "") {
+  const templates = defaultShiftTemplates();
+  return Array.from({ length: 7 }, (_, dayIndex) => {
+    const date = dateFromWeekStart(weekStart, dayIndex);
+    return {
+      id: `day-${dayIndex + 1}-${crypto.randomUUID()}`,
+      date,
+      dayName: inferWeekdayLabel(date, dayIndex),
+      handoverNotes: "",
+      shifts: templates.map((template, shiftIndex) => ({
+        id: `${template.id}-${crypto.randomUUID()}`,
+        name: template.name,
+        shiftType: template.shiftType,
+        time: template.time,
+        staff: "",
+        staffId: "",
+        staffName: "",
+        role: "",
+        notes: "",
+      })),
+    };
+  });
+}
+
+function normalizeScheduleDays(payload) {
+  const directDays = ensureArray(payload.days);
+  if (directDays.length) {
+    return directDays.map((item, index) => normalizeScheduleDay(item, index));
+  }
+
+  const legacyDays = ensureArray(payload.shifts);
+  if (legacyDays.length) {
+    return legacyDays.map((item, index) => normalizeScheduleDay(item, index));
+  }
+
+  return createDefaultScheduleDays(payload.weekStart);
 }
 
 function shapePrRecord(kind, payload, options = {}) {
@@ -6281,15 +7270,26 @@ function shapePrRecord(kind, payload, options = {}) {
     merged.type = ensureString(merged.type, "service") || "service";
     merged.status = ensureString(merged.status, "active") || "active";
     merged.priceCode = ensureString(merged.priceCode);
+    merged.quoteFileIds = normalizeFileIdArray(merged.quoteFileIds);
+    merged.library = normalizeProductLibrary({
+      ...merged.library,
+      quoteFileIds: merged.library?.quoteFileIds ?? merged.quoteFileIds,
+    });
     merged.mainFunctions = normalizeStringArray(
       merged.mainFunctions,
       ensureString(merged.description) ? [ensureString(merged.description)] : [],
     );
     merged.price = normalizePrice(merged.price, merged.priceCode);
+    merged.quoteHistory = ensureArray(merged.quoteHistory).map((item, index) =>
+      normalizeQuoteHistoryEntry(item, index),
+    );
     merged.description = ensureString(
       merged.description,
       merged.mainFunctions.length ? merged.mainFunctions.join("、") : "",
     );
+    merged.salesIssues = ensureArray(merged.salesIssues)
+      .map((item, index) => normalizeSalesIssue(item, index))
+      .filter((item) => item.title || item.scenario || item.solution || item.customerId || item.owner);
   }
 
   if (kind === "customers") {
@@ -6307,9 +7307,27 @@ function shapePrRecord(kind, payload, options = {}) {
     merged.products = normalizeStringArray(merged.products, []);
     merged.status = ensureString(merged.status, merged.isTrial ? "trial" : "active") || "active";
     merged.isTrial = Boolean(merged.isTrial);
+    merged.owner = ensureString(merged.owner);
+    merged.contactName = ensureString(merged.contactName ?? merged.contact);
+    merged.contactPhone = ensureString(merged.contactPhone ?? merged.phone);
     merged.followUpRecords = normalizedFollowUps;
     merged.followUp = normalizedFollowUps[0] || normalizeFollowUpRecord({}, 0);
     merged.renewalIntent = inferRenewalIntent(merged, normalizedFollowUps);
+    const explicitRelations = ensureArray(merged.productRelations);
+    const legacyRelations = merged.products.map((productId, index) => ({
+      productId,
+      lifecycleStatus: merged.status,
+      usageStatus: normalizeUsageStatus("", merged.isTrial),
+      trialEnd: merged.trialEndDate,
+      renewalIntent: merged.renewalIntent,
+      id: `legacy-relation-${index + 1}-${productId}`,
+    }));
+    merged.productRelations = (explicitRelations.length ? explicitRelations : legacyRelations)
+      .map((item, index) => normalizeProductRelation(item, index))
+      .filter((item) => item.productId);
+    merged.contracts = ensureArray(merged.contracts)
+      .map((item, index) => normalizeContract(item, index))
+      .filter((item) => item.productIds.length || item.startDate || item.endDate || item.amount != null || item.serviceItems.length);
   }
 
   if (kind === "staff") {
@@ -6317,8 +7335,17 @@ function shapePrRecord(kind, payload, options = {}) {
     merged.position = ensureString(merged.position);
     merged.department = ensureString(merged.department);
     merged.entryDate = ensureString(merged.entryDate);
+    merged.probationDate = ensureString(merged.probationDate);
     merged.status = ensureString(merged.status, "active") || "active";
+    merged.strengths = normalizeStringArray(merged.strengths, []);
+    merged.focusAreas = normalizeStringArray(merged.focusAreas, []);
+    merged.capableModules = normalizeStringArray(merged.capableModules, []);
     merged.workStatus = normalizeWorkStatus(merged.workStatus);
+    merged.direction = normalizeStaffDirection(merged.direction);
+    merged.onboarding = normalizeStaffOnboarding(merged.onboarding);
+    merged.issues = ensureArray(merged.issues)
+      .map((item, index) => normalizeStaffIssue(item, index))
+      .filter((item) => item.date || item.type || item.description || item.impact || item.resolution);
     merged.performance = {
       month: ensureString(performance.month),
       score: Number.isFinite(Number(performance.score)) ? Number(performance.score) : 0,
@@ -6356,10 +7383,21 @@ function shapePrRecord(kind, payload, options = {}) {
     }
     merged.weekEnd = ensureString(merged.weekEnd);
     merged.summary = ensureString(merged.summary);
-    merged.shifts = ensureArray(merged.shifts).map((item, index) => normalizeScheduleDay(item, index));
-    if (!merged.shifts.length) {
-      merged.shifts = [normalizeScheduleDay({}, 0)];
-    }
+    merged.days = normalizeScheduleDays(merged);
+    merged.shifts = merged.days;
+    merged.warnings = ensureArray(merged.warnings)
+      .map((item, index) => ({
+        id: ensureString(item?.id) || `warning-${index + 1}-${crypto.randomUUID()}`,
+        type: ensureString(item?.type ?? item?.rule),
+        rule: ensureString(item?.rule ?? item?.type),
+        message: ensureString(item?.message ?? item?.text),
+        staffId: ensureString(item?.staffId),
+        staffName: ensureString(item?.staffName),
+        date: ensureString(item?.date),
+        count: Number.isFinite(Number(item?.count)) ? Number(item.count) : 0,
+        severity: ensureString(item?.severity, "info") || "info",
+      }))
+      .filter((item) => item.type || item.rule || item.message || item.staffId || item.date);
   }
 
   merged.id = ensureString(existing?.id ?? merged.id) || `${config.idPrefix}-${crypto.randomUUID()}`;
@@ -6505,11 +7543,403 @@ function extractScheduleItems(body) {
     return [body.schedule];
   }
 
-  if (body && typeof body === "object" && !Array.isArray(body) && (body.weekStart || body.weekEnd || body.shifts)) {
+  if (body && typeof body === "object" && !Array.isArray(body) && (body.weekStart || body.weekEnd || body.days || body.shifts)) {
     return [body];
   }
 
   return null;
+}
+
+function csvEscape(value) {
+  const text = ensureString(value);
+  if (/[",\r\n]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+function scheduleExportRows(schedule) {
+  const days = ensureArray(schedule?.days).length ? ensureArray(schedule.days) : ensureArray(schedule?.shifts);
+  const rows = [["日期", "班次名称", "班次类型", "值班人", "职责", "备注"]];
+  for (const day of days) {
+    const shifts = ensureArray(day?.shifts);
+    for (const shift of shifts) {
+      rows.push([
+        ensureString(day?.date),
+        ensureString(shift?.name || shift?.time),
+        ensureString(shift?.shiftType),
+        ensureString(shift?.staffName || shift?.staff),
+        ensureString(shift?.role),
+        ensureString(shift?.notes || day?.handoverNotes),
+      ]);
+    }
+  }
+  return rows;
+}
+
+function scheduleRowsToCsv(rows) {
+  return `\uFEFF${rows.map((row) => row.map(csvEscape).join(",")).join("\r\n")}\r\n`;
+}
+
+function normalizeMonth(value) {
+  const text = ensureString(value);
+  return /^\d{4}-\d{2}$/.test(text) ? text : new Date().toISOString().slice(0, 7);
+}
+
+function toFiniteNumber(value, fallback = 0) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : fallback;
+}
+
+function countLegalWorkDays(month) {
+  const normalized = normalizeMonth(month);
+  const [year, monthNumber] = normalized.split("-").map((item) => Number(item));
+  const date = new Date(Date.UTC(year, monthNumber - 1, 1));
+  let count = 0;
+  while (date.getUTCMonth() === monthNumber - 1) {
+    const day = date.getUTCDay();
+    if (day !== 0 && day !== 6) count += 1;
+    date.setUTCDate(date.getUTCDate() + 1);
+  }
+  return count;
+}
+
+async function attendanceReportsPath() {
+  const targetDir = await ensurePrManagementDir();
+  return path.join(targetDir, attendanceReportsFileName);
+}
+
+function normalizeAttendanceRow(row, context = {}) {
+  const source = ensureObject(row, {});
+  const legalWorkDays = toFiniteNumber(source.legalWorkDays, context.legalWorkDays || 0);
+  const scheduledDays = toFiniteNumber(source.scheduledDays, 0);
+  const actualDays = toFiniteNumber(source.actualDays, scheduledDays);
+  return {
+    id: ensureString(source.id) || `attendance-row-${ensureString(source.staffId) || context.index || 0}`,
+    staffId: ensureString(source.staffId),
+    name: ensureString(source.name),
+    position: ensureString(source.position),
+    scheduledDays,
+    scheduledShifts: toFiniteNumber(source.scheduledShifts, 0),
+    actualDays,
+    restDays: Math.max(0, toFiniteNumber(source.restDays, legalWorkDays - actualDays)),
+    legalWorkDays,
+    lateCount: toFiniteNumber(source.lateCount, 0),
+    absenceCount: toFiniteNumber(source.absenceCount, 0),
+    leaveDays: toFiniteNumber(source.leaveDays, 0),
+    notes: ensureString(source.notes),
+  };
+}
+
+function normalizeAttendanceReport(report) {
+  const source = ensureObject(report, {});
+  const month = normalizeMonth(source.month);
+  const legalWorkDays = toFiniteNumber(source.legalWorkDays, countLegalWorkDays(month));
+  const rows = ensureArray(source.rows).map((row, index) => normalizeAttendanceRow(row, { legalWorkDays, index }));
+  const now = new Date().toISOString();
+  return {
+    id: ensureString(source.id) || `attendance-${month}`,
+    month,
+    legalWorkDays,
+    generatedAt: ensureString(source.generatedAt) || now,
+    updatedAt: ensureString(source.updatedAt) || now,
+    rows,
+  };
+}
+
+async function readAttendanceReports() {
+  const filePath = await attendanceReportsPath();
+  try {
+    const raw = await fs.readFile(filePath, "utf-8");
+    const parsed = JSON.parse(raw);
+    const reports = ensureArray(parsed?.reports).map((item) => normalizeAttendanceReport(item));
+    return {
+      reports,
+      lastUpdated: ensureString(parsed?.lastUpdated),
+    };
+  } catch (error) {
+    if (error?.code === "ENOENT") {
+      return { reports: [], lastUpdated: null };
+    }
+    throw error;
+  }
+}
+
+async function writeAttendanceReports(reports) {
+  const filePath = await attendanceReportsPath();
+  const payload = {
+    reports: ensureArray(reports).map((item) => ({
+      ...normalizeAttendanceReport(item),
+      updatedAt: new Date().toISOString(),
+    })),
+    lastUpdated: new Date().toISOString(),
+  };
+  await fs.writeFile(filePath, JSON.stringify(payload, null, 2), "utf-8");
+  return payload;
+}
+
+function monthMatchesDate(dateText, month) {
+  return ensureString(dateText).startsWith(`${normalizeMonth(month)}-`);
+}
+
+function collectScheduledStatsForStaff(staff, schedules, month) {
+  const dates = new Set();
+  let scheduledShifts = 0;
+  const staffId = ensureString(staff?.id);
+  const staffName = ensureString(staff?.name);
+  for (const schedule of ensureArray(schedules)) {
+    const days = ensureArray(schedule?.days).length ? ensureArray(schedule.days) : ensureArray(schedule?.shifts);
+    for (const day of days) {
+      if (!monthMatchesDate(day?.date, month)) continue;
+      for (const shift of ensureArray(day?.shifts)) {
+        const shiftStaffId = ensureString(shift?.staffId);
+        const shiftStaffName = ensureString(shift?.staffName || shift?.staff);
+        if ((staffId && shiftStaffId === staffId) || (staffName && shiftStaffName === staffName)) {
+          dates.add(ensureString(day.date));
+          scheduledShifts += 1;
+        }
+      }
+    }
+  }
+  return { scheduledDays: dates.size, scheduledShifts };
+}
+
+function generateAttendanceReportFromData({ month, staff, schedules, existingReport }) {
+  const normalizedMonth = normalizeMonth(month);
+  const legalWorkDays = countLegalWorkDays(normalizedMonth);
+  const existingRows = new Map(ensureArray(existingReport?.rows).map((row) => [ensureString(row.staffId) || ensureString(row.name), row]));
+  const rows = ensureArray(staff).map((member, index) => {
+    const key = ensureString(member?.id) || ensureString(member?.name);
+    const existing = existingRows.get(key) || {};
+    const scheduled = collectScheduledStatsForStaff(member, schedules, normalizedMonth);
+    const memberAttendance = ensureObject(member?.attendance, {});
+    const sameMonth = ensureString(memberAttendance.month) === normalizedMonth;
+    const fallbackActual = sameMonth ? toFiniteNumber(memberAttendance.actualDays, scheduled.scheduledDays) : scheduled.scheduledDays;
+    return normalizeAttendanceRow({
+      ...existing,
+      id: ensureString(existing.id) || `attendance-${normalizedMonth}-${key || index}`,
+      staffId: ensureString(member?.id),
+      name: ensureString(member?.name),
+      position: ensureString(member?.position),
+      scheduledDays: scheduled.scheduledDays,
+      scheduledShifts: scheduled.scheduledShifts,
+      actualDays: existing.actualDays ?? fallbackActual,
+      restDays: existing.restDays ?? Math.max(0, legalWorkDays - fallbackActual),
+      legalWorkDays,
+      lateCount: existing.lateCount ?? (sameMonth ? memberAttendance.lateCount : 0),
+      absenceCount: existing.absenceCount ?? (sameMonth ? memberAttendance.absenceCount : 0),
+      leaveDays: existing.leaveDays ?? (sameMonth ? memberAttendance.leaveDays : 0),
+      notes: existing.notes,
+    }, { legalWorkDays, index });
+  });
+  return normalizeAttendanceReport({
+    ...(existingReport || {}),
+    id: `attendance-${normalizedMonth}`,
+    month: normalizedMonth,
+    legalWorkDays,
+    generatedAt: existingReport?.generatedAt || new Date().toISOString(),
+    rows,
+  });
+}
+
+async function handleAttendanceGet(req, res) {
+  const month = normalizeMonth(req.query?.month);
+  const payload = await readAttendanceReports();
+  const report = payload.reports.find((item) => item.month === month) || null;
+  res.json({ ok: true, data: { report, lastUpdated: payload.lastUpdated }, report, lastUpdated: payload.lastUpdated });
+}
+
+async function handleAttendanceGenerate(req, res) {
+  const month = normalizeMonth(req.body?.month || req.query?.month);
+  const [attendancePayload, staffPayload, schedulePayload] = await Promise.all([
+    readAttendanceReports(),
+    readPrCollection("staff"),
+    readPrCollection("schedule"),
+  ]);
+  const existingReport = attendancePayload.reports.find((item) => item.month === month) || null;
+  const report = generateAttendanceReportFromData({
+    month,
+    staff: staffPayload.staff || staffPayload.items || [],
+    schedules: schedulePayload.schedules || [],
+    existingReport,
+  });
+  const reports = [report, ...attendancePayload.reports.filter((item) => item.month !== month)];
+  const nextPayload = await writeAttendanceReports(reports);
+  res.status(201).json({ ok: true, data: { report, lastUpdated: nextPayload.lastUpdated }, report, lastUpdated: nextPayload.lastUpdated });
+}
+
+async function handleAttendanceSave(req, res) {
+  const report = normalizeAttendanceReport(req.body?.report || req.body);
+  const payload = await readAttendanceReports();
+  const reports = [report, ...payload.reports.filter((item) => item.month !== report.month)];
+  const nextPayload = await writeAttendanceReports(reports);
+  res.json({ ok: true, data: { report, lastUpdated: nextPayload.lastUpdated }, report, lastUpdated: nextPayload.lastUpdated });
+}
+
+async function handleScheduleExport(req, res) {
+  const weekStart = ensureString(req.query?.weekStart);
+  const scheduleType = ensureString(req.query?.type, "monitoring") || "monitoring";
+  if (!weekStart) {
+    throw createHttpError(400, "weekStart is required");
+  }
+
+  const payload = await readPrCollection("schedule");
+  const schedules = ensureArray(payload.schedules);
+  const target = schedules.find((item) => (
+    ensureString(item?.weekStart) === weekStart
+    && ensureString(item?.scheduleType, "monitoring") === scheduleType
+  ));
+  if (!target) {
+    throw createHttpError(404, "schedule not found");
+  }
+
+  const csv = scheduleRowsToCsv(scheduleExportRows(target));
+  const safeType = scheduleType === "operations" ? "operations" : "monitoring";
+  const fileName = `${safeType}-schedule-${weekStart}.csv`;
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`);
+  res.send(csv);
+}
+
+function normalizeDateKey(value) {
+  const text = ensureString(value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    return "";
+  }
+  const date = new Date(`${text}T00:00:00`);
+  return Number.isNaN(date.getTime()) ? "" : text;
+}
+
+function isWeekendDate(value) {
+  const dateKey = normalizeDateKey(value);
+  if (!dateKey) return false;
+  const date = new Date(`${dateKey}T00:00:00`);
+  const day = date.getDay();
+  return day === 0 || day === 6;
+}
+
+function collectShiftStaffKeys(shift) {
+  const keys = [];
+  const staffId = ensureString(shift?.staffId);
+  const staffName = ensureString(shift?.staffName || shift?.staff);
+  if (staffId) keys.push(`id:${staffId}`);
+  if (staffName) keys.push(`name:${staffName}`);
+  return keys;
+}
+
+function buildHolidayRotationRecommendation({ staff = [], schedules = [], scheduleType = "monitoring", holidayDates = [] }) {
+  const normalizedType = scheduleType === "operations" ? "operations" : "monitoring";
+  const targetDates = [...new Set(ensureArray(holidayDates).map(normalizeDateKey).filter(Boolean))];
+  const activeStaff = ensureArray(staff).filter((member) => ensureString(member?.status, "active") !== "inactive");
+  const stats = new Map();
+
+  activeStaff.forEach((member) => {
+    const staffId = ensureString(member?.id);
+    const staffName = ensureString(member?.name) || "未命名成员";
+    const entry = {
+      staffId,
+      staffName,
+      dutyCount: 0,
+      restCount: 0,
+      lastDutyDate: "",
+      score: 0,
+      reason: "",
+    };
+    if (staffId) stats.set(`id:${staffId}`, entry);
+    if (staffName) stats.set(`name:${staffName}`, entry);
+  });
+
+  const uniqueEntries = [...new Set(stats.values())];
+  const targetDateSet = new Set(targetDates);
+  let holidaySlots = 0;
+
+  for (const schedule of ensureArray(schedules)) {
+    if (ensureString(schedule?.scheduleType, "monitoring") !== normalizedType) continue;
+    const days = ensureArray(schedule?.days).length ? ensureArray(schedule.days) : ensureArray(schedule?.shifts);
+    for (const day of days) {
+      const dateKey = normalizeDateKey(day?.date);
+      const isHoliday = targetDateSet.has(dateKey) || isWeekendDate(dateKey);
+      if (!isHoliday) continue;
+
+      holidaySlots += 1;
+      const assigned = new Set();
+      for (const shift of ensureArray(day?.shifts)) {
+        for (const key of collectShiftStaffKeys(shift)) {
+          const entry = stats.get(key);
+          if (!entry || assigned.has(entry)) continue;
+          assigned.add(entry);
+          entry.dutyCount += 1;
+          if (!entry.lastDutyDate || dateKey > entry.lastDutyDate) {
+            entry.lastDutyDate = dateKey;
+          }
+        }
+      }
+
+      uniqueEntries.forEach((entry) => {
+        if (!assigned.has(entry)) {
+          entry.restCount += 1;
+        }
+      });
+    }
+  }
+
+  const candidates = uniqueEntries
+    .map((entry) => {
+      const score = entry.dutyCount * 10 - entry.restCount;
+      return {
+        ...entry,
+        score,
+        reason: entry.dutyCount === 0
+          ? `历史节假日未安排值班，优先补充一次值班机会。`
+          : `历史节假日值班 ${entry.dutyCount} 次、休息 ${entry.restCount} 次，按少值班优先排序。`,
+      };
+    })
+    .sort((left, right) => left.score - right.score || left.dutyCount - right.dutyCount || right.restCount - left.restCount || left.staffName.localeCompare(right.staffName, "zh-CN"))
+    .slice(0, 8);
+
+  const dailyRecommendations = targetDates.map((dateKey, index) => {
+    const candidate = candidates[index % Math.max(candidates.length, 1)] || null;
+    return {
+      date: dateKey,
+      staffId: candidate?.staffId || "",
+      staffName: candidate?.staffName || "",
+      reason: candidate
+        ? `${candidate.staffName} 当前轮换分最低，适合安排 ${dateKey} 节假日值班。`
+        : "暂无可推荐成员，请先维护运营成员名单。",
+    };
+  });
+
+  return {
+    scheduleType: normalizedType,
+    holidayDates: targetDates,
+    holidaySlots,
+    generatedAt: new Date().toISOString(),
+    summary: candidates.length
+      ? `已参考 ${holidaySlots} 个历史节假日/周末排班日，按“少值班、多休息优先”生成建议。`
+      : "暂无可用成员，无法生成轮换建议。",
+    candidates,
+    dailyRecommendations,
+  };
+}
+
+async function handleHolidayRotation(req, res) {
+  const scheduleType = ensureString(req.body?.scheduleType || req.query?.type, "monitoring") || "monitoring";
+  const holidayDates = ensureArray(req.body?.holidayDates || req.query?.holidayDates)
+    .flatMap((item) => splitLooseStringList(item))
+    .map(normalizeDateKey)
+    .filter(Boolean);
+  const [staffPayload, schedulePayload] = await Promise.all([
+    readPrCollection("staff"),
+    readPrCollection("schedule"),
+  ]);
+  const recommendation = buildHolidayRotationRecommendation({
+    staff: staffPayload.staff || staffPayload.items || [],
+    schedules: schedulePayload.schedules || [],
+    scheduleType,
+    holidayDates,
+  });
+  res.json({ ok: true, data: recommendation, recommendation });
 }
 
 app.get("/api/pr/products", async (req, res) => {
@@ -6611,6 +8041,46 @@ app.delete("/api/pr/staff/:id", async (req, res) => {
 app.get("/api/pr/schedule", async (req, res) => {
   try {
     await handlePrCollectionGet("schedule", res);
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.get("/api/pr/schedule/export", async (req, res) => {
+  try {
+    await handleScheduleExport(req, res);
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.post("/api/pr/schedule/holiday-rotation", async (req, res) => {
+  try {
+    await handleHolidayRotation(req, res);
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.get("/api/pr/attendance", async (req, res) => {
+  try {
+    await handleAttendanceGet(req, res);
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.post("/api/pr/attendance", async (req, res) => {
+  try {
+    await handleAttendanceSave(req, res);
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.post("/api/pr/attendance/generate", async (req, res) => {
+  try {
+    await handleAttendanceGenerate(req, res);
   } catch (err) {
     res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
   }

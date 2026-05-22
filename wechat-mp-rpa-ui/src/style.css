@@ -392,8 +392,23 @@ body.scene-operation .file-row:hover {
   border-color: rgba(0, 0, 0, 0.06);
 }
 body.scene-operation .file-row--selected {
-  background: rgba(14, 203, 129, 0.06);
-  border-color: rgba(14, 203, 129, 0.15);
+  background: rgba(14, 203, 129, 0.18);
+  border-color: rgba(14, 203, 129, 0.45);
+  box-shadow: inset 3px 0 0 #0ab874;
+}
+body.scene-operation .file-row--selected:hover {
+  background: rgba(14, 203, 129, 0.24);
+  border-color: rgba(14, 203, 129, 0.55);
+}
+body.scene-operation .file-checkbox--checked {
+  background: #0ab874;
+  border-color: #0ab874;
+  box-shadow: 0 0 0 3px rgba(14, 203, 129, 0.2);
+}
+body.scene-operation .file-selected-badge {
+  color: #047857;
+  background: rgba(14, 203, 129, 0.18);
+  border-color: rgba(14, 203, 129, 0.5);
 }
 body.scene-operation .file-type-icon {
   background: rgba(0, 0, 0, 0.03);

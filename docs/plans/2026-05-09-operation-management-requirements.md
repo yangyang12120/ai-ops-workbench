@@ -862,6 +862,47 @@ Only start after P0 and P1 are accepted.
 
 ---
 
+## 9bis. Next Increment (locked 2026-05-17)
+
+Audited gaps recorded in `task-reports/2026-05-17-requirements-gap-audit.md`. The user has approved the following P0 sequence as the next increment, executed in order:
+
+1. **A05 quote versioning** — extend product `price` to `{amount, currency, billingCycle, note, version, validFrom, validUntil}`; backend `shapePrRecord` adds defaults; UI shows current version + history rows. Backend file: `backend/server.mjs`. Frontend file: `wechat-mp-rpa-ui/src/components/scene-operation/PrManagementWorkbench.vue`.
+2. **B05 contract service items multi-row** — frontend currently edits only `serviceItems[0]`; switch to add/remove rows. Same workbench file.
+3. **A04 customer-facing intro export** — add `导出客户版介绍` action that produces a markdown/plain text snippet from `mainFunctions` + `price.note`. No new backend route required for MVP (client-side compose + clipboard).
+4. **A09 usage frequency 5-tier** — extend `usageStatusOptions` to: `notProvisioned`, `provisionedUnused`, `lowUsage`, `normalUsage`, `highUsage`. Map old values (`unknown`/`trial`/`active`/`using`) at normalize time so existing JSON survives.
+5. **E04 archive AI summary persistence** — add `POST /api/archive/summarize` reusing the configured AI client, persist `summary`/`keywords` into the existing `archive-index.json`, surface a `生成摘要` button in `wechat-mp-rpa-ui/src/components/FilesView.vue` and show "已生成" pill after refresh.
+6. **F01 hero compression** — `wechat-mp-rpa-ui/src/components/scene-operation/DashboardOperation.vue` first viewport must show task counts + product-customer matrix summary + monitoring warnings without scrolling on 1920x1080. ParticleField/SentimentTerrain/CustomerForceGraph remain available behind a "查看 3D 态势" toggle.
+
+Constraints:
+
+- One commit per increment, message prefix matches existing style (`feat:` / `chore:` / `docs:`).
+- Each increment runs the verification block in section 10 before commit.
+- Do not start increment N+1 if increment N has not pushed cleanly to `origin/master`.
+
+### D10 split decision
+
+Operations workbench keeps a single page key `monitoring`. The split is implemented as **internal tabs inside `PrManagementWorkbench.vue`**, not new sidebar entries. Tabs:
+
+- 监测排班 (existing schedule + warnings)
+- 考勤报表 (existing attendance, lifted out of `monitoring` mixed view)
+- 人员档案 (existing staff cards)
+- 问题统计 (existing `staff.issues` aggregated)
+
+Reasons: avoids touching `stores/workspace.js` page-key contract; preserves existing routes; lets the user collapse decorative copy without renaming sidebar labels again.
+
+### F03 top-category coverage
+
+DashboardOperation top categories must include all five: 任务看板 / 产品管理 / 客户管理 / 监测管理 / 危机响应. `CrisisRadar.vue` already exists; the dashboard category card routes to it via existing `activePage = 'crisis-radar'` (verify the page key in `stores/workspace.js` before wiring).
+
+### Excluded from this increment
+
+- B08-B11 (sales analytics/funnel) — deferred to a separate analytics phase to avoid mixing data-shape changes with UI work.
+- C01/C08/C10 schedule UX polish — bundled in Phase 5 follow-up.
+- D01 cron + D03 Excel attendance import — needs ops decision on schedule storage location, deferred.
+- All G-series UI polish except those that fall out naturally from F01.
+
+---
+
 ## 10. Final Verification Before Release
 
 Run these after each phase:

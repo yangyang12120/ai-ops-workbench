@@ -24,6 +24,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const fileModuleFilter = ref('')
   const fileTagFilter = ref('')
   const fileSearchQuery = ref('')
+  const archiveSummaryPendingId = ref('')
   const codxInstruction = ref('')
   const codxProcessing = ref(false)
   const codxResult = ref(null)
@@ -282,6 +283,50 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return { success, fail, files: uploadedFiles }
   }
 
+  async function summarizeArchiveFile(file) {
+    if (!file?.id || archiveSummaryPendingId.value) return null
+    archiveSummaryPendingId.value = file.id
+    try {
+      const res = await fetch('/api/archive/summarize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          fileId: file.id,
+          file: {
+            id: file.id,
+            name: file.name,
+            url: file.url,
+            module: file.module,
+            relatedObjectType: file.relatedObjectType,
+            relatedObjectId: file.relatedObjectId,
+            tags: file.tags,
+          },
+        }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok || json.ok === false) {
+        throw new Error(json.error || '摘要生成失败')
+      }
+      const indexItem = json.data?.indexItem || {}
+      files.value = files.value.map((item) => (
+        item.id === file.id
+          ? {
+            ...item,
+            summary: json.data?.summary || indexItem.summary || item.summary,
+            archiveSummary: json.data?.summary || indexItem.summary || item.archiveSummary,
+            keywords: json.data?.keywords || indexItem.keywords || item.keywords,
+            indexStatus: indexItem.indexStatus || item.indexStatus,
+            indexedAt: indexItem.indexedAt || item.indexedAt,
+          }
+          : item
+      ))
+      return json.data
+    } finally {
+      archiveSummaryPendingId.value = ''
+    }
+  }
+
   function setFileTypeFilter(type) {
     fileTypeFilter.value = type
     selectedFileIds.value = new Set()
@@ -436,6 +481,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     fileModuleFilter,
     fileTagFilter,
     fileSearchQuery,
+    archiveSummaryPendingId,
     codxInstruction,
     codxProcessing,
     codxResult,
@@ -470,6 +516,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     deleteFile,
     deleteSelected,
     uploadFiles,
+    summarizeArchiveFile,
     setFileTypeFilter,
     setFileModuleFilter,
     setFileTagFilter,

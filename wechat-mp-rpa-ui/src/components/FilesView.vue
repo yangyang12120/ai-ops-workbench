@@ -161,6 +161,21 @@ async function copyArchiveSnippet(item) {
   setTimeout(() => { uploadResult.value = null }, 2500)
 }
 
+async function summarizeArchiveFile(file) {
+  if (!isArchiveLibrary.value) return
+  try {
+    const result = await ws.summarizeArchiveFile(file)
+    uploadResult.value = {
+      type: 'success',
+      text: result?.model === 'local-fallback' ? '已生成本地摘要并写入档案索引' : 'AI 摘要已生成并写入档案索引',
+    }
+  } catch (error) {
+    uploadResult.value = { type: 'error', text: error.message || '摘要生成失败' }
+  } finally {
+    setTimeout(() => { uploadResult.value = null }, 3000)
+  }
+}
+
 function serializeRefineVariant(title, variant) {
   if (!variant) return ''
   const lines = [`# ${variant.title || title}`]
@@ -276,9 +291,10 @@ watch(
         <div class="flex items-center gap-2">
           <span
             v-if="ws.hasSelection"
-            class="meta-pill !bg-yellow-500/10 !text-yellow-400 !border-yellow-500/20"
+            class="meta-pill files-selected-pill"
           >
-            {{ ws.selectedCount }} 已选
+            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
+            已选 <strong>{{ ws.selectedCount }}</strong> 项
           </span>
 
           <button
@@ -452,8 +468,28 @@ watch(
               {{ documentRefineLoading ? '生成中...' : '生成精炼' }}
             </button>
           </div>
-          <p class="archive-search-meta">
-            当前文件：{{ selectedRefineFile?.name || '请先在下方文件列表选择一个文件' }}
+          <p class="archive-search-meta archive-refine-current">
+            <template v-if="!ws.selectedFiles?.length">
+              <span class="archive-refine-current__hint">请先在下方文件列表选择一个文件</span>
+            </template>
+            <template v-else-if="ws.selectedFiles.length === 1">
+              当前文件：<strong>{{ ws.selectedFiles[0].name }}</strong>
+            </template>
+            <template v-else>
+              <span class="archive-refine-current__lead">已选 {{ ws.selectedFiles.length }} 个文件，将对第 1 个生成精炼：</span>
+              <span class="archive-refine-current__list">
+                <span
+                  v-for="(file, idx) in ws.selectedFiles"
+                  :key="file.id"
+                  class="archive-refine-current__item"
+                  :class="{ 'archive-refine-current__item--target': idx === 0 }"
+                  :title="file.name"
+                >
+                  <span v-if="idx === 0" class="archive-refine-current__dot" />
+                  {{ file.name }}
+                </span>
+              </span>
+            </template>
           </p>
           <div v-if="documentRefineResult?.variants" class="document-refine-grid">
             <article class="document-refine-card">
@@ -513,7 +549,7 @@ watch(
         <button class="btn-ghost-sm" @click="ws.clearFileFilters()">清空筛选</button>
       </section>
 
-      <FileListPanel @preview="openFilePreview" @view="openFileViewer" />
+      <FileListPanel @preview="openFilePreview" @view="openFileViewer" @summarize="summarizeArchiveFile" />
     </GlassCard>
 
     <ImmersivePreview
@@ -594,6 +630,64 @@ watch(
 .archive-search-meta {
   color: var(--text-secondary);
   font-size: 13px;
+}
+
+/* "当前文件"区域：单选/多选自适应展示 */
+.archive-refine-current {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.archive-refine-current strong {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+.archive-refine-current__hint {
+  color: var(--text-tertiary);
+  font-style: italic;
+}
+.archive-refine-current__lead {
+  color: var(--brand);
+  font-weight: 600;
+  font-size: 12px;
+}
+.archive-refine-current__list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 4px;
+}
+.archive-refine-current__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.archive-refine-current__item--target {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+.archive-refine-current__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand, #f0b90b);
+  box-shadow: 0 0 6px var(--brand-border);
+  flex-shrink: 0;
+}
+body.scene-operation .archive-refine-current__lead {
+  color: #047857;
+}
+body.scene-operation .archive-refine-current__dot {
+  background: #0ab874;
+  box-shadow: 0 0 0 3px rgba(14, 203, 129, 0.2);
 }
 
 .archive-toolbar__eyebrow {
@@ -909,6 +1003,31 @@ watch(
 body.scene-operation .upload-btn {
   background: var(--color-success);
   border-color: rgba(14, 203, 129, 0.3);
+}
+
+/* 顶部"已选 N 项" pill：高对比版，避免用户以为没选中 */
+.files-selected-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fcd535;
+  background: rgba(252, 213, 53, 0.18);
+  border: 1px solid rgba(252, 213, 53, 0.5);
+  box-shadow: 0 0 12px rgba(252, 213, 53, 0.25);
+}
+.files-selected-pill strong {
+  font-weight: 700;
+  font-size: 13px;
+}
+body.scene-operation .files-selected-pill {
+  color: #047857;
+  background: rgba(14, 203, 129, 0.16);
+  border-color: rgba(14, 203, 129, 0.45);
+  box-shadow: 0 0 0 3px rgba(14, 203, 129, 0.08);
 }
 
 body.scene-operation .upload-btn:hover:not(:disabled) {

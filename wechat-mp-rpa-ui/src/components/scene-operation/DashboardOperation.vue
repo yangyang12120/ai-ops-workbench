@@ -10,12 +10,12 @@ import SentimentTerrain from './SentimentTerrain.vue'
 import OpsBarField from './OpsBarField.vue'
 import { useAppStore } from '../../stores/app.js'
 import { useWorkspaceStore } from '../../stores/workspace.js'
-import { useCountUp } from '../../composables/useCountUp.js'
 import { loadOperationTaskSync, OPERATION_TASK_SYNC_EVENT } from '../../services/operationTaskSync.js'
 
 const store = useAppStore()
 const ws = useWorkspaceStore()
 const taskSyncPayload = ref(loadOperationTaskSync())
+const threeFoldOpen = ref(false)
 
 const greeting = computed(() => {
   const h = new Date().getHours()
@@ -25,10 +25,6 @@ const greeting = computed(() => {
   if (h < 18) return '下午好'
   return '晚上好'
 })
-
-const runningCount = useCountUp(computed(() => store.isRunning ? 1 : 0))
-const historyCount = useCountUp(computed(() => store.history?.length || 0))
-const fileCount = useCountUp(computed(() => ws.files.length))
 
 const operationStats = computed(() => {
   const runs = store.history || []
@@ -122,7 +118,6 @@ onBeforeUnmount(() => {
 <template>
   <div class="dashboard-op anim-fade-up">
     <section class="dashboard-op__hero op-compact-surface operation-ambient-surface operation-depth-surface">
-      <ParticleField />
       <div class="dashboard-op__hero-grid dashboard-op__hero-grid--compact">
         <div class="dashboard-op__hero-copy">
           <div class="dashboard-op__phase-label">
@@ -158,15 +153,15 @@ onBeforeUnmount(() => {
       <div class="dashboard-op__hero-stats">
         <div class="dashboard-op__stat-chip" :class="{ 'breathing-highlight': store.isRunning }">
           <span>运行中</span>
-          <strong>{{ runningCount.displayValue }}</strong>
+          <strong>{{ operationStats.active }}</strong>
         </div>
         <div class="dashboard-op__stat-chip">
           <span>历史任务</span>
-          <strong>{{ historyCount.displayValue }}</strong>
+          <strong>{{ store.history?.length || 0 }}</strong>
         </div>
         <div class="dashboard-op__stat-chip">
           <span>资料库</span>
-          <strong>{{ fileCount.displayValue }}</strong>
+          <strong>{{ operationStats.files }}</strong>
         </div>
       </div>
     </section>
@@ -210,10 +205,16 @@ onBeforeUnmount(() => {
           <p class="kicker">3D 态势复盘</p>
           <h2>三维态势视图</h2>
         </div>
-        <span class="meta-pill">下移展示 / 不阻塞首屏操作</span>
+        <button type="button" class="dashboard-op__fold-btn" @click="threeFoldOpen = !threeFoldOpen">
+          {{ threeFoldOpen ? '收起 3D 态势' : '查看 3D 态势' }}
+        </button>
       </div>
-      <div class="dashboard-op__situation-grid">
+      <p v-if="!threeFoldOpen" class="dashboard-op__fold-hint">
+        3D 关系图、运营地形和风险柱阵已折叠，首屏优先保留任务、客户、排班和 SOP 操作入口。
+      </p>
+      <div v-if="threeFoldOpen" class="dashboard-op__situation-grid">
         <GlassCard class="dashboard-op__force-card" :tilt="true">
+          <ParticleField />
           <CustomerForceGraph
             class="dashboard-op__force-graph"
             :nodes="radarNodes"
@@ -234,7 +235,7 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <section class="dashboard-op__analytics">
+    <section v-if="threeFoldOpen" class="dashboard-op__analytics">
       <GlassCard class="dashboard-op__terrain-card" :tilt="true">
         <div class="dashboard-op__section-head">
           <div>
@@ -308,7 +309,7 @@ onBeforeUnmount(() => {
 }
 
 .dashboard-op__hero.op-compact-surface {
-  padding: 22px 24px;
+  padding: 18px 22px;
   border-radius: 28px;
   box-shadow:
     0 16px 42px rgba(14, 203, 129, 0.08),
@@ -338,7 +339,7 @@ onBeforeUnmount(() => {
 }
 
 .dashboard-op__hero-grid--compact {
-  grid-template-columns: minmax(0, 0.95fr) minmax(420px, 1.05fr);
+  grid-template-columns: minmax(0, 0.74fr) minmax(520px, 1.26fr);
   align-items: stretch;
   gap: 18px;
 }
@@ -355,8 +356,8 @@ onBeforeUnmount(() => {
 
 .dashboard-op__hero-grid--compact .dashboard-op__hero-copy h1 {
   max-width: 540px;
-  margin-top: 10px;
-  font-size: clamp(28px, 3.4vw, 46px);
+  margin-top: 8px;
+  font-size: clamp(26px, 3vw, 40px);
   line-height: 1.02;
   letter-spacing: -0.055em;
 }
@@ -371,9 +372,9 @@ onBeforeUnmount(() => {
 
 .dashboard-op__hero-grid--compact .dashboard-op__hero-copy p:not(.kicker) {
   max-width: 560px;
-  margin-top: 10px;
+  margin-top: 8px;
   font-size: 14px;
-  line-height: 1.62;
+  line-height: 1.5;
 }
 
 .dashboard-op__hero-actions {
@@ -384,7 +385,7 @@ onBeforeUnmount(() => {
 }
 
 .dashboard-op__hero-grid--compact .dashboard-op__hero-actions {
-  margin-top: 16px;
+  margin-top: 12px;
 }
 
 .dashboard-op__phase-label {
@@ -449,14 +450,14 @@ onBeforeUnmount(() => {
 .dashboard-op__focus-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 
 .dashboard-op__focus-card {
   position: relative;
   overflow: hidden;
-  min-height: 118px;
-  padding: 14px;
+  min-height: 94px;
+  padding: 12px;
   border: 1px solid rgba(14, 203, 129, 0.14);
   border-radius: 20px;
   background:
@@ -489,15 +490,15 @@ onBeforeUnmount(() => {
 }
 
 .dashboard-op__focus-card strong {
-  margin-top: 8px;
+  margin-top: 6px;
   color: #101827;
-  font-size: 30px;
+  font-size: 26px;
   font-weight: 700;
   line-height: 1;
 }
 
 .dashboard-op__focus-card small {
-  margin-top: 10px;
+  margin-top: 7px;
   color: rgba(94, 102, 115, 0.72);
   font-size: 12px;
   font-weight: 500;
@@ -729,9 +730,9 @@ onBeforeUnmount(() => {
 }
 
 .dashboard-op__command-grid .dashboard-op__command-card {
-  min-height: 112px;
+  min-height: 96px;
   gap: 12px;
-  padding: 14px;
+  padding: 13px;
   border-radius: 20px;
 }
 
@@ -742,10 +743,39 @@ onBeforeUnmount(() => {
 }
 
 .dashboard-op__situation {
-  padding: 16px;
+  padding: 14px;
   border: 1px solid rgba(14, 203, 129, 0.14);
   border-radius: 24px;
   background: rgba(255, 255, 255, 0.72);
+}
+
+.dashboard-op__fold-btn {
+  padding: 9px 14px;
+  border: 1px solid rgba(14, 203, 129, 0.2);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+  color: #0f766e;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 10px 22px rgba(14, 203, 129, 0.08);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.dashboard-op__fold-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 26px rgba(14, 203, 129, 0.12);
+}
+
+.dashboard-op__fold-hint {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px dashed rgba(14, 203, 129, 0.18);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.68);
+  color: rgba(94, 102, 115, 0.82);
+  font-size: 13px;
+  line-height: 1.6;
 }
 
 .dashboard-op__situation-grid {
