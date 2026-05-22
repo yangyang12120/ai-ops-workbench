@@ -119,9 +119,9 @@ watch(() => ws.activeScene, (newScene, oldScene) => {
     lastGreetingTime.value = Date.now()
     greetingDismissed.value = false
     greetingData.value = greeting
-    // 自动打开面板
-    if (!panelOpen.value) panelOpen.value = true
-    copilotState.value = 'GREETING'
+    if (panelOpen.value) {
+      copilotState.value = 'GREETING'
+    }
   }
 })
 

@@ -29,31 +29,10 @@
       :key="`${ws.activeScene}-${ws.activePage}`"
       class="app-workspace"
     >
-      <!-- 新媒体：Dashboard -->
-      <DashboardView v-if="ws.activeScene === 'investment' && ws.isDashboard" />
-      <!-- 新媒体：Pipeline -->
-      <PipelineView v-else-if="ws.isPipeline" />
-      <!-- Files（个人库 — 两个场景共用） -->
-      <FilesView v-else-if="ws.activePage === 'files'" />
-      <!-- 舆情公关：工作看板（独立组件） -->
-      <DashboardOperation v-else-if="ws.activeScene === 'operation' && ws.isDashboard" />
-      <!-- 舆情公关：危机雷达 -->
-      <SopKanban v-else-if="ws.activePage === 'crisis-radar'" />
-      <!-- 舆情公关：个人文档库 -->
-      <DocEditor v-else-if="ws.activePage === 'doc-editor'" />
-      <PrManagementWorkbench v-else-if="ws.activePage === 'pr-management'" />
-      <PrManagementWorkbench v-else-if="ws.activePage === 'products'" :initial-tab="'products'" />
-      <PrManagementWorkbench v-else-if="ws.activePage === 'customers'" :initial-tab="'customers'" />
-      <PrManagementWorkbench v-else-if="ws.activePage === 'monitoring'" :initial-tab="'monitoring'" />
-      <PrManagementWorkbench v-else-if="ws.activePage === 'operations'" :initial-tab="'operations'" />
-      <!-- 舆情公关：AI 流程引擎（列表视图） -->
-      <SopEngine v-else-if="ws.activePage === 'sop-engine'" />
-      <!-- 舆情公关：任务看板（独立页面） -->
-      <SopKanban v-else-if="ws.activePage === 'kanban'" />
-      <!-- 舆情公关：档案库（复用 FilesView） -->
-      <FilesView v-else-if="ws.activePage === 'training-vault'" />
-      <!-- 新媒体运营：媒体转写 -->
-      <MediaTranscriber v-else-if="ws.activeScene === 'investment' && ws.activePage === 'media-transcribe'" />
+      <component
+        :is="activeWorkspaceComponent"
+        v-bind="activeWorkspaceProps"
+      />
     </div>
   </Transition>
 
@@ -71,8 +50,9 @@
 </template>
 
 <script setup>
-import { defineAsyncComponent, ref, onMounted, onUnmounted, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, onMounted, onUnmounted, watch } from 'vue'
 import { onUnauthorized, tokenStorage } from './services/http.js'
+import { clearRequestCache } from './services/requestCache.js'
 import { useAppStore } from './stores/app.js'
 import { useWorkspaceStore } from './stores/workspace.js'
 import AppHeader from './components/layout/AppHeader.vue'
@@ -93,6 +73,18 @@ const SopKanban = defineAsyncComponent(() => import('./components/scene-operatio
 const DashboardOperation = defineAsyncComponent(() => import('./components/scene-operation/DashboardOperation.vue'))
 const MediaTranscriber = defineAsyncComponent(() => import('./components/scene-operation/MediaTranscriber.vue'))
 
+const workspaceComponents = {
+  DashboardView,
+  PipelineView,
+  FilesView,
+  DocEditor,
+  PrManagementWorkbench,
+  SopEngine,
+  SopKanban,
+  DashboardOperation,
+  MediaTranscriber,
+}
+
 const store = useAppStore()
 const ws = useWorkspaceStore()
 // main.js 保证：只在已认证时才挂载此组件
@@ -102,6 +94,8 @@ const aiPanelOpen = ref(false)
 
 /** 移动端侧边栏打开状态 */
 const mobileSidebarOpen = ref(false)
+const activeWorkspaceComponent = computed(() => workspaceComponents[ws.activePageConfig?.component] ?? DashboardView)
+const activeWorkspaceProps = computed(() => ws.activePageConfig?.componentProps ?? {})
 
 // main.js 保证未认证时不会挂载此组件，此处为安全兜底
 // 如果极端情况下组件被挂载但 session 已失效，立即跳转
@@ -110,6 +104,7 @@ const mobileSidebarOpen = ref(false)
     const res = await fetch('/api/state', { credentials: 'include' })
     const json = await res.json().catch(() => ({}))
     if (!json?.data?.loggedIn) {
+      clearRequestCache()
       window.location.replace('/login.html')
     }
   } catch {
@@ -119,11 +114,13 @@ const mobileSidebarOpen = ref(false)
 
 const unsub401 = onUnauthorized(() => {
   // 401 响应 → 跳转独立登录页
+  clearRequestCache()
   window.location.href = '/login.html'
 })
 
 function onForceLogin() {
   // 被踢出或 session 失效时，跳转到独立登录页
+  clearRequestCache()
   window.location.href = '/login.html'
 }
 window.addEventListener('app:force-login', onForceLogin)
@@ -131,6 +128,7 @@ window.addEventListener('app:force-login', onForceLogin)
 async function doLogout() {
   await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {})
   tokenStorage.clear()
+  clearRequestCache()
   // 登出后跳转到独立登录页
   window.location.href = '/login.html'
 }
@@ -146,6 +144,7 @@ onMounted(async () => {
 watch(isAuthenticated, async (authenticated) => {
   if (!authenticated) {
     store.stopPolling()
+    clearRequestCache()
     // session 失效时跳转到独立登录页
     window.location.replace('/login.html')
     return

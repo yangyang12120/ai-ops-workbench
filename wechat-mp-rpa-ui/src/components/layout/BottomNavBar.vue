@@ -96,7 +96,7 @@ function onNavClick(key) {
         </svg>
       </span>
       <!-- 标签 -->
-      <span class="bottom-nav-bar__label">{{ item.label }}</span>
+      <span class="bottom-nav-bar__label">{{ item.shortLabel || item.label }}</span>
     </button>
   </nav>
 </template>

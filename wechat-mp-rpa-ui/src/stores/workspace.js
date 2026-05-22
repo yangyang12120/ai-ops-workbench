@@ -6,15 +6,14 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { openAiExtractStream } from '../services/aiStream.js'
+import { cachedJsonFetch, invalidateRequestCache } from '../services/requestCache.js'
+import { SCENE_REGISTRY, getPageConfig, getSceneConfig } from '../workspaceRegistry.js'
+
+const FILES_ENDPOINT = '/api/v1/files'
 
 export const useWorkspaceStore = defineStore('workspace', () => {
   const activePage = ref('dashboard')
-
-  const pages = [
-    { key: 'dashboard', label: '工作看板', icon: 'dashboard' },
-    { key: 'pipeline', label: '发布流水线', icon: 'pipeline' },
-    { key: 'files', label: '个人库', icon: 'files' },
-  ]
+  const pages = SCENE_REGISTRY.investment.nav
 
   const loading = ref(false)
 
@@ -32,56 +31,16 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const activeScene = ref('investment')
   let sceneSwitching = false
 
-  const SCENES = {
-    investment: {
-      key: 'investment',
-      label: '新媒体运营',
-      accentClass: 'scene-gold',
-      sidebarComponents: ['AudioTranscriber', 'ContentAssistant', 'DailyBot'],
-      nav: [
-        { key: 'dashboard', label: '工作看板', icon: 'dashboard' },
-        { key: 'pipeline', label: '发布流水线', icon: 'pipeline' },
-        { key: 'files', label: '个人库', icon: 'files' },
-        { key: 'media-transcribe', label: '媒体转写', icon: 'files' },
-      ],
-      quickActions: [
-        { key: 'summary', label: '生成总结', icon: 'doc', prompt: '请对以上文件进行全面总结，提取核心内容。' },
-        { key: 'viewpoint', label: '提取核心观点', icon: 'idea', prompt: '请从以上文件中提取核心观点和关键论据，以条目形式呈现。' },
-        { key: 'compare', label: '对比分析', icon: 'compare', prompt: '请对这些文件进行对比分析，列出相同点和差异点。' },
-        { key: 'risk', label: '风险评估', icon: 'shield', prompt: '请分析以上文件中的风险因素，给出风险等级和应对建议。' },
-      ],
-    },
-    operation: {
-      key: 'operation',
-      label: '舆情公关',
-      accentClass: 'scene-green',
-      sidebarComponents: ['CrisisRadar', 'SopEngine', 'TrainingVault'],
-      nav: [
-        { key: 'kanban', label: '任务看板', icon: 'kanban' },
-        { key: 'dashboard', label: '3D 态势舱', icon: 'dashboard' },
-        { key: 'products', label: '产品管理', icon: 'pr-management' },
-        { key: 'customers', label: '客户管理', icon: 'pr-management' },
-        { key: 'monitoring', label: '监测管理', icon: 'pr-management' },
-        { key: 'operations', label: '运营工作', icon: 'pr-management' },
-        { key: 'doc-editor', label: '个人文档库', icon: 'doc-editor' },
-        { key: 'sop-engine', label: 'AI 流程引擎', icon: 'sop-engine' },
-        { key: 'training-vault', label: '档案库', icon: 'training-vault' },
-      ],
-      quickActions: [
-        { key: 'summary', label: '内容概览', icon: 'doc', prompt: '请概览以上文件的核心内容，提炼适合传播的要点。' },
-        { key: 'sop', label: '转为 SOP 流程', icon: 'flow', prompt: '请将以上文件的内容整理为标准操作流程（SOP），以步骤编号形式呈现。' },
-        { key: 'copywrite', label: '文案提炼', icon: 'write', prompt: '请从以上文件中提炼适合公众号传播的文案素材，包含标题建议和核心金句。' },
-        { key: 'sentiment', label: '舆情分析', icon: 'radar', prompt: '请分析以上文件中涉及的品牌舆情和公众反馈，给出公关策略建议。' },
-      ],
-    },
-  }
+  const SCENES = SCENE_REGISTRY
 
-  const sceneConfig = computed(() => SCENES[activeScene.value] ?? SCENES.investment)
+  const sceneConfig = computed(() => getSceneConfig(activeScene.value))
   const sceneNav = computed(() => sceneConfig.value.nav ?? pages)
+  const activePageConfig = computed(() => getPageConfig(activeScene.value, activePage.value))
+  const pageBreadcrumb = computed(() => [sceneConfig.value, activePageConfig.value])
   const availablePageKeys = computed(() => new Set(sceneNav.value.map(item => item.key)))
 
   function defaultPageForScene(sceneKey = activeScene.value) {
-    return SCENES[sceneKey]?.nav?.[0]?.key ?? 'dashboard'
+    return getSceneConfig(sceneKey)?.nav?.[0]?.key ?? 'dashboard'
   }
 
   function ensurePageForScene(page = activePage.value) {
@@ -91,6 +50,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   function setScene(key) {
     if (!SCENES[key]) return
+    if (key === activeScene.value) return
     sceneSwitching = true
 
     activeScene.value = key
@@ -100,7 +60,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     fileModuleFilter.value = ''
     fileTagFilter.value = ''
     fileSearchQuery.value = ''
-    fetchFiles()
+    invalidateRequestCache(FILES_ENDPOINT)
+    fetchFiles({ force: true })
 
     fetch('/api/v1/ui-preferences', {
       method: 'POST',
@@ -204,19 +165,16 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     setTimeout(() => { loading.value = false }, 300)
   }
 
-  async function fetchFiles() {
+  async function fetchFiles({ force = false } = {}) {
     filesLoading.value = true
     try {
       const params = new URLSearchParams({ scene_id: activeScene.value })
       if (fileTypeFilter.value) params.set('type', fileTypeFilter.value)
       if (fileModuleFilter.value) params.set('module', fileModuleFilter.value)
       if (fileTagFilter.value) params.set('tag', fileTagFilter.value)
-      const res = await fetch(`/api/v1/files?${params.toString()}`)
-      if (res.ok) {
-        const json = await res.json()
-        const list = json?.data ?? json?.files ?? []
-        files.value = Array.isArray(list) ? list : []
-      }
+      const json = await cachedJsonFetch(`${FILES_ENDPOINT}?${params.toString()}`, { force })
+      const list = json?.data ?? json?.files ?? []
+      files.value = Array.isArray(list) ? list : []
     } catch {
       // Keep the current list if the network is temporarily unavailable.
     } finally {
@@ -268,6 +226,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     try {
       const res = await fetch(buildDeleteFileUrl(fileId), { method: 'DELETE' })
       if (res.ok) {
+        invalidateRequestCache(FILES_ENDPOINT)
         files.value = files.value.filter(f => f.id !== fileId)
         const next = new Set(selectedFileIds.value)
         next.delete(fileId)
@@ -312,7 +271,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         const json = await res.json().catch(() => ({}))
         success = fileList.length
         uploadedFiles = Array.isArray(json?.data ?? json?.files) ? (json?.data ?? json?.files) : []
-        await fetchFiles()
+        invalidateRequestCache(FILES_ENDPOINT)
+        await fetchFiles({ force: true })
       } else {
         fail = fileList.length
       }
@@ -325,19 +285,19 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   function setFileTypeFilter(type) {
     fileTypeFilter.value = type
     selectedFileIds.value = new Set()
-    fetchFiles()
+    fetchFiles({ force: true })
   }
 
   function setFileModuleFilter(moduleName) {
     fileModuleFilter.value = moduleName
     selectedFileIds.value = new Set()
-    fetchFiles()
+    fetchFiles({ force: true })
   }
 
   function setFileTagFilter(tag) {
     fileTagFilter.value = tag
     selectedFileIds.value = new Set()
-    fetchFiles()
+    fetchFiles({ force: true })
   }
 
   function setFileSearchQuery(query) {
@@ -351,7 +311,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     fileTagFilter.value = ''
     fileSearchQuery.value = ''
     selectedFileIds.value = new Set()
-    fetchFiles()
+    fetchFiles({ force: true })
   }
 
   async function callCodxProcess() {
@@ -500,6 +460,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     fileTagStats,
     sceneConfig,
     sceneNav,
+    activePageConfig,
+    pageBreadcrumb,
     setPage,
     fetchFiles,
     toggleFileSelect,

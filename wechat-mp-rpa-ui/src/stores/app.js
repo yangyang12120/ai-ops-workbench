@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useWorkspaceStore } from './workspace.js'
+import { cachedJsonFetch } from '../services/requestCache.js'
 
 const SETTINGS_KEY = 'wechat-mp-rpa.api-settings.v1'
 
@@ -158,11 +159,8 @@ export const useAppStore = defineStore('app', () => {
 
   async function fetchTemplates() {
     try {
-      const res = await fetch('/api/templates')
-      if (res.ok) {
-        const data = await res.json()
-        templates.value = data.templates ?? []
-      }
+      const data = await cachedJsonFetch('/api/templates')
+      templates.value = data.templates ?? []
     } catch { /* ignore */ }
   }
 

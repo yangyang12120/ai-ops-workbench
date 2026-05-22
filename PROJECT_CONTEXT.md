@@ -2,7 +2,7 @@
 
 This is the stable startup context for AI agents working on this project. Read this file first, then open only the specific plan, file, or skill needed for the current task. Do not use the full chat history as the project database.
 
-Last updated: 2026-05-10
+Last updated: 2026-05-21
 
 ## Why This File Exists
 
@@ -15,14 +15,20 @@ The project has a long history and repeated context compression lowers cache hit
 
 For a new task, load this file plus at most 1 to 3 directly relevant files. Avoid rereading old reports unless the task specifically asks for them.
 
+Current deployment-flow reconciliation note:
+
+- `task-reports/frontend-build-git-first-retrospective-20260521.md`
+
 ## Source Of Truth
 
-- Git repo: `D:\git\neirong-yunying`
+- Current git repo is the directory returned by `git rev-parse --show-toplevel`; in this workspace it is `E:\npm-global\neirong-yunying`.
 - Remote: `git@github.com:yangyang12120/neirong-yunying.git`
 - Branch: `master`
-- Frontend source: `D:\git\neirong-yunying\wechat-mp-rpa-ui`
-- Backend source mirror: `D:\git\neirong-yunying\backend`
-- Active frontend deployment: Cloudflare Pages builds from GitHub `master`, root directory `wechat-mp-rpa-ui`.
+- Frontend source: `<repo>\wechat-mp-rpa-ui`
+- Backend source mirror: `<repo>\backend`
+- Frontend build artifact source of truth: generate `<repo>\wechat-mp-rpa-ui\dist` with `npm run build` and keep it visible to git.
+- Shared/public frontend deployment mirror: `\\192.168.0.26\www\wechat-mp-rpa\frontend\dist`.
+- Active long-term frontend deployment may be Cloudflare Pages from GitHub `master`, root directory `wechat-mp-rpa-ui`, but current local delivery still keeps the built `dist` in git and mirrors that same build to the shared/public directory.
 - Backend runtime is server-side and must be synced/restarted separately when backend code changes.
 - New server quick start: `task-reports/new-server-quick-start-20260514.md`.
 - Backend dependency manifest: `backend\package.json`. Server runtime root should install these dependencies before starting `backend\server.mjs`.
@@ -30,9 +36,11 @@ For a new task, load this file plus at most 1 to 3 directly relevant files. Avoi
 - Worker official origin is `BACKEND_ORIGIN=https://api.xiaoyingying.top`. Do not permanently point Worker to `http://YOUR_SERVER_IP:3088`; Cloudflare Worker direct IP fetch can trigger `error code: 1003`.
 - If `http://YOUR_SERVER_IP:3088/api/state` returns JSON but `https://api.xiaoyingying.top/api/state` fails, fix server-side HTTPS/reverse proxy/domain blocking first. This is not a frontend bug.
 
-Do not treat generated output as source:
+Generated output policy:
 
 - Do not hand-edit `dist/`.
+- Do generate `wechat-mp-rpa-ui\dist` from source with `npm run build` after frontend changes.
+- Do include the generated `wechat-mp-rpa-ui\dist` in git status/commit when delivering frontend changes, unless the user explicitly asks for source-only work.
 - Do not commit `node_modules/`.
 - Do not commit historical noise files: `commit-msg.txt`, `git-err.txt`, `git-out.txt`, `cloudflare/neirong-yunying-dist.zip`.
 
@@ -76,20 +84,21 @@ When continuing phases, read the active plan section for the requested phase onl
 Frontend changes:
 
 ```powershell
-cd D:\git\neirong-yunying\wechat-mp-rpa-ui
+cd <repo>\wechat-mp-rpa-ui
 npm run build
 ```
 
 Backend changes:
 
 ```powershell
-cd D:\git\neirong-yunying
+cd <repo>
 node --check backend\server.mjs
 ```
 
 Before reporting done:
 
 ```powershell
+git rev-parse --show-toplevel
 git status -sb
 git rev-parse --short HEAD
 git rev-parse --short origin/master
@@ -99,11 +108,15 @@ For frontend bundle marker checks in PowerShell, prefer `Select-String` or Node 
 
 ## Deployment Rule
 
-Preferred long-term frontend deployment is GitHub to Cloudflare Pages:
+Current frontend delivery rule:
 
-- Push to `master`.
-- Cloudflare Pages builds `wechat-mp-rpa-ui`.
-- Do not manually upload frontend bundles unless explicitly debugging deployment.
+- Build from `<repo>\wechat-mp-rpa-ui`.
+- Ensure `<repo>\wechat-mp-rpa-ui\dist` is not ignored and is visible in `git status`.
+- Mirror that exact repository `dist` to `\\192.168.0.26\www\wechat-mp-rpa\frontend\dist` when shared/public deployment should stay current.
+- Commit source changes and generated `wechat-mp-rpa-ui\dist` together when the user expects the latest build in the git repository.
+- Do not hand-edit or manually patch deployed JS/CSS in shared/public `dist`.
+
+Long-term Cloudflare Pages notes in `task-reports/` are historical background unless they match the current repo-first build rule above.
 
 Backend deployment still needs server sync/restart according to `backend\README.md` and `task-reports/new-server-quick-start-20260514.md`.
 

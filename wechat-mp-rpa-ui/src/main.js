@@ -1,6 +1,7 @@
 import { createApp, watchEffect } from 'vue'
 import { createPinia } from 'pinia'
 import { useWorkspaceStore } from './stores/workspace.js'
+import { clearRequestCache } from './services/requestCache.js'
 import { vRipple } from './directives/vRipple.js'
 import App from './App.vue'
 import './style.css'
@@ -30,6 +31,7 @@ if (location.pathname === '/login') {
 
     // 未登录时直接跳转到独立登录页，不挂载 Vue 应用
     if (needsLogin) {
+      clearRequestCache()
       location.replace('/login.html')
       return
     }

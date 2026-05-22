@@ -28,11 +28,12 @@ The PR scene should feel like a calm command center for crisis response: informa
 ## Workflow
 
 1. Confirm the requested change is limited to PR/public-opinion operations.
-2. Identify the active component and its source file. Never patch `dist/` unless the user explicitly asks for an emergency hotfix.
+2. Identify the active component and its source file. Never hand-patch `dist/` unless the user explicitly asks for an emergency hotfix; after source changes, regenerate repository `wechat-mp-rpa-ui/dist` with the build command.
 3. Reduce visual clutter before adding new UI. Prefer grouping, progressive disclosure, tabbing, sticky inspectors, and row-based lists.
 4. Preserve existing data flow and API contracts. UI refactors must not change backend payloads unless requested.
 5. Check responsive behavior at desktop, tablet, and mobile widths.
 6. Run at least `npm run build` from `wechat-mp-rpa-ui` after code changes when dependencies are available.
+7. Confirm regenerated `wechat-mp-rpa-ui/dist` is visible to git and include it with source changes when delivering a frontend build.
 
 ## Layout Rules
 
@@ -66,4 +67,4 @@ The PR scene should feel like a calm command center for crisis response: informa
 - There is no nested-card pileup that makes boundaries unclear.
 - Section labels are readable without oversized hero typography.
 - Empty/loading/error states are still visible and understandable.
-- Build passes and no unrelated files are changed.
+- Build passes, regenerated `dist` is git-visible when required, and no unrelated files are changed.

@@ -8,6 +8,8 @@ git-err.txt
 
 node_modules/
 dist/
+!wechat-mp-rpa-ui/dist/
+!wechat-mp-rpa-ui/dist/**
 logs/
 workspace/
 sessions/

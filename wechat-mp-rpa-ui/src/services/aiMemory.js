@@ -1,4 +1,10 @@
+import { cachedJsonFetch, invalidateRequestCache } from './requestCache.js'
+
 const MEMORY_ENDPOINT = '/api/v1/ai/memory'
+
+function buildMemoryUrl(scope) {
+  return `${MEMORY_ENDPOINT}?scope=${encodeURIComponent(scope)}`
+}
 
 function normalizeMessage(message) {
   const source = message && typeof message === 'object' ? message : {}
@@ -24,11 +30,7 @@ export function normalizeAiMessages(messages, limit = 100) {
 }
 
 export async function loadAiMemory(scope = 'copilot') {
-  const res = await fetch(`${MEMORY_ENDPOINT}?scope=${encodeURIComponent(scope)}`, {
-    credentials: 'include',
-  })
-  if (!res.ok) return []
-  const json = await res.json().catch(() => ({}))
+  const json = await cachedJsonFetch(buildMemoryUrl(scope)).catch(() => ({}))
   return normalizeAiMessages(json?.data?.messages)
 }
 
@@ -40,12 +42,14 @@ export async function saveAiMemory(scope = 'copilot', messages = []) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ scope, messages: normalized }),
   }).catch(() => {})
+  invalidateRequestCache(buildMemoryUrl(scope))
   return normalized
 }
 
 export async function clearAiMemory(scope = 'copilot') {
-  await fetch(`${MEMORY_ENDPOINT}?scope=${encodeURIComponent(scope)}`, {
+  await fetch(buildMemoryUrl(scope), {
     method: 'DELETE',
     credentials: 'include',
   }).catch(() => {})
+  invalidateRequestCache(buildMemoryUrl(scope))
 }

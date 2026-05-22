@@ -1,4 +1,10 @@
+import { cachedJsonFetch, invalidateRequestCache } from './requestCache.js'
+
 const DOCUMENT_INTEL_ENDPOINT = '/api/v1/ai/document-intel'
+
+function buildDocumentIntelUrl(key) {
+  return `${DOCUMENT_INTEL_ENDPOINT}?key=${encodeURIComponent(key)}`
+}
 
 function normalizeRecord(record) {
   const source = record && typeof record === 'object' ? record : {}
@@ -24,11 +30,7 @@ export async function loadDocumentIntel(key) {
   const normalizedKey = String(key || '').trim()
   if (!normalizedKey) return null
 
-  const res = await fetch(`${DOCUMENT_INTEL_ENDPOINT}?key=${encodeURIComponent(normalizedKey)}`, {
-    credentials: 'include',
-  })
-  if (!res.ok) return null
-  const json = await res.json().catch(() => ({}))
+  const json = await cachedJsonFetch(buildDocumentIntelUrl(normalizedKey)).catch(() => ({}))
   return normalizeRecord(json?.data)
 }
 
@@ -49,5 +51,6 @@ export async function saveDocumentIntel(record) {
   })
   if (!res.ok) return null
   const json = await res.json().catch(() => ({}))
+  invalidateRequestCache(buildDocumentIntelUrl(normalizedKey))
   return normalizeRecord(json?.data)
 }

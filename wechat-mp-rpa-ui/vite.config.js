@@ -11,7 +11,7 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: 'D:/www/wechat-mp-rpa/frontend/dist',
+    outDir: 'dist',
     emptyOutDir: true,
     rollupOptions: {
       input: {

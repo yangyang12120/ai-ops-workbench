@@ -6,9 +6,12 @@
  */
 
 import { useScrollElevation } from '../../composables/useScrollElevation.js'
+import { useWorkspaceStore } from '../../stores/workspace.js'
+import { SCENE_OPTIONS } from '../../workspaceRegistry.js'
 
 defineEmits(['logout'])
 
+const ws = useWorkspaceStore()
 const { elevationClass, bindWindowScroll } = useScrollElevation()
 bindWindowScroll()
 </script>
@@ -17,7 +20,7 @@ bindWindowScroll()
   <header class="app-header anim-fade-in" :class="elevationClass">
     <div class="app-header__inner">
       <!-- 左：品牌 -->
-      <div class="flex items-center gap-3">
+      <div class="app-header__leading">
         <div class="app-header__brand">
           <span class="brand-pulse">
             <span class="brand-pulse__core" />
@@ -26,7 +29,28 @@ bindWindowScroll()
           </span>
           <span class="app-header__brand-text">XY Workspace</span>
         </div>
-        <span class="hidden sm:block text-xs font-medium app-header__subtitle">个人智控中心</span>
+        <div class="app-header__page">
+          <span class="app-header__crumb">{{ ws.sceneConfig.label }}</span>
+          <span class="app-header__crumb-divider">/</span>
+          <span class="app-header__crumb app-header__crumb--strong">{{ ws.activePageConfig.label }}</span>
+          <span class="app-header__subtitle">{{ ws.activePageConfig.subtitle || '个人智控中心' }}</span>
+        </div>
+      </div>
+
+      <div class="app-header__scene-tabs" role="tablist" aria-label="工作场景切换">
+        <button
+          v-for="scene in SCENE_OPTIONS"
+          :key="scene.key"
+          type="button"
+          class="app-header__scene-tab state-layer"
+          :class="{ 'app-header__scene-tab--active': ws.activeScene === scene.key }"
+          role="tab"
+          :aria-selected="ws.activeScene === scene.key"
+          @click="ws.setScene(scene.key)"
+        >
+          <span class="app-header__scene-eyebrow">{{ scene.eyebrow }}</span>
+          <span class="app-header__scene-label">{{ scene.label }}</span>
+        </button>
       </div>
 
       <!-- 右：退出 -->
@@ -59,9 +83,11 @@ bindWindowScroll()
   max-width: 1600px;
   margin: 0 auto;
   width: 100%;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 16px;
   padding: 0 16px;
   height: 100%;
 }
@@ -80,6 +106,14 @@ bindWindowScroll()
   }
 }
 
+.app-header__leading {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 360px;
+}
+
 .app-header__brand {
   display: inline-flex;
   align-items: center;
@@ -95,6 +129,91 @@ bindWindowScroll()
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--brand);
+}
+
+.app-header__page {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: max-content max-content minmax(0, max-content);
+  align-items: center;
+  column-gap: 6px;
+  row-gap: 1px;
+}
+
+.app-header__crumb,
+.app-header__crumb-divider {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.app-header__crumb--strong {
+  color: var(--text-primary);
+}
+
+.app-header__subtitle {
+  grid-column: 1 / -1;
+  min-width: 0;
+  max-width: 520px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.app-header__scene-tabs {
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.44);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+.app-header__scene-tab {
+  display: grid;
+  gap: 1px;
+  min-width: 112px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  text-align: left;
+  transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+
+.app-header__scene-tab:hover {
+  color: var(--text-primary);
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.app-header__scene-tab--active {
+  color: var(--text-primary);
+  background: var(--brand-dim, rgba(217, 119, 6, 0.08));
+  border-color: var(--brand-border, rgba(217, 119, 6, 0.15));
+}
+
+.app-header__scene-eyebrow {
+  color: var(--text-tertiary);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.app-header__scene-label {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.15;
 }
 
 /* ── 品牌脉冲光圈 ── */
@@ -160,10 +279,6 @@ bindWindowScroll()
   border-color: var(--brand-border);
 }
 
-.app-header__subtitle {
-  color: var(--text-tertiary);
-}
-
 /* ══════════════════════════════════════════════════
    亮色模式（舆情公关）
    ══════════════════════════════════════════════════ */
@@ -182,9 +297,18 @@ body.scene-operation .app-header__brand-pulse-core {
   background: var(--color-success);
   box-shadow: 0 0 8px rgba(14, 203, 129, 0.5);
 }
+body.scene-operation .app-header__crumb--strong,
 body.scene-operation .app-header__subtitle {
   color: #2b3139;
   font-weight: 500;
+}
+body.scene-operation .app-header__scene-tabs {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(0, 0, 0, 0.08);
+}
+body.scene-operation .app-header__scene-tab--active {
+  background: rgba(14, 203, 129, 0.08);
+  border-color: rgba(14, 203, 129, 0.14);
 }
 body.scene-operation .app-header__logout {
   color: var(--text-secondary);
@@ -195,6 +319,52 @@ body.scene-operation .app-header__logout:hover {
   color: var(--text-primary);
   background: rgba(0, 0, 0, 0.04);
   border-color: rgba(0, 0, 0, 0.15);
+}
+
+@media (max-width: 900px) {
+  .app-header__subtitle,
+  .app-header__crumb,
+  .app-header__crumb-divider {
+    display: none;
+  }
+
+  .app-header__page {
+    display: none;
+  }
+
+  .app-header__scene-tab {
+    min-width: 84px;
+    text-align: center;
+  }
+
+  .app-header__scene-eyebrow {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .app-header__inner {
+    gap: 8px;
+    padding: 0 10px;
+  }
+
+  .app-header__brand {
+    padding: 4px 8px;
+  }
+
+  .app-header__brand-text {
+    display: none;
+  }
+
+  .app-header__scene-tabs {
+    flex: 1;
+  }
+
+  .app-header__scene-tab {
+    min-width: 0;
+    flex: 1;
+    padding: 7px 8px;
+  }
 }
 
 </style>
