@@ -1,52 +1,54 @@
 ﻿<template>
-  <!-- Mesh Gradient 背景光源 -->
-  <div class="mesh-gradient" :class="`scene-${ws.activeScene}`">
-    <div class="mesh-orb mesh-orb--yellow" />
-    <div class="mesh-orb mesh-orb--blue" />
-    <div class="mesh-orb mesh-orb--teal" />
-  </div>
-
-  <!-- 顶部导航 -->
-  <AppHeader
-    v-if="isAuthenticated"
-    @logout="doLogout"
-  />
-
-  <!-- 移动端遮罩 -->
-  <MobileOverlay v-model:visible="mobileSidebarOpen" />
-
-  <!-- 左侧边栏 -->
-  <AppSidebar
-    v-if="isAuthenticated"
-    v-model:mobile-open="mobileSidebarOpen"
-    @open-ai-panel="aiPanelOpen = true"
-  />
-
-  <!-- 主内容区 -->
-  <Transition name="shared-axis-x" mode="out-in">
-    <div
-      v-if="isAuthenticated"
-      :key="`${ws.activeScene}-${ws.activePage}`"
-      class="app-workspace"
-    >
-      <component
-        :is="activeWorkspaceComponent"
-        v-bind="activeWorkspaceProps"
-      />
+  <ErrorBoundary>
+    <!-- Mesh Gradient 背景光源 -->
+    <div class="mesh-gradient" :class="`scene-${ws.activeScene}`">
+      <div class="mesh-orb mesh-orb--yellow" />
+      <div class="mesh-orb mesh-orb--blue" />
+      <div class="mesh-orb mesh-orb--teal" />
     </div>
-  </Transition>
 
-  <!-- 移动端底部导航栏 -->
-  <BottomNavBar v-if="isAuthenticated" />
+    <!-- 顶部导航 -->
+    <AppHeader
+      v-if="isAuthenticated"
+      @logout="doLogout"
+    />
 
-  <!-- 悬浮 AI 任务条（全局） -->
-  <AiTaskBar />
+    <!-- 移动端遮罩 -->
+    <MobileOverlay v-model:visible="mobileSidebarOpen" />
 
-  <!-- AI 助理侧滑对话面板（全局） -->
-  <AiAssistantFloat v-if="isAuthenticated" v-model="aiPanelOpen" />
+    <!-- 左侧边栏 -->
+    <AppSidebar
+      v-if="isAuthenticated"
+      v-model:mobile-open="mobileSidebarOpen"
+      @open-ai-panel="aiPanelOpen = true"
+    />
 
-  <!-- 全局 Toast 提示 -->
-  <ToastContainer />
+    <!-- 主内容区 -->
+    <Transition name="shared-axis-x" mode="out-in">
+      <div
+        v-if="isAuthenticated"
+        :key="`${ws.activeScene}-${ws.activePage}`"
+        class="app-workspace"
+      >
+        <component
+          :is="activeWorkspaceComponent"
+          v-bind="activeWorkspaceProps"
+        />
+      </div>
+    </Transition>
+
+    <!-- 移动端底部导航栏 -->
+    <BottomNavBar v-if="isAuthenticated" />
+
+    <!-- 悬浮 AI 任务条（全局） -->
+    <AiTaskBar />
+
+    <!-- AI 助理侧滑对话面板（全局） -->
+    <AiAssistantFloat v-if="isAuthenticated" v-model="aiPanelOpen" />
+
+    <!-- 全局 Toast 提示 -->
+    <ToastContainer />
+  </ErrorBoundary>
 </template>
 
 <script setup>
@@ -61,19 +63,29 @@ import MobileOverlay from './components/layout/MobileOverlay.vue'
 import BottomNavBar from './components/layout/BottomNavBar.vue'
 import ToastContainer from './components/ui/ToastContainer.vue'
 import AiTaskBar from './components/ai/AiTaskBar.vue'
+import ErrorBoundary from './components/ui/ErrorBoundary.vue'
+import PageSkeleton from './components/ui/PageSkeleton.vue'
 
-const DashboardView = defineAsyncComponent(() => import('./components/DashboardView.vue'))
-const PipelineView = defineAsyncComponent(() => import('./components/PipelineView.vue'))
-const FilesView = defineAsyncComponent(() => import('./components/FilesView.vue'))
+function defineAsyncPage(loader) {
+  return defineAsyncComponent({
+    loader,
+    loadingComponent: PageSkeleton,
+    delay: 120,
+  })
+}
+
+const DashboardView = defineAsyncPage(() => import('./components/DashboardView.vue'))
+const PipelineView = defineAsyncPage(() => import('./components/PipelineView.vue'))
+const FilesView = defineAsyncPage(() => import('./components/FilesView.vue'))
 const AiAssistantFloat = defineAsyncComponent(() => import('./components/ai/AiAssistantFloat.vue'))
-const DocEditor = defineAsyncComponent(() => import('./components/scene-operation/DocEditor.vue'))
-const PrManagementWorkbench = defineAsyncComponent(() => import('./components/scene-operation/PrManagementWorkbench.vue'))
-const SopEngine = defineAsyncComponent(() => import('./components/scene-operation/SopEngine.vue'))
-const SopKanban = defineAsyncComponent(() => import('./components/scene-operation/SopKanban.vue'))
-const DashboardOperation = defineAsyncComponent(() => import('./components/scene-operation/DashboardOperation.vue'))
-const MediaTranscriber = defineAsyncComponent(() => import('./components/scene-operation/MediaTranscriber.vue'))
+const DocEditor = defineAsyncPage(() => import('./components/scene-operation/DocEditor.vue'))
+const PrManagementWorkbench = defineAsyncPage(() => import('./components/scene-operation/PrManagementWorkbench.vue'))
+const SopEngine = defineAsyncPage(() => import('./components/scene-operation/SopEngine.vue'))
+const SopKanban = defineAsyncPage(() => import('./components/scene-operation/SopKanban.vue'))
+const DashboardOperation = defineAsyncPage(() => import('./components/scene-operation/DashboardOperation.vue'))
+const MediaTranscriber = defineAsyncPage(() => import('./components/scene-operation/MediaTranscriber.vue'))
 
-const workspaceComponents = {
+const pageRegistry = {
   DashboardView,
   PipelineView,
   FilesView,
@@ -94,7 +106,7 @@ const aiPanelOpen = ref(false)
 
 /** 移动端侧边栏打开状态 */
 const mobileSidebarOpen = ref(false)
-const activeWorkspaceComponent = computed(() => workspaceComponents[ws.activePageConfig?.component] ?? DashboardView)
+const activeWorkspaceComponent = computed(() => pageRegistry[ws.activePageConfig?.component] ?? DashboardView)
 const activeWorkspaceProps = computed(() => ws.activePageConfig?.componentProps ?? {})
 
 // main.js 保证未认证时不会挂载此组件，此处为安全兜底

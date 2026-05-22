@@ -166,7 +166,7 @@ bindWindowScroll()
 
 .app-header__scene-tabs {
   flex: 0 1 auto;
-  display: inline-flex;
+  display: none;
   align-items: center;
   gap: 4px;
   padding: 4px;
@@ -342,6 +342,12 @@ body.scene-operation .app-header__logout:hover {
   }
 }
 
+@media (min-width: 1024px) {
+  .app-header__scene-tabs {
+    display: inline-flex;
+  }
+}
+
 @media (max-width: 640px) {
   .app-header__inner {
     gap: 8px;
@@ -354,10 +360,6 @@ body.scene-operation .app-header__logout:hover {
 
   .app-header__brand-text {
     display: none;
-  }
-
-  .app-header__scene-tabs {
-    flex: 1;
   }
 
   .app-header__scene-tab {

@@ -275,9 +275,9 @@ onMounted(() => store.fetchFiles())
 .file-empty-state__text {
   font-size: 14px;
   font-weight: 500;
-  color: var(--brand);
-  background: var(--brand-glow);
-  border: 1px solid var(--brand-glow);
+  color: var(--text-secondary);
+  background: var(--surface-1, rgba(var(--bg-panel-rgb, 255, 255, 255), 0.72));
+  border: 1px solid var(--border-subtle);
   border-radius: 10px;
   padding: 12px 20px;
   display: inline-block;

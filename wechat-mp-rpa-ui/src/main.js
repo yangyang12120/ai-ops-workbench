@@ -41,6 +41,10 @@ if (location.pathname === '/login') {
 
     app.use(pinia)
     app.directive('ripple', vRipple)
+    app.config.errorHandler = (error, instance, info) => {
+      console.error('[app] uncaught Vue error', error, info)
+      window.dispatchEvent(new CustomEvent('app:error', { detail: { error, info } }))
+    }
 
     const ws = useWorkspaceStore()
     // 登录页的本次选择优先，避免旧后端偏好把新会话拉回另一板块。

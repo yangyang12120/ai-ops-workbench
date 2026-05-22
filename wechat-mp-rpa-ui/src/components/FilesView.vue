@@ -852,11 +852,9 @@ body.scene-operation .archive-refine-current__dot {
   display: grid;
   gap: 8px;
   padding: 12px;
-  border: 1px solid rgba(14, 203, 129, 0.16);
+  border: 1px solid var(--border-subtle);
   border-radius: 16px;
-  background:
-    linear-gradient(135deg, rgba(14, 203, 129, 0.07), transparent 48%),
-    rgba(var(--bg-panel-rgb, 255, 255, 255), 0.82);
+  background: var(--surface-1, rgba(var(--bg-panel-rgb, 255, 255, 255), 0.82));
 }
 
 .document-refine-card > div {

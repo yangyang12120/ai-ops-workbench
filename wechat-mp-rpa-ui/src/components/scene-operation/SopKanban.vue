@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import PR_MOCK_DATA from '../../data/chameleon-pr-mock-data.json'
 import { drainKanbanCardQueue, loadKanbanCards, loadOperationTaskSync, OPERATION_TASK_SYNC_EVENT, saveKanbanCards } from '../../services/operationTaskSync.js'
 import { useWorkspaceStore } from '../../stores/workspace.js'
+import VirtualScroller from '../ui/VirtualScroller.vue'
 import ParticleField from './ParticleField.vue'
 
 const COLUMNS = [
@@ -480,9 +481,17 @@ onBeforeUnmount(() => {
           </div>
           <b>{{ bucket.cards.length }}</b>
         </div>
-        <div v-if="bucket.cards.length" class="sk__calendar-list">
+        <VirtualScroller
+          v-if="bucket.cards.length"
+          :items="bucket.cards"
+          :item-height="86"
+          :overscan="3"
+          :threshold="12"
+          container-class="sk__calendar-list sk__virtual-list"
+          content-class="sk__virtual-stack"
+        >
+          <template #default="{ item: card }">
           <button
-            v-for="card in bucket.cards"
             :key="card.id"
             class="sk__calendar-card"
             @click="toggleExpand(card.id)"
@@ -491,7 +500,8 @@ onBeforeUnmount(() => {
             <strong>{{ card.title }}</strong>
             <small>{{ card.areaLabel }} · {{ card.owner }}</small>
           </button>
-        </div>
+          </template>
+        </VirtualScroller>
         <div v-else class="sk__empty-mini">当前没有匹配任务</div>
       </article>
     </section>
@@ -509,22 +519,33 @@ onBeforeUnmount(() => {
           <span>负责人</span>
           <span>状态</span>
         </div>
-        <button
-          v-for="card in tableCards"
-          :key="card.id"
-          class="sk__table-row"
-          role="row"
-          @click="toggleExpand(card.id)"
+        <VirtualScroller
+          v-if="tableCards.length"
+          :items="tableCards"
+          :item-height="66"
+          :overscan="6"
+          :threshold="20"
+          container-class="sk__table-body sk__virtual-list"
+          content-class="sk__virtual-stack"
         >
-          <span>
-            <strong>{{ card.title }}</strong>
-            <small>{{ card.desc || card.tag }}</small>
-          </span>
-          <span>{{ card.areaLabel }}</span>
-          <span :style="{ color: PRIORITY_META[card.priority]?.color }">{{ PRIORITY_META[card.priority]?.label || card.priority }}</span>
-          <span>{{ card.owner }}</span>
-          <span>{{ COLUMNS.find((item) => item.key === card.col)?.label || card.col }}</span>
-        </button>
+          <template #default="{ item: card }">
+            <button
+              :key="card.id"
+              class="sk__table-row"
+              role="row"
+              @click="toggleExpand(card.id)"
+            >
+              <span>
+                <strong>{{ card.title }}</strong>
+                <small>{{ card.desc || card.tag }}</small>
+              </span>
+              <span>{{ card.areaLabel }}</span>
+              <span :style="{ color: PRIORITY_META[card.priority]?.color }">{{ PRIORITY_META[card.priority]?.label || card.priority }}</span>
+              <span>{{ card.owner }}</span>
+              <span>{{ COLUMNS.find((item) => item.key === card.col)?.label || card.col }}</span>
+            </button>
+          </template>
+        </VirtualScroller>
         <div v-if="!tableCards.length" class="sk__empty-mini">没有符合筛选条件的任务</div>
       </div>
     </section>
@@ -1377,6 +1398,38 @@ onBeforeUnmount(() => {
   margin-top: 12px;
 }
 
+.sk__virtual-list {
+  overflow-y: auto;
+  padding-right: 4px;
+  overscroll-behavior: contain;
+}
+
+.sk__calendar-list.sk__virtual-list {
+  max-height: min(52vh, 420px);
+}
+
+.sk__table-body.sk__virtual-list {
+  max-height: min(58vh, 560px);
+}
+
+.sk__virtual-stack {
+  display: grid;
+  gap: 8px;
+}
+
+.sk__virtual-list::-webkit-scrollbar {
+  width: 5px;
+}
+
+.sk__virtual-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sk__virtual-list::-webkit-scrollbar-thumb {
+  background: rgba(14, 203, 129, 0.24);
+  border-radius: 999px;
+}
+
 .sk__calendar-card {
   display: grid;
   gap: 4px;
@@ -1419,6 +1472,11 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 8px;
   margin-top: 12px;
+}
+
+.sk__table-body {
+  display: grid;
+  gap: 8px;
 }
 
 .sk__table-row {

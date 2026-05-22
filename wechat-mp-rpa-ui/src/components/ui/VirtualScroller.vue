@@ -25,6 +25,8 @@ const props = defineProps({
   containerClass: { type: String, default: '' },
   /** Inline styles on the container */
   containerStyle: { type: Object, default: () => ({}) },
+  /** Classes applied to the transformed content wrapper in virtual mode */
+  contentClass: { type: String, default: '' },
   /** Minimum item count before virtual scrolling activates */
   threshold: { type: Number, default: 20 },
 })
@@ -111,7 +113,7 @@ watch(() => props.items.length, () => {
     @scroll="onScroll"
   >
     <div :style="{ height: totalHeight + 'px', position: 'relative' }">
-      <div :style="{ transform: `translateY(${offsetY}px)` }">
+      <div :class="contentClass" :style="{ transform: `translateY(${offsetY}px)` }">
         <slot
           v-for="{ item, index } in visibleItems"
           :key="item?.id ?? index"
