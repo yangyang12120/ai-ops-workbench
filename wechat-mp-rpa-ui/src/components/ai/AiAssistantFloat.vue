@@ -49,7 +49,7 @@ const ASSISTANT_PROFILES = {
   operation: {
     title: 'AI 公关运营助理',
     intro: '你好，我是 AI 公关运营助理。可以帮你梳理产品、客户、舆情、运营任务，也可以把文档转成 SOP 和任务看板。',
-    greeting: '👋 已切换到舆情公关模式。我会优先关注风险、客户跟进、运营排班和任务闭环。',
+    greeting: '👋 已切换到舆情公关模式。我会优先关注风险、客户跟进、监测排班和任务闭环。',
     emoji: '👋',
   },
 }
@@ -163,7 +163,7 @@ function getSceneGreeting(scene, trigger) {
 function getQuickActions(scene) {
   const actions = {
     operation: [
-      { id: 'pr_audit', label: '合规审计', icon: '🔍', prompt: '请对当前排班表进行合规性审计，检查是否存在法律风险或流程漏洞', style: 'gold' },
+      { id: 'pr_audit', label: '合规审计', icon: '🔍', prompt: '请对当前监测排班表进行合规性审计，检查是否存在法律风险或流程漏洞', style: 'gold' },
       { id: 'pr_crisis_plan', label: '生成预案', icon: '⚡', prompt: '基于当前危机预警，生成三级应对预案，包含声明模板和媒体口径', style: 'gold' },
       { id: 'pr_sentiment', label: '情绪概览', icon: '📊', prompt: '请总结过去24小时的舆情情绪走势，识别关键转折点', style: 'blue' },
       { id: 'pr_media_monitor', label: '媒体监控', icon: '📡', prompt: '分析当前媒体反馈分布，指出需要重点关注的平台和KOL', style: 'gold' },

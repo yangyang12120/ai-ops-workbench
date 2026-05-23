@@ -22,7 +22,7 @@ const props = defineProps({
 const containerRef = ref(null)
 const safeSegments = computed(() => props.segments.length ? props.segments : [
   { label: '客户续费', value: 42, color: 'green' },
-  { label: '运营排班', value: 31, color: 'blue' },
+  { label: '监测排班', value: 31, color: 'blue' },
   { label: '舆情节点', value: 18, color: 'amber' },
   { label: 'SOP 缺口', value: 9, color: 'rose' },
 ])

@@ -50,7 +50,7 @@ const taskSnapshot = computed(() => taskSyncPayload.value?.snapshot || {})
 
 const riskSegments = computed(() => [
   { label: '客户续费', value: Math.max(1, Number(taskSnapshot.value.customers?.renewalRisk || taskSnapshot.value.customers?.trialEndingSoon || 42)), color: 'green' },
-  { label: '运营排班', value: Math.max(1, Number(taskSnapshot.value.operations?.warningCount || taskSnapshot.value.monitoring?.warningCount || 31)), color: 'blue' },
+  { label: '监测排班', value: Math.max(1, Number(taskSnapshot.value.monitoring?.warningCount || taskSnapshot.value.monitoring?.scheduleCount || 31)), color: 'blue' },
   { label: '舆情节点', value: Math.max(1, Number(taskSnapshot.value.monitoring?.reminderCount || taskSnapshot.value.monitoring?.handoverCount || 18)), color: 'amber' },
   { label: 'SOP 缺口', value: Math.max(1, Number(taskSnapshot.value.products?.missingFunctions || taskSnapshot.value.products?.missingPrice || 9)), color: 'rose' },
 ])
@@ -58,29 +58,29 @@ const riskSegments = computed(() => [
 const compactFocusItems = computed(() => [
   { label: '任务待办', value: operationStats.value.tasks, detail: '先进入任务中枢处理', page: 'kanban', tone: 'green' },
   { label: '客户续费', value: taskSnapshot.value.customers?.renewalRisk || taskSnapshot.value.customers?.trialEndingSoon || 0, detail: '续费风险 / 试用到期', page: 'customers', tone: 'blue' },
-  { label: '排班预警', value: Number(taskSnapshot.value.operations?.warningCount || 0) + Number(taskSnapshot.value.monitoring?.warningCount || 0), detail: '核对本周排班规则', page: 'operations', tone: 'amber' },
+  { label: '监测预警', value: Number(taskSnapshot.value.monitoring?.warningCount || 0), detail: '核对本周监测排班', page: 'monitoring', tone: 'amber' },
   { label: '资料缺口', value: Number(taskSnapshot.value.products?.missingPrice || 0) + Number(taskSnapshot.value.products?.missingFunctions || 0), detail: '补齐报价和主功能', page: 'products', tone: 'rose' },
 ])
 
 const radarNodes = computed(() => [
   { label: '客户', value: '续费跟进', x: 48, y: 18, tone: 'green' },
   { label: '舆情', value: `${operationStats.value.risk} 风险分`, x: 78, y: 44, tone: 'amber' },
-  { label: '运营', value: '排班待核', x: 52, y: 76, tone: 'blue' },
+  { label: '运营', value: '人员池就绪', x: 52, y: 76, tone: 'blue' },
   { label: 'SOP', value: '流程补齐', x: 18, y: 50, tone: 'mint' },
 ])
 
 const phase3Highlights = [
   { title: '3D 关系节点图', desc: '客户 / 舆情 / 运营 / SOP 联动成一张态势网', tone: 'green' },
   { title: 'WebGL 运营地形', desc: '把本周事项强弱做成可旋转的 3D 时间地形', tone: 'blue' },
-  { title: '3D 风险柱阵', desc: '续费、排班、舆情、SOP 分布直接立体化呈现', tone: 'amber' },
+  { title: '3D 风险柱阵', desc: '续费、监测排班、舆情、SOP 分布直接立体化呈现', tone: 'amber' },
 ]
 
 const commandCards = [
   { page: 'kanban', title: '任务中枢', desc: 'AI、提醒与预警统一汇总', icon: 'M12 8v5l3 2m6-3a9 9 0 11-18 0 9 9 0 0118 0z', tone: 'green' },
   { page: 'products', title: '产品管理', desc: '产品、价格、主功能', icon: 'M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10', tone: 'blue' },
   { page: 'customers', title: '客户管理', desc: '续费意向和跟进记录', icon: 'M17 20h5v-2a3 3 0 00-5.356-1.857M9 20H4v-2a3 3 0 015.356-1.857M15 7a3 3 0 11-6 0 3 3 0 016 0z', tone: 'amber' },
-  { page: 'monitoring', title: '监测管理', desc: '排班、节点与异常波动', icon: 'M3 13h2l2-6 4 12 3-9 2 3h5', tone: 'rose' },
-  { page: 'operations', title: '运营工作', desc: '绩效、考勤、晋升、排班', icon: 'M9 17v-6h6v6m2 4H7a2 2 0 01-2-2V7a2 2 0 012-2h3l2-2h4l2 2h3a2 2 0 012 2v12a2 2 0 01-2 2z', tone: 'mint' },
+  { page: 'monitoring', title: '监测排班', desc: '周表、节点与异常波动', icon: 'M3 13h2l2-6 4 12 3-9 2 3h5', tone: 'rose' },
+  { page: 'operations', title: '运营工作', desc: '人员、绩效、考勤、晋升', icon: 'M9 17v-6h6v6m2 4H7a2 2 0 01-2-2V7a2 2 0 012-2h3l2-2h4l2 2h3a2 2 0 012 2v12a2 2 0 01-2 2z', tone: 'mint' },
   { page: 'sop-engine', title: 'AI 流程引擎', desc: '文件转流程和标准动作', icon: 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z', tone: 'green' },
 ]
 
@@ -97,7 +97,7 @@ const activityItems = computed(() => {
   }
   return [
     { label: '续费跟进池', detail: '客户 A / 客户 B 进入本周重点沟通', time: '09:30', icon: 'info', color: 'success' },
-    { label: '排班检查', detail: '运营同事周排班已同步到任务看板', time: '10:15', icon: 'check', color: 'info' },
+    { label: '监测排班检查', detail: '本周监测排班已同步到任务看板', time: '10:15', icon: 'check', color: 'info' },
     { label: 'SOP 补齐', detail: '新增文件可转成流程草案', time: '11:20', icon: 'doc', color: 'warning' },
   ]
 })
@@ -122,16 +122,16 @@ onBeforeUnmount(() => {
         <div class="dashboard-op__hero-copy">
           <div class="dashboard-op__phase-label">
             <span>高密度工作台</span>
-            <b>任务 / 客户 / 排班 / SOP 首屏可操作</b>
+            <b>任务 / 客户 / 监测排班 / SOP 首屏可操作</b>
           </div>
           <h1>{{ greeting }}，舆情公关工作台</h1>
           <p>
-            先处理任务、续费、排班和流程缺口；3D 态势放到下方用于复盘判断，不挡住日常操作。
+            先处理任务、续费、监测排班和流程缺口；3D 态势放到下方用于复盘判断，不挡住日常操作。
           </p>
           <div class="dashboard-op__hero-actions">
             <button class="btn-primary" @click="ws.setPage('kanban')">进入任务中枢</button>
             <button class="btn-secondary" @click="ws.setPage('products')">查看业务管理</button>
-            <button class="btn-secondary" @click="ws.setPage('operations')">排班与考勤</button>
+            <button class="btn-secondary" @click="ws.setPage('monitoring')">监测排班</button>
           </div>
         </div>
 
@@ -210,7 +210,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <p v-if="!threeFoldOpen" class="dashboard-op__fold-hint">
-        3D 关系图、运营地形和风险柱阵已折叠，首屏优先保留任务、客户、排班和 SOP 操作入口。
+        3D 关系图、运营地形和风险柱阵已折叠，首屏优先保留任务、客户、监测排班和 SOP 操作入口。
       </p>
       <div v-if="threeFoldOpen" class="dashboard-op__situation-grid">
         <GlassCard class="dashboard-op__force-card" :tilt="true">
@@ -276,7 +276,7 @@ onBeforeUnmount(() => {
         <h2>AI 建议动作</h2>
         <div class="dashboard-op__next-list">
           <button @click="ws.setPage('customers')">优先检查续费意向低的客户</button>
-          <button @click="ws.setPage('operations')">同步本周排班和考勤异常</button>
+          <button @click="ws.setPage('monitoring')">同步本周监测排班和交接摘要</button>
           <button @click="ws.setPage('sop-engine')">把高频问题生成 SOP 草案</button>
         </div>
       </GlassCard>

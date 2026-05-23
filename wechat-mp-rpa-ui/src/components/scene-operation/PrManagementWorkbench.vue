@@ -15,8 +15,8 @@ const ws = useWorkspaceStore()
 const tabOptions = [
   { key: 'products', label: '产品管理', eyebrow: 'Product Matrix', desc: '维护产品核心功能、价格体系和售卖状态，让客户跟进时信息不再散落。' },
   { key: 'customers', label: '客户管理', eyebrow: 'Customer 360', desc: '聚合下单时间、试用状态、续费意向和跟进记录，优先处理高价值客户。' },
-  { key: 'monitoring', label: '监测管理', eyebrow: 'Monitoring Desk', desc: '把每周排班、值班交接和重点监测节点整理成稳定的巡检节奏。' },
-  { key: 'operations', label: '运营工作', eyebrow: 'Operation Crew', desc: '管理同事工作状态、绩效、排班、考勤和晋升复盘，减少运营阻塞。' },
+  { key: 'operations', label: '运营工作', eyebrow: 'Operation Crew', desc: '先维护运营人员、岗位能力、考勤和晋升复盘，给监测排班提供可靠成员池。' },
+  { key: 'monitoring', label: '监测排班', eyebrow: 'Monitoring Schedule', desc: '基于运营人员池安排每周监测排班、值班交接和重点监测节点。' },
 ]
 
 const productTypeOptions = [
@@ -136,8 +136,7 @@ const billingCycleOptions = [
 ]
 
 const scheduleTypeOptions = [
-  { value: 'monitoring', label: '舆情排班' },
-  { value: 'operations', label: '运营排班' },
+  { value: 'monitoring', label: '监测排班' },
 ]
 
 const defaultShiftTemplates = [
@@ -339,6 +338,10 @@ function formatQuoteHistoryAmount(entry) {
 function formatPercent(value) {
   const number = Number(value)
   return Number.isFinite(number) ? `${number}%` : '0%'
+}
+
+function scheduleDisplayName(kind) {
+  return kind === 'monitoring' ? '监测排班' : '历史排班'
 }
 
 function showFeedback(type, text) {
@@ -857,20 +860,15 @@ const monitoringSchedules = computed(() =>
     .sort((a, b) => String(b.weekStart || '').localeCompare(String(a.weekStart || ''))),
 )
 
-const operationsSchedules = computed(() =>
-  [...store.schedules]
-    .filter((item) => item.scheduleType === 'operations')
-    .sort((a, b) => String(b.weekStart || '').localeCompare(String(a.weekStart || ''))),
-)
-
 const monitoringScheduleWarnings = computed(() => validateSchedule(drafts.monitoringSchedule.days, store.staff))
-const operationsScheduleWarnings = computed(() => validateSchedule(drafts.operationsSchedule.days, store.staff))
 const savedScheduleWarnings = computed(() => store.schedules.flatMap((schedule) => (
   Array.isArray(schedule.warnings)
     ? schedule.warnings.map((warning) => ({ ...warning, schedule }))
     : []
 )))
-const highSeverityScheduleWarnings = computed(() => savedScheduleWarnings.value.filter((item) => ['danger', 'warning'].includes(item.severity)))
+const highSeverityScheduleWarnings = computed(() => savedScheduleWarnings.value.filter((item) => (
+  item.schedule?.scheduleType === 'monitoring' && ['danger', 'warning'].includes(item.severity)
+)))
 
 const filteredProducts = computed(() =>
   store.products.filter((item) => {
@@ -1000,7 +998,7 @@ const currentStats = computed(() => {
   }
   if (activeTab.value === 'monitoring') {
     return [
-      { label: '舆情排班', value: monitoringSchedules.value.length, tone: 'mint' },
+      { label: '监测排班', value: monitoringSchedules.value.length, tone: 'mint' },
       { label: '本周班次', value: sumScheduleShifts(monitoringSchedules.value), tone: 'green' },
       { label: '交接备注', value: countHandoverNotes(monitoringSchedules.value), tone: 'gold' },
       { label: '待看提醒', value: reminderCards.value.filter((item) => item.tab === 'monitoring').length, tone: 'blue' },
@@ -1010,7 +1008,7 @@ const currentStats = computed(() => {
     { label: '运营同事', value: store.staff.length, tone: 'mint' },
     { label: '待处理阻塞', value: store.staff.filter((item) => item.workStatus?.blockers).length, tone: 'gold' },
     { label: '晋升复盘', value: store.staff.filter((item) => daysUntil(item.promotion?.nextReview) <= 30).length, tone: 'blue' },
-    { label: '运营班次', value: sumScheduleShifts(operationsSchedules.value), tone: 'green' },
+    { label: '可排班成员', value: store.staff.filter((item) => item.status === 'active').length, tone: 'green' },
   ]
 })
 
@@ -1102,8 +1100,8 @@ const managementOverview = computed(() => {
 
   const total = Math.max(store.staff.length, 1)
   return {
-    insightTitle: '团队状态雷达',
-    insightDesc: '把阻塞、优先级、晋升复盘和排班压力放在同一张工作概览里。',
+    insightTitle: '运营人员池',
+    insightDesc: '先把人员、岗位、能力和阻塞整理清楚，再进入监测排班配置。',
     chartItems: [
       createChartItem('在岗成员', store.staff.filter((item) => item.status === 'active').length, total, 'green'),
       createChartItem('高优先级', snapshot.operations.highPriorityCount, total, 'gold'),
@@ -1117,8 +1115,8 @@ const managementOverview = computed(() => {
       option.value === 'critical' || option.value === 'high' ? 'gold' : option.value === 'low' ? 'blue' : 'mint',
     )),
     actionItems: [
-      { label: '运营班次', value: snapshot.operations.scheduleShiftCount, tone: 'green' },
-      { label: '排班预警', value: snapshot.operations.warningCount, tone: 'danger' },
+      { label: '可排班成员', value: store.staff.filter((item) => item.status === 'active').length, tone: 'green' },
+      { label: '能力待补', value: store.staff.filter((item) => !(item.capableModules || []).length).length, tone: 'blue' },
       { label: '阻塞事项', value: snapshot.operations.blockerCount, tone: 'gold' },
     ],
   }
@@ -1246,16 +1244,17 @@ const reminderCards = computed(() => {
   }
 
   for (const schedule of store.schedules) {
+    if (schedule.scheduleType !== 'monitoring') continue
     reminders.push({
       id: `schedule-${schedule.id}`,
-      tab: schedule.scheduleType === 'monitoring' ? 'monitoring' : 'operations',
-      tone: schedule.scheduleType === 'monitoring' ? 'mint' : 'green',
-      priority: schedule.scheduleType === 'monitoring' ? 'mid' : 'low',
-      title: `${schedule.scheduleType === 'monitoring' ? '舆情' : '运营'}排班周 ${formatDateLabel(schedule.weekStart)}`,
+      tab: 'monitoring',
+      tone: 'mint',
+      priority: 'mid',
+      title: `监测排班周 ${formatDateLabel(schedule.weekStart)}`,
       description: schedule.summary || '建议补充本周排班摘要',
       targetId: schedule.id,
       targetType: 'schedule',
-      owner: schedule.scheduleType === 'monitoring' ? '舆情排班' : '运营排班',
+      owner: '监测排班',
     })
   }
 
@@ -1306,8 +1305,6 @@ const taskBoardSnapshot = computed(() => {
       blockerCount: operationBlockers.length,
       highPriorityCount: highPriorityStaff.length,
       reviewCount: promotionReviews.length,
-      warningCount: savedScheduleWarnings.value.filter((item) => item.schedule?.scheduleType === 'operations').length,
-      scheduleShiftCount: sumScheduleShifts(operationsSchedules.value),
       highlights: [...operationBlockers, ...promotionReviews].slice(0, 4).map((item) => item.name),
     },
   }
@@ -1329,14 +1326,12 @@ const taskPriorityRanking = computed(() => {
     {
       key: 'operations',
       label: '运营工作',
-      score: snapshot.operations.warningCount * 5 + snapshot.operations.blockerCount * 5 + snapshot.operations.highPriorityCount * 3 + snapshot.operations.reviewCount * 2,
-      reason: snapshot.operations.warningCount
-        ? `有 ${snapshot.operations.warningCount} 条运营排班规则预警`
-        : snapshot.operations.blockerCount
+      score: snapshot.operations.blockerCount * 5 + snapshot.operations.highPriorityCount * 3 + snapshot.operations.reviewCount * 2,
+      reason: snapshot.operations.blockerCount
         ? `有 ${snapshot.operations.blockerCount} 位同事存在阻塞`
         : snapshot.operations.reviewCount
           ? `${snapshot.operations.reviewCount} 位同事临近晋升复盘`
-          : `本周运营班次 ${snapshot.operations.scheduleShiftCount} 个`,
+          : `当前可排班成员 ${store.staff.filter((item) => item.status === 'active').length} 位`,
     },
     {
       key: 'products',
@@ -1350,15 +1345,15 @@ const taskPriorityRanking = computed(() => {
     },
     {
       key: 'monitoring',
-      label: '监测管理',
+      label: '监测排班',
       score: snapshot.monitoring.warningCount * 5 + snapshot.monitoring.reminderCount * 4 + (snapshot.monitoring.scheduleCount ? 0 : 6) + snapshot.monitoring.handoverCount,
       reason: snapshot.monitoring.warningCount
         ? `有 ${snapshot.monitoring.warningCount} 条监测排班规则预警`
         : snapshot.monitoring.reminderCount
-        ? `当前有 ${snapshot.monitoring.reminderCount} 条舆情排班提醒`
+        ? `当前有 ${snapshot.monitoring.reminderCount} 条监测排班提醒`
         : snapshot.monitoring.scheduleCount
           ? `本周排班 ${snapshot.monitoring.shiftCount} 个班次`
-          : '尚未配置舆情排班',
+          : '尚未配置监测排班',
     },
   ]
 
@@ -1371,9 +1366,8 @@ const taskHighlights = computed(() => {
     snapshot.products.missingPrice ? `补齐 ${snapshot.products.missingPrice} 个产品报价，避免客户跟进时信息断层。` : '',
     snapshot.customers.trialEndingSoon ? `优先推进 ${snapshot.customers.trialEndingSoon} 个即将到期的试用客户转化。` : '',
     snapshot.monitoring.warningCount ? `处理 ${snapshot.monitoring.warningCount} 条监测排班预警，避免值班强度失衡。` : '',
-    snapshot.operations.warningCount ? `处理 ${snapshot.operations.warningCount} 条运营排班预警，优先调整连续班次。` : '',
-    snapshot.operations.blockerCount ? `先清理 ${snapshot.operations.blockerCount} 个运营阻塞项，再安排本周班表。` : '',
-    !snapshot.monitoring.scheduleCount ? '补上本周舆情排班，避免监测窗口空档。' : '',
+    snapshot.operations.blockerCount ? `先清理 ${snapshot.operations.blockerCount} 个运营阻塞项，再安排监测排班。` : '',
+    !snapshot.monitoring.scheduleCount ? '补上本周监测排班，避免监测窗口空档。' : '',
   ].filter(Boolean)
 })
 
@@ -1487,7 +1481,9 @@ function selectStaff(id) {
 }
 
 function selectSchedule(kind, id) {
-  const source = kind === 'monitoring' ? monitoringSchedules.value : operationsSchedules.value
+  const source = store.schedules
+    .filter((item) => item.scheduleType === kind)
+    .sort((a, b) => String(b.weekStart || '').localeCompare(String(a.weekStart || '')))
   const key = kind === 'monitoring' ? 'monitoringScheduleId' : 'operationsScheduleId'
   const draftKey = kind === 'monitoring' ? 'monitoringSchedule' : 'operationsSchedule'
   selections[key] = id
@@ -1535,11 +1531,6 @@ function ensureSelections() {
     selectSchedule('monitoring', monitoringSchedules.value[0].id)
   }
   if (!monitoringSchedules.value.length) { selections.monitoringScheduleId = null; drafts.monitoringSchedule = createEmptySchedule('monitoring') }
-
-  if (operationsSchedules.value.length && !operationsSchedules.value.find((item) => item.id === selections.operationsScheduleId)) {
-    selectSchedule('operations', operationsSchedules.value[0].id)
-  }
-  if (!operationsSchedules.value.length) { selections.operationsScheduleId = null; drafts.operationsSchedule = createEmptySchedule('operations') }
 }
 
 async function loadResource(kind) {
@@ -1987,8 +1978,8 @@ async function saveSchedule(kind) {
     await loadResource('schedule')
     ensureSelections()
     showFeedback('success', payload.warnings.length
-      ? `${kind === 'monitoring' ? '舆情' : '运营'}排班已保存，发现 ${payload.warnings.length} 条规则预警`
-      : `${kind === 'monitoring' ? '舆情' : '运营'}排班已保存`)
+      ? `${scheduleDisplayName(kind)}已保存，发现 ${payload.warnings.length} 条规则预警`
+      : `${scheduleDisplayName(kind)}已保存`)
   } catch (error) {
     showFeedback('error', error.message || '排班保存失败')
   } finally {
@@ -2146,7 +2137,7 @@ async function deleteSchedule(kind) {
     })
     await loadResource('schedule')
     ensureSelections()
-    showFeedback('success', `${kind === 'monitoring' ? '舆情' : '运营'}排班已删除`)
+    showFeedback('success', `${scheduleDisplayName(kind)}已删除`)
   } catch (error) {
     showFeedback('error', error.message || '排班删除失败')
   } finally {
@@ -2369,7 +2360,6 @@ function openReminder(reminder) {
   if (reminder.tab === 'products') return selectProduct(reminder.targetId)
   if (reminder.tab === 'customers') return selectCustomer(reminder.targetId)
   if (reminder.tab === 'monitoring') return selectSchedule('monitoring', reminder.targetId)
-  if (reminder.targetType === 'schedule') return selectSchedule('operations', reminder.targetId)
   return selectStaff(reminder.targetId)
 }
 
@@ -2489,12 +2479,13 @@ onMounted(() => {
         <p class="pr-workbench__eyebrow">Business Control Center</p>
         <h1>业务协同工作台</h1>
         <p class="pr-workbench__hero-text">
-          产品、客户、监测管理、运营工作统一管理，数据实时同步至共享盘。
+          产品、客户、运营工作、监测排班统一管理；先维护人员池，再进行排班。
         </p>
         <div class="pr-workbench__hero-actions">
           <button type="button" class="pr-button pr-button--primary" @click="createNewProduct">新建产品</button>
           <button type="button" class="pr-button" @click="createNewCustomer">新增客户</button>
-          <button type="button" class="pr-button" @click="createNewSchedule('monitoring')">新增舆情排班</button>
+          <button type="button" class="pr-button" @click="createNewStaff">新增运营人员</button>
+          <button type="button" class="pr-button" @click="createNewSchedule('monitoring')">新增监测排班</button>
           <button type="button" class="pr-button" :disabled="loading" @click="loadAllData">刷新数据</button>
         </div>
       </div>
@@ -2701,6 +2692,10 @@ onMounted(() => {
               <input v-model="filters.monitoring.keyword" class="pr-input" type="text" placeholder="按周次或摘要搜索" />
             </label>
           </div>
+          <div class="pr-sequence-note">
+            <strong>流程顺序</strong>
+            <span>先在运营工作维护人员池，再回到这里进行监测排班。</span>
+          </div>
           <div class="pr-list">
             <button
               v-for="item in filteredMonitoringSchedules"
@@ -2712,12 +2707,12 @@ onMounted(() => {
             >
               <div class="pr-list-item__top">
                 <strong>{{ formatDateLabel(item.weekStart) }}</strong>
-                <span class="pr-pill">舆情</span>
+                <span class="pr-pill">监测</span>
               </div>
               <p>{{ item.summary || '未填写排班摘要' }}</p>
               <small>{{ sumScheduleShifts([item]) }} 个班次</small>
             </button>
-            <div v-if="!filteredMonitoringSchedules.length" class="pr-empty">暂无舆情排班记录。</div>
+            <div v-if="!filteredMonitoringSchedules.length" class="pr-empty">暂无监测排班记录。</div>
           </div>
         </template>
 
@@ -2725,7 +2720,7 @@ onMounted(() => {
           <div class="pr-filter-grid">
             <label class="pr-field">
               <span>关键词</span>
-              <input v-model="filters.operations.keyword" class="pr-input" type="text" placeholder="搜索姓名、岗位或重点工作" />
+              <input v-model="filters.operations.keyword" class="pr-input" type="text" placeholder="搜索姓名、岗位、能力或重点工作" />
             </label>
             <label class="pr-field">
               <span>在岗状态</span>
@@ -2761,7 +2756,7 @@ onMounted(() => {
                 <span v-if="item.workStatus?.currentFocus" class="pr-list-item__focus" :title="item.workStatus.currentFocus">{{ item.workStatus.currentFocus }}</span>
               </div>
             </button>
-            <div v-if="!filteredStaff.length" class="pr-empty">暂无匹配的运营成员。</div>
+            <div v-if="!filteredStaff.length" class="pr-empty">暂无匹配的运营人员，请先新增人员再进入监测排班。</div>
           </div>
         </template>
       </aside>
@@ -3131,7 +3126,7 @@ onMounted(() => {
           <div class="pr-detail-head">
             <div>
               <p class="pr-section-kicker">Monitoring Schedule</p>
-              <h2>{{ drafts.monitoringSchedule.id ? '编辑舆情排班' : '新建舆情排班' }}</h2>
+              <h2>{{ drafts.monitoringSchedule.id ? '编辑监测排班' : '新建监测排班' }}</h2>
             </div>
             <div class="pr-detail-head__actions">
               <button type="button" class="pr-button" :disabled="pending.monitoring" @click="deleteSchedule('monitoring')">删除</button>
@@ -3461,107 +3456,6 @@ onMounted(() => {
                     <label class="pr-field"><span>绩效影响说明</span><textarea v-model="issue.performanceImpact" class="pr-input pr-textarea" rows="2" placeholder="记录是否影响月度复盘，避免直接做薪资计算" /></label>
                   </article>
                 </div>
-              </div>
-            </section>
-            <section class="pr-card-sub">
-              <div class="pr-detail-head">
-                <div>
-                  <p class="pr-section-kicker">Operations Schedule</p>
-                  <h2>{{ drafts.operationsSchedule.id ? '编辑运营排班' : '新建运营排班' }}</h2>
-                </div>
-                <div class="pr-detail-head__actions">
-                  <button type="button" class="pr-button" :disabled="pending.operations" @click="deleteSchedule('operations')">删除</button>
-                  <button type="button" class="pr-button" @click="copyScheduleForFeishu('operations')">复制到飞书</button>
-                  <button type="button" class="pr-button" @click="exportScheduleCsv('operations')">导出 Excel/CSV</button>
-                  <button type="button" class="pr-button pr-button--primary" :disabled="pending.operations" @click="saveSchedule('operations')">
-                    {{ pending.operations ? '保存中...' : '保存排班' }}
-                  </button>
-                </div>
-              </div>
-
-              <div class="pr-chip-grid pr-chip-grid--dense">
-                <button
-                  v-for="item in operationsSchedules"
-                  :key="item.id"
-                  type="button"
-                  class="pr-chip"
-                  :class="{ 'is-active': selections.operationsScheduleId === item.id }"
-                  @click="selectSchedule('operations', item.id)"
-                >
-                  {{ formatDateLabel(item.weekStart) }}
-                </button>
-                <button type="button" class="pr-chip pr-chip--ghost" @click="createNewSchedule('operations')">+ 新建周排班</button>
-              </div>
-
-              <div class="pr-form-grid">
-                <label class="pr-field"><span>周起始日</span><input v-model="drafts.operationsSchedule.weekStart" class="pr-input" type="date" @change="syncScheduleWeek('operations')" /></label>
-                <label class="pr-field"><span>周结束日</span><input v-model="drafts.operationsSchedule.weekEnd" class="pr-input" type="date" @change="syncScheduleWeek('operations', 'end')" /></label>
-              </div>
-
-              <label class="pr-field">
-                <span>排班摘要</span>
-                <textarea v-model="drafts.operationsSchedule.summary" class="pr-input pr-textarea" rows="3" placeholder="补充本周运营重点、节点活动与交付事项" />
-              </label>
-
-              <div class="pr-block pr-schedule-matrix-block">
-                <div class="pr-block__head">
-                  <div>
-                    <h3>运营周排班矩阵</h3>
-                    <p class="pr-block__hint">8 个标准班次默认生成，先看覆盖率和负载排行，再在矩阵单元格里快速排班。</p>
-                  </div>
-                  <span class="pr-section-tag" :class="{ 'pr-section-tag--ok': !operationsScheduleWarnings.length }">
-                    {{ operationsScheduleWarnings.length ? `${operationsScheduleWarnings.length} 条预警` : '当前规则正常' }}
-                  </span>
-                </div>
-                <details
-                  v-if="operationsScheduleWarnings.length"
-                  class="pr-warning-collapsible pr-collapsible-panel"
-                  :open="operationsScheduleWarnings.length <= 5"
-                >
-                  <summary class="pr-warning-collapsible__summary pr-collapsible-panel__summary">
-                    <strong>规则预警 · {{ operationsScheduleWarnings.length }} 条</strong>
-                    <span>{{ operationsScheduleWarnings.length > 5 ? '默认折叠，点击查看全部' : '已展开' }}</span>
-                  </summary>
-                  <div class="pr-warning-panel pr-warning-panel--scroll">
-                    <article v-for="warning in operationsScheduleWarnings" :key="warning.id || warning.message" :class="`is-${warning.severity}`">
-                      <strong>{{ warning.staffName || '成员' }}</strong>
-                      <span>{{ warning.message }}</span>
-                    </article>
-                  </div>
-                </details>
-                <p v-else class="pr-warning-empty">当前周排班无规则冲突。</p>
-                <details class="pr-holiday-rotation pr-collapsible-panel">
-                  <summary class="pr-holiday-rotation__summary">
-                    <strong>节假日轮换建议</strong>
-                    <span>{{ holidayRotation.operations.result ? '已有建议' : '按需展开' }}</span>
-                  </summary>
-                  <div class="pr-holiday-rotation__body">
-                  <div>
-                    <p class="pr-block__hint">节假日轮换建议</p>
-                    <textarea v-model="holidayRotation.operations.dates" class="pr-input" rows="2" placeholder="输入节假日日期，如 2026-10-01，留空则自动取本周周末" />
-                  </div>
-                  <button type="button" class="pr-button" :disabled="holidayRotation.operations.loading" @click="generateHolidayRotation('operations')">
-                    {{ holidayRotation.operations.loading ? '计算中...' : '生成轮换建议' }}
-                  </button>
-                  <div v-if="holidayRotation.operations.result" class="pr-rotation-result">
-                    <p>{{ holidayRotation.operations.result.summary }}</p>
-                    <article v-for="item in (holidayRotation.operations.result.candidates || []).slice(0, 4)" :key="`operations-rotation-${item.staffId || item.staffName}`">
-                      <strong>{{ item.staffName }}</strong>
-                      <span>值班 {{ item.dutyCount }} 次 / 休息 {{ item.restCount }} 次</span>
-                      <small>{{ item.reason }}</small>
-                    </article>
-                  </div>
-                  </div>
-                </details>
-                <ScheduleBoard
-                  v-model="drafts.operationsSchedule.days"
-                  :staff="store.staff"
-                  :warnings="operationsScheduleWarnings"
-                  view="calendar"
-                  @warnings-change="updateScheduleWarnings('operations', $event)"
-                  @add-shift="addShiftAcrossWeek('operations')"
-                  @remove-shift="removeShiftAcrossWeek('operations', $event)"
-                />
               </div>
             </section>
           </div>

@@ -88,7 +88,7 @@ const compactBoardSummary = computed(() => {
   return [
     { label: '待处理', value: stats.value.counts.todo || 0, tone: 'slate' },
     { label: '高优先级', value: urgent, tone: 'amber' },
-    { label: '排班建议', value: boardAnalysis.value.scheduleRecommendations.length, tone: 'blue' },
+    { label: '监测建议', value: boardAnalysis.value.scheduleRecommendations.length, tone: 'blue' },
     { label: '完成率', value: `${stats.value.donePercent}%`, tone: 'green' },
   ]
 })
@@ -155,14 +155,14 @@ const boardAnalysis = computed(() => {
     snapshot.products?.missingFunctions ? `还有 ${snapshot.products.missingFunctions} 个产品缺少核心功能描述。` : '',
     snapshot.customers?.followUpPending ? `${snapshot.customers.followUpPending} 个客户缺少最新跟进结果。` : '',
     snapshot.operations?.blockerCount ? `${snapshot.operations.blockerCount} 位运营同事存在阻塞项。` : '',
-    snapshot.monitoring && !snapshot.monitoring.scheduleCount ? '本周舆情排班尚未配置。' : '',
+    snapshot.monitoring && !snapshot.monitoring.scheduleCount ? '本周监测排班尚未配置。' : '',
   ].filter(Boolean)
 
   const automationIdeas = [
     snapshot.customers?.trialEndingSoon ? '为试用即将到期客户增加自动提醒与跟进模板。' : '',
     snapshot.products?.missingPrice ? '把产品价格缺口自动转成“待完善报价”任务。' : '',
     snapshot.operations?.blockerCount ? '对运营阻塞项做每日回写，避免任务长期停留。' : '',
-    snapshot.monitoring?.latestSummary ? '将本周舆情排班摘要同步到看板顶部作战简报。' : '',
+    snapshot.monitoring?.latestSummary ? '将本周监测排班摘要同步到看板顶部作战简报。' : '',
   ].filter(Boolean)
 
   const nextActions = [...pendingCards.value]
@@ -390,7 +390,7 @@ onBeforeUnmount(() => {
       </div>
       <div v-if="boardAnalysis.scheduleRecommendations.length" class="sk__schedule-recs">
         <div class="sk__schedule-recs-head">
-          <strong>排班规则建议</strong>
+          <strong>监测排班规则建议</strong>
           <span>{{ boardAnalysis.scheduleRecommendations.length }} 条可同步</span>
         </div>
         <article v-for="item in boardAnalysis.scheduleRecommendations.slice(0, 4)" :key="item.externalId" class="sk__schedule-rec">
