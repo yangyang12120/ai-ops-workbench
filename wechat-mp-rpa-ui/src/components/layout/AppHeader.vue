@@ -7,7 +7,6 @@
 
 import { useScrollElevation } from '../../composables/useScrollElevation.js'
 import { useWorkspaceStore } from '../../stores/workspace.js'
-import { SCENE_OPTIONS } from '../../workspaceRegistry.js'
 
 defineEmits(['logout'])
 
@@ -35,22 +34,6 @@ bindWindowScroll()
           <span class="app-header__crumb app-header__crumb--strong">{{ ws.activePageConfig.label }}</span>
           <span class="app-header__subtitle">{{ ws.activePageConfig.subtitle || '个人智控中心' }}</span>
         </div>
-      </div>
-
-      <div class="app-header__scene-tabs" role="tablist" aria-label="工作场景切换">
-        <button
-          v-for="scene in SCENE_OPTIONS"
-          :key="scene.key"
-          type="button"
-          class="app-header__scene-tab state-layer"
-          :class="{ 'app-header__scene-tab--active': ws.activeScene === scene.key }"
-          role="tab"
-          :aria-selected="ws.activeScene === scene.key"
-          @click="ws.setScene(scene.key)"
-        >
-          <span class="app-header__scene-eyebrow">{{ scene.eyebrow }}</span>
-          <span class="app-header__scene-label">{{ scene.label }}</span>
-        </button>
       </div>
 
       <!-- 右：退出 -->
@@ -164,58 +147,6 @@ bindWindowScroll()
   line-height: 1.3;
 }
 
-.app-header__scene-tabs {
-  flex: 0 1 auto;
-  display: none;
-  align-items: center;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.44);
-  border: 1px solid rgba(0, 0, 0, 0.06);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
-}
-
-.app-header__scene-tab {
-  display: grid;
-  gap: 1px;
-  min-width: 112px;
-  padding: 6px 12px;
-  border: 1px solid transparent;
-  border-radius: 12px;
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  text-align: left;
-  transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
-}
-
-.app-header__scene-tab:hover {
-  color: var(--text-primary);
-  background: rgba(0, 0, 0, 0.04);
-}
-
-.app-header__scene-tab--active {
-  color: var(--text-primary);
-  background: var(--brand-dim, rgba(217, 119, 6, 0.08));
-  border-color: var(--brand-border, rgba(217, 119, 6, 0.15));
-}
-
-.app-header__scene-eyebrow {
-  color: var(--text-tertiary);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  line-height: 1;
-  text-transform: uppercase;
-}
-
-.app-header__scene-label {
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.15;
-}
-
 /* ── 品牌脉冲光圈 ── */
 .brand-pulse {
   position: relative;
@@ -302,14 +233,6 @@ body.scene-operation .app-header__subtitle {
   color: #2b3139;
   font-weight: 500;
 }
-body.scene-operation .app-header__scene-tabs {
-  background: rgba(255, 255, 255, 0.72);
-  border-color: rgba(0, 0, 0, 0.08);
-}
-body.scene-operation .app-header__scene-tab--active {
-  background: rgba(14, 203, 129, 0.08);
-  border-color: rgba(14, 203, 129, 0.14);
-}
 body.scene-operation .app-header__logout {
   color: var(--text-secondary);
   border-color: rgba(0, 0, 0, 0.1);
@@ -332,20 +255,6 @@ body.scene-operation .app-header__logout:hover {
     display: none;
   }
 
-  .app-header__scene-tab {
-    min-width: 84px;
-    text-align: center;
-  }
-
-  .app-header__scene-eyebrow {
-    display: none;
-  }
-}
-
-@media (min-width: 1024px) {
-  .app-header__scene-tabs {
-    display: inline-flex;
-  }
 }
 
 @media (max-width: 640px) {
@@ -362,11 +271,6 @@ body.scene-operation .app-header__logout:hover {
     display: none;
   }
 
-  .app-header__scene-tab {
-    min-width: 0;
-    flex: 1;
-    padding: 7px 8px;
-  }
 }
 
 </style>
