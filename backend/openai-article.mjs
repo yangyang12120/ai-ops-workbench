@@ -3,8 +3,9 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
-const DEFAULT_MODEL = process.env.OPENAI_MODEL || "gpt-5.4";
+const DEFAULT_MODEL = process.env.OPENAI_MODEL || "gpt-5.5";
 const DEFAULT_BASE_URL = process.env.OPENAI_BASE_URL || "https://api.openai.com/v1";
+const DEFAULT_REASONING_EFFORT = normalizeReasoningEffort(process.env.OPENAI_REASONING_EFFORT || process.env.OPENAI_REASONING || "high");
 
 class ApiRequestError extends Error {
   constructor(message, options = {}) {
@@ -47,6 +48,27 @@ function normalizeBaseUrl(value) {
   return parsed.toString().replace(/\/$/, "");
 }
 
+function normalizeReasoningEffort(value = "") {
+  const normalized = cleanText(value).toLowerCase();
+  if (["minimal", "low", "medium", "high"].includes(normalized)) return normalized;
+  if (normalized === "none") return "";
+  return "";
+}
+
+function withChatReasoning(payload = {}) {
+  const effort = normalizeReasoningEffort(payload.reasoningEffort || DEFAULT_REASONING_EFFORT);
+  const { reasoningEffort, ...rest } = payload;
+  if (!effort) return rest;
+  return { ...rest, reasoning_effort: effort };
+}
+
+function withResponsesReasoning(payload = {}) {
+  const effort = normalizeReasoningEffort(payload.reasoningEffort || DEFAULT_REASONING_EFFORT);
+  const { reasoningEffort, ...rest } = payload;
+  if (!effort) return rest;
+  return { ...rest, reasoning: { ...(rest.reasoning || {}), effort } };
+}
+
 function buildBrief(options) {
   const lines = [
     `Theme: ${options.theme}`,
@@ -82,16 +104,17 @@ function buildInstructions() {
 }
 
 function buildResponsesPayload(options) {
-  return {
+  return withResponsesReasoning({
     model: options.model || DEFAULT_MODEL,
     instructions: buildInstructions(),
     input: buildBrief(options),
     max_output_tokens: 4200,
-  };
+    reasoningEffort: options.reasoningEffort,
+  });
 }
 
 function buildChatCompletionsPayload(options) {
-  return {
+  return withChatReasoning({
     model: options.model || DEFAULT_MODEL,
     messages: [
       { role: "system", content: buildInstructions() },
@@ -99,7 +122,8 @@ function buildChatCompletionsPayload(options) {
     ],
     max_tokens: 4200,
     temperature: 0.3,
-  };
+    reasoningEffort: options.reasoningEffort,
+  });
 }
 
 function extractOutputText(payload) {
@@ -382,6 +406,7 @@ export async function composeArticlePackage(options) {
     angle: cleanText(options.angle),
     notes: cleanText(options.notes),
     model: cleanText(options.model),
+    reasoningEffort: cleanText(options.reasoningEffort),
     apiKey,
     baseUrl: cleanText(options.baseUrl),
   });

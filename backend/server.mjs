@@ -898,7 +898,7 @@ async function generateGptImage(options = {}) {
   const authorization = getOpenAiAuthorizationHeader();
 
   const responsesUrl = buildOpenAiUrl("responses");
-  const routeModel = process.env.OPENAI_IMAGE_ROUTE_MODEL || OPENAI_MODEL || "gpt-5.4";
+  const routeModel = process.env.OPENAI_IMAGE_ROUTE_MODEL || OPENAI_MODEL || "gpt-5.5";
   const imageModel = process.env.OPENAI_IMAGE_MODEL || "gpt-image-2";
   const size = ensureString(options.size, "1024x1536");
   const quality = ensureString(options.quality, "high");
@@ -911,13 +911,13 @@ async function generateGptImage(options = {}) {
       "Content-Type": "application/json",
       Accept: "text/event-stream",
     },
-    body: JSON.stringify({
+    body: JSON.stringify(withOpenAiResponsesReasoning({
       model: routeModel,
       input: prompt,
       tools: [{ type: "image_generation", model: imageModel, size, quality, output_format: "png" }],
       tool_choice: { type: "image_generation" },
       stream: true,
-    }),
+    })),
   });
 
   if (!upstream.ok) {
@@ -1009,11 +1009,12 @@ async function createRuntimeInfo(token) {
     headless: ensureBool(process.env.WECHAT_MP_HEADLESS, false),
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
     openaiConfigured: hasUsableOpenAiKey(),
-    openaiModel: process.env.OPENAI_MODEL || "gpt-5.4",
+    openaiModel: process.env.OPENAI_MODEL || "gpt-5.5",
+    openaiReasoningEffort: OPENAI_REASONING_EFFORT || "default",
     openaiBaseUrl: normalizeOpenAiBaseUrl(OPENAI_BASE_URL),
     gptImageConfigured: hasUsableOpenAiKey(),
     gptImageModel: process.env.OPENAI_IMAGE_MODEL || "gpt-image-2",
-    gptImageRouteModel: process.env.OPENAI_IMAGE_ROUTE_MODEL || OPENAI_MODEL || "gpt-5.4",
+    gptImageRouteModel: process.env.OPENAI_IMAGE_ROUTE_MODEL || OPENAI_MODEL || "gpt-5.5",
     feishuWebhook: {
       publicUrl: buildAbsoluteUrl(FEISHU_WEBHOOK_PUBLIC_BASE_URL, FEISHU_WEBHOOK_PATH),
       validationMode: getFeishuWebhookValidationMode(),
@@ -1804,6 +1805,7 @@ async function handleComposeArticleRequest(req, res) {
           baseUrl: request.baseUrl || undefined,
           apiKey: request.apiKey || undefined,
           model: request.model || undefined,
+          reasoningEffort: OPENAI_REASONING_EFFORT,
         });
 
         let image = null;
@@ -3240,7 +3242,8 @@ app.post("/api/codx/process", async (req, res) => {
 // OpenAI 兼容的 Chat Completion 流式代理
 const OPENAI_BASE_URL = process.env.OPENAI_BASE_URL || "";
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY || "";
-const OPENAI_MODEL   = process.env.OPENAI_MODEL || "gpt-5.4";
+const OPENAI_MODEL   = process.env.OPENAI_MODEL || "gpt-5.5";
+const OPENAI_REASONING_EFFORT = normalizeOpenAiReasoningEffort(process.env.OPENAI_REASONING_EFFORT || process.env.OPENAI_REASONING || "high");
 
 function isHeaderByteStringSafe(value) {
   if (typeof value !== "string") return false;
@@ -3259,6 +3262,23 @@ function getOpenAiAuthorizationHeader() {
     throw new Error("OPENAI_API_KEY not configured or contains invalid header characters");
   }
   return `Bearer ${OPENAI_API_KEY}`;
+}
+
+function normalizeOpenAiReasoningEffort(value = "") {
+  const normalized = ensureString(value).trim().toLowerCase();
+  if (["minimal", "low", "medium", "high"].includes(normalized)) return normalized;
+  if (normalized === "none") return "";
+  return "";
+}
+
+function withOpenAiChatReasoning(payload = {}) {
+  if (!OPENAI_REASONING_EFFORT) return payload;
+  return { ...payload, reasoning_effort: OPENAI_REASONING_EFFORT };
+}
+
+function withOpenAiResponsesReasoning(payload = {}) {
+  if (!OPENAI_REASONING_EFFORT) return payload;
+  return { ...payload, reasoning: { ...(payload.reasoning || {}), effort: OPENAI_REASONING_EFFORT } };
 }
 
 function normalizeOpenAiBaseUrl(value = OPENAI_BASE_URL) {
@@ -3342,13 +3362,13 @@ async function callOpenAiChatJson({ messages, temperature = 0.2, maxTokens = 280
       "Content-Type": "application/json",
       Authorization: authorization,
     },
-    body: JSON.stringify({
+    body: JSON.stringify(withOpenAiChatReasoning({
       model: OPENAI_MODEL,
       messages,
       stream: false,
       temperature,
       max_tokens: maxTokens,
-    }),
+    })),
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!chatRes.ok) {
@@ -3434,13 +3454,13 @@ async function handleAiExtractStream(req, res) {
         "Content-Type": "application/json",
         Authorization: authorization,
       },
-      body: JSON.stringify({
+      body: JSON.stringify(withOpenAiChatReasoning({
         model: useModel,
         messages,
         stream: true,
         temperature: 0.35,
         max_tokens: 2600,
-      }),
+      })),
       signal: AbortSignal.timeout(120_000),
     });
 
@@ -3711,13 +3731,13 @@ app.post("/api/ai/chat", async (req, res) => {
         "Content-Type": "application/json",
         Authorization: authorization,
       },
-      body: JSON.stringify({
+      body: JSON.stringify(withOpenAiChatReasoning({
         model: useModel,
         messages,
         stream: true,
         temperature: 0.7,
         max_tokens: 4096,
-      }),
+      })),
       signal: AbortSignal.timeout(120_000),
     });
 
