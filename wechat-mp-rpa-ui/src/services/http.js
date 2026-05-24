@@ -77,6 +77,10 @@ export function getSafeAuthToken() {
   return ''
 }
 
+export function ensureSafeStoredAuthToken() {
+  getSafeAuthToken()
+}
+
 export function buildAuthorizedHeaders(headers = {}) {
   const nextHeaders = new Headers(headers)
   const token = getSafeAuthToken()

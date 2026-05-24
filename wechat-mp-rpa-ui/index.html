@@ -4,6 +4,25 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>内容运营工作台</title>
+    <script>
+      ;(() => {
+        const key = 'rpa_access_token'
+        const isSafe = (token) => {
+          if (typeof token !== 'string') return true
+          for (let i = 0; i < token.length; i += 1) {
+            if (token.charCodeAt(i) > 0xff) return false
+          }
+          return true
+        }
+        try {
+          const token = localStorage.getItem(key) || sessionStorage.getItem(key)
+          if (!isSafe(token)) {
+            localStorage.removeItem(key)
+            sessionStorage.removeItem(key)
+          }
+        } catch {}
+      })()
+    </script>
   </head>
   <body class="overflow-x-hidden">
     <div id="app"></div>

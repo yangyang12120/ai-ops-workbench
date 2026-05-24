@@ -2,6 +2,7 @@ import { createApp, watchEffect } from 'vue'
 import { createPinia } from 'pinia'
 import { useWorkspaceStore } from './stores/workspace.js'
 import { clearRequestCache } from './services/requestCache.js'
+import { ensureSafeStoredAuthToken } from './services/http.js'
 import { vRipple } from './directives/vRipple.js'
 import App from './App.vue'
 import './style.css'
@@ -12,6 +13,8 @@ import './style.css'
 if (location.pathname === '/login') {
   location.replace('/login.html')
 } else {
+  ensureSafeStoredAuthToken()
+
   // ── 主应用初始化 ──
   ;(async () => {
     let needsLogin = true
