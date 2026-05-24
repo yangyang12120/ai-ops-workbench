@@ -895,7 +895,7 @@ function extractResponsesErrorMessage(payload) {
 async function generateGptImage(options = {}) {
   const prompt = ensureString(options.prompt).trim();
   if (!prompt) throw new Error("prompt is required");
-  if (!OPENAI_API_KEY) throw new Error("OPENAI_API_KEY not configured");
+  const authorization = getOpenAiAuthorizationHeader();
 
   const responsesUrl = buildOpenAiUrl("responses");
   const routeModel = process.env.OPENAI_IMAGE_ROUTE_MODEL || OPENAI_MODEL || "gpt-5.4";
@@ -907,7 +907,7 @@ async function generateGptImage(options = {}) {
   const upstream = await fetch(responsesUrl, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${OPENAI_API_KEY}`,
+      Authorization: authorization,
       "Content-Type": "application/json",
       Accept: "text/event-stream",
     },
@@ -1008,10 +1008,10 @@ async function createRuntimeInfo(token) {
     browserChannel: process.env.WECHAT_MP_BROWSER_CHANNEL ?? "chrome",
     headless: ensureBool(process.env.WECHAT_MP_HEADLESS, false),
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
-    openaiConfigured: Boolean(process.env.OPENAI_API_KEY),
+    openaiConfigured: hasUsableOpenAiKey(),
     openaiModel: process.env.OPENAI_MODEL || "gpt-5.4",
     openaiBaseUrl: normalizeOpenAiBaseUrl(OPENAI_BASE_URL),
-    gptImageConfigured: Boolean(OPENAI_API_KEY),
+    gptImageConfigured: hasUsableOpenAiKey(),
     gptImageModel: process.env.OPENAI_IMAGE_MODEL || "gpt-image-2",
     gptImageRouteModel: process.env.OPENAI_IMAGE_ROUTE_MODEL || OPENAI_MODEL || "gpt-5.4",
     feishuWebhook: {
@@ -1283,26 +1283,30 @@ async function generateDocumentRefinement({ fileRef, username, force = false }) 
   }
 
   let refinement = null;
-  if (OPENAI_API_KEY) {
-    const content = await callOpenAiChatJson({
-      messages: [
-        {
-          role: "system",
-          content: [
-            "你是运营档案精炼助手，只输出 JSON，不输出 Markdown。",
-            "JSON schema: { concise: { title, summary, keyPoints: [] }, execution: { title, objective, actions: [{ step, action, owner, output }], risks: [] }, report: { title, background, findings: [], recommendation } }",
-            "要求：简体中文；不要乱码；不要复述无用表头；把文件内容转成可执行、可汇报、可留存的三种版本。",
-          ].join("\n"),
-        },
-        {
-          role: "user",
-          content: `[文件：${decodePossiblyMojibakeFilename(parsed.fileName || resolved.name)}]\n${sourceText.slice(0, 12000)}`,
-        },
-      ],
-      temperature: 0.2,
-      maxTokens: 2800,
-    });
-    refinement = extractJsonObjectFromText(content);
+  if (hasUsableOpenAiKey()) {
+    try {
+      const content = await callOpenAiChatJson({
+        messages: [
+          {
+            role: "system",
+            content: [
+              "你是运营档案精炼助手，只输出 JSON，不输出 Markdown。",
+              "JSON schema: { concise: { title, summary, keyPoints: [] }, execution: { title, objective, actions: [{ step, action, owner, output }], risks: [] }, report: { title, background, findings: [], recommendation } }",
+              "要求：简体中文；不要乱码；不要复述无用表头；把文件内容转成可执行、可汇报、可留存的三种版本。",
+            ].join("\n"),
+          },
+          {
+            role: "user",
+            content: `[文件：${decodePossiblyMojibakeFilename(parsed.fileName || resolved.name)}]\n${sourceText.slice(0, 12000)}`,
+          },
+        ],
+        temperature: 0.2,
+        maxTokens: 2800,
+      });
+      refinement = extractJsonObjectFromText(content);
+    } catch (error) {
+      console.warn("[ai] document refine falling back to local summary:", error.message);
+    }
   }
 
   const variants = normalizeDocumentRefinementPayload(refinement, parsed, sourceText);
@@ -1314,7 +1318,7 @@ async function generateDocumentRefinement({ fileRef, username, force = false }) 
       parser: parsed.parser || fileTypeFromName(resolved.name),
     },
     variants,
-    model: OPENAI_API_KEY ? OPENAI_MODEL : "local-fallback",
+    model: refinement ? OPENAI_MODEL : "local-fallback",
     generatedAt: new Date().toISOString(),
     cached: false,
   };
@@ -2964,26 +2968,30 @@ async function summarizeArchiveFile(fileRef = {}) {
   }
 
   let aiPayload = null;
-  if (OPENAI_API_KEY) {
-    const content = await callOpenAiChatJson({
-      messages: [
-        {
-          role: "system",
-          content: [
-            "你是运营档案摘要助手，只输出 JSON，不输出 Markdown。",
-            "JSON schema: { summary: string, keywords: string[] }",
-            "要求：summary 用 80-160 字提取这份档案对产品、客户、运营或舆情工作的可用信息；keywords 给 5-10 个可检索关键词；不要复述无意义表头、乱码或文件路径。",
-          ].join("\n"),
-        },
-        {
-          role: "user",
-          content: `[档案：${decodePossiblyMojibakeFilename(parsed.fileName || resolved.name)}]\n${sourceText.slice(0, 12000)}`,
-        },
-      ],
-      temperature: 0.2,
-      maxTokens: 900,
-    });
-    aiPayload = extractJsonObjectFromText(content);
+  if (hasUsableOpenAiKey()) {
+    try {
+      const content = await callOpenAiChatJson({
+        messages: [
+          {
+            role: "system",
+            content: [
+              "你是运营档案摘要助手，只输出 JSON，不输出 Markdown。",
+              "JSON schema: { summary: string, keywords: string[] }",
+              "要求：summary 用 80-160 字提取这份档案对产品、客户、运营或舆情工作的可用信息；keywords 给 5-10 个可检索关键词；不要复述无意义表头、乱码或文件路径。",
+            ].join("\n"),
+          },
+          {
+            role: "user",
+            content: `[档案：${decodePossiblyMojibakeFilename(parsed.fileName || resolved.name)}]\n${sourceText.slice(0, 12000)}`,
+          },
+        ],
+        temperature: 0.2,
+        maxTokens: 900,
+      });
+      aiPayload = extractJsonObjectFromText(content);
+    } catch (error) {
+      console.warn("[ai] archive summarize falling back to local summary:", error.message);
+    }
   }
 
   const result = normalizeArchiveAiSummaryPayload(aiPayload, parsed, sourceText);
@@ -2998,7 +3006,7 @@ async function summarizeArchiveFile(fileRef = {}) {
     summary: result.summary,
     keywords: result.keywords,
     text: sourceText.slice(0, 120000),
-    model: OPENAI_API_KEY ? OPENAI_MODEL : "local-fallback",
+    model: aiPayload ? OPENAI_MODEL : "local-fallback",
     summarizedAt: new Date().toISOString(),
   };
 }
@@ -3234,6 +3242,25 @@ const OPENAI_BASE_URL = process.env.OPENAI_BASE_URL || "";
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY || "";
 const OPENAI_MODEL   = process.env.OPENAI_MODEL || "gpt-5.4";
 
+function isHeaderByteStringSafe(value) {
+  if (typeof value !== "string") return false;
+  for (let index = 0; index < value.length; index += 1) {
+    if (value.charCodeAt(index) > 0xff) return false;
+  }
+  return true;
+}
+
+function hasUsableOpenAiKey() {
+  return Boolean(OPENAI_API_KEY) && isHeaderByteStringSafe(OPENAI_API_KEY);
+}
+
+function getOpenAiAuthorizationHeader() {
+  if (!hasUsableOpenAiKey()) {
+    throw new Error("OPENAI_API_KEY not configured or contains invalid header characters");
+  }
+  return `Bearer ${OPENAI_API_KEY}`;
+}
+
 function normalizeOpenAiBaseUrl(value = OPENAI_BASE_URL) {
   const raw = ensureString(value || "https://api.openai.com/v1").trim();
   const parsed = new URL(raw);
@@ -3296,15 +3323,13 @@ function buildAiSystemPrompt(context = {}, sourceContexts = []) {
 }
 
 async function callOpenAiChatJson({ messages, temperature = 0.2, maxTokens = 2800, timeoutMs = 120_000 }) {
-  if (!OPENAI_API_KEY) {
-    throw new Error("OPENAI_API_KEY not configured");
-  }
+  const authorization = getOpenAiAuthorizationHeader();
   const useUrl = buildOpenAiUrl("chat/completions");
   const chatRes = await fetch(useUrl, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${OPENAI_API_KEY}`,
+      Authorization: authorization,
     },
     body: JSON.stringify({
       model: OPENAI_MODEL,
@@ -3370,11 +3395,12 @@ async function handleAiExtractStream(req, res) {
       return;
     }
 
-    if (!OPENAI_API_KEY) {
+    if (!hasUsableOpenAiKey()) {
       writeAiSse(res, { error: "OPENAI_API_KEY not configured" });
       res.end();
       return;
     }
+    const authorization = getOpenAiAuthorizationHeader();
 
     const memoryScope = normalizeMemoryScope(body.context?.memoryScope || body.scope || "copilot");
     const memory = await readAiMemory(getUsernameForRequest(req), memoryScope);
@@ -3395,7 +3421,7 @@ async function handleAiExtractStream(req, res) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${OPENAI_API_KEY}`,
+        Authorization: authorization,
       },
       body: JSON.stringify({
         model: useModel,
@@ -3518,9 +3544,7 @@ async function extractAudioFromVideo(inputPath, originalName) {
 }
 
 async function transcribeAudioToLrc(audioPath, originalName, mimeType = "audio/mpeg") {
-  if (!OPENAI_API_KEY) {
-    throw new Error("OPENAI_API_KEY not configured");
-  }
+  const authorization = getOpenAiAuthorizationHeader();
   const audioModel = process.env.OPENAI_AUDIO_MODEL || "whisper-1";
   const audioBuffer = await fs.readFile(audioPath);
   const form = new FormData();
@@ -3531,7 +3555,7 @@ async function transcribeAudioToLrc(audioPath, originalName, mimeType = "audio/m
 
   let transcriptionRes = await fetch(buildOpenAiUrl("audio/transcriptions"), {
     method: "POST",
-    headers: { Authorization: `Bearer ${OPENAI_API_KEY}` },
+    headers: { Authorization: authorization },
     body: form,
     signal: AbortSignal.timeout(Number(process.env.AUDIO_TRANSCRIBE_TIMEOUT_MS || 20 * 60 * 1000)),
   });
@@ -3544,7 +3568,7 @@ async function transcribeAudioToLrc(audioPath, originalName, mimeType = "audio/m
     retryForm.append("response_format", "verbose_json");
     transcriptionRes = await fetch(buildOpenAiUrl("audio/transcriptions"), {
       method: "POST",
-      headers: { Authorization: `Bearer ${OPENAI_API_KEY}` },
+      headers: { Authorization: authorization },
       body: retryForm,
       signal: AbortSignal.timeout(Number(process.env.AUDIO_TRANSCRIBE_TIMEOUT_MS || 20 * 60 * 1000)),
     });
@@ -3659,20 +3683,20 @@ app.post("/api/ai/chat", async (req, res) => {
     }
 
     // 调用 OpenAI 兼容接口
-    const apiKey = OPENAI_API_KEY;
     const useModel = model || OPENAI_MODEL;
 
-    if (!apiKey) {
+    if (!hasUsableOpenAiKey()) {
       res.write(`data: ${JSON.stringify({ error: "OPENAI_API_KEY not configured" })}\n\n`);
       res.end();
       return;
     }
+    const authorization = getOpenAiAuthorizationHeader();
 
     const chatRes = await fetch(buildOpenAiUrl("chat/completions"), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
+        Authorization: authorization,
       },
       body: JSON.stringify({
         model: useModel,
