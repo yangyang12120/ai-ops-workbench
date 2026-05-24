@@ -2,7 +2,7 @@
 
 This is the stable startup context for AI agents working on this project. Read this file first, then open only the specific plan, file, or skill needed for the current task. Do not use the full chat history as the project database.
 
-Last updated: 2026-05-21
+Last updated: 2026-05-24
 
 ## Why This File Exists
 
@@ -28,6 +28,7 @@ Current deployment-flow reconciliation note:
 - Backend source mirror: `<repo>\backend`
 - Frontend build artifact source of truth: generate `<repo>\wechat-mp-rpa-ui\dist` with `npm run build` and keep it visible to git.
 - Shared/public frontend deployment mirror: `\\192.168.0.26\www\wechat-mp-rpa\frontend\dist`.
+- Current local server frontend runtime mirror on this machine: `D:\www\wechat-mp-rpa\frontend\dist`.
 - Active long-term frontend deployment may be Cloudflare Pages from GitHub `master`, root directory `wechat-mp-rpa-ui`, but current local delivery still keeps the built `dist` in git and mirrors that same build to the shared/public directory.
 - Backend runtime is server-side and must be synced/restarted separately when backend code changes.
 - AI calls must stay backend-only: configure `OPENAI_BASE_URL`, `OPENAI_API_KEY`, and model values in the server runtime `.env`; do not commit keys or let frontend request bodies override AI endpoint/key settings.
@@ -114,6 +115,7 @@ Current frontend delivery rule:
 - Build from `<repo>\wechat-mp-rpa-ui`.
 - Ensure `<repo>\wechat-mp-rpa-ui\dist` is not ignored and is visible in `git status`.
 - Mirror that exact repository `dist` to `\\192.168.0.26\www\wechat-mp-rpa\frontend\dist` when shared/public deployment should stay current.
+- When mirroring to a live `dist`, clear the target `assets` directory after verifying the resolved absolute path, then copy the new build. Vite hashed JS files are immutable-looking; leaving old hashes in the live directory can keep stale browser sessions loading fixed-but-obsolete chunks.
 - Commit source changes and generated `wechat-mp-rpa-ui\dist` together when the user expects the latest build in the git repository.
 - Do not hand-edit or manually patch deployed JS/CSS in shared/public `dist`.
 
