@@ -66,6 +66,13 @@ Operation workspace page keys and current visible meaning:
 
 Keep old page keys stable even if visible labels change.
 
+AI assistant strategy presets:
+
+- Frontend source: `wechat-mp-rpa-ui\src\services\aiStrategies.js`.
+- The floating AI assistant filters presets by `activeScene` and `activePage`, then sends the selected strategy context to the backend.
+- Backend source: `backend\server.mjs`, `buildAiSystemPrompt()` includes page label, strategy preset, output bias, and selected file names in the system prompt.
+- Keep strategy presets page-aware. Do not hard-code broad operation-only prompts back into `AiAssistantFloat.vue`.
+
 ## Completed Recent Phases
 
 Use the commit IDs as anchors instead of reloading full chat history:
