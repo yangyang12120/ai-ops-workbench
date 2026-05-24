@@ -5,6 +5,7 @@ import ActionIcon from './ui/ActionIcon.vue'
 import FileListPanel from './FileListPanel.vue'
 import ImmersivePreview from './ImmersivePreview.vue'
 import AiCockpit from './ai/AiCockpit.vue'
+import { authorizedFetch } from '../services/http.js'
 import { useWorkspaceStore } from '../stores/workspace.js'
 
 const ws = useWorkspaceStore()
@@ -207,10 +208,9 @@ async function refineSelectedDocument(force = false) {
   }
   documentRefineLoading.value = true
   try {
-    const res = await fetch('/api/v1/ai/document-refine', {
+    const res = await authorizedFetch('/api/v1/ai/document-refine', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
       body: JSON.stringify({ file, force }),
     })
     const json = await res.json().catch(() => ({}))

@@ -29,7 +29,7 @@ import { Table } from '@tiptap/extension-table'
 import TableRow from '@tiptap/extension-table-row'
 import TableCell from '@tiptap/extension-table-cell'
 import TableHeader from '@tiptap/extension-table-header'
-import { tokenStorage } from '../../services/http.js'
+import { authorizedFetch } from '../../services/http.js'
 import DocEditorFeishuBindModal from './DocEditorFeishuBindModal.vue'
 import DocEditorImportOverview from './DocEditorImportOverview.vue'
 import DocEditorSidebar from './DocEditorSidebar.vue'
@@ -206,23 +206,6 @@ const bindGuideSteps = computed(() => ([
 ]))
 const wikiSelectedCount = computed(() => wikiChecked.value.size)
 const wikiCheckedTokens = computed(() => Array.from(wikiChecked.value))
-
-function buildAuthorizedHeaders(headers = {}) {
-  const nextHeaders = new Headers(headers)
-  const token = tokenStorage.get()
-  if (token && !nextHeaders.has('Authorization')) {
-    nextHeaders.set('Authorization', `Bearer ${token}`)
-  }
-  return nextHeaders
-}
-
-async function authorizedFetch(input, init = {}) {
-  return fetch(input, {
-    credentials: 'include',
-    ...init,
-    headers: buildAuthorizedHeaders(init.headers),
-  })
-}
 
 async function fetchFeishuLoginTaskSummary(taskId = feishuLoginTaskId.value) {
   if (!taskId) return null
