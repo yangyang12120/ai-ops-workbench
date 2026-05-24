@@ -83,6 +83,7 @@ export async function openAiExtractStream({ prompt, files = [], context = {}, mo
       instruction,
       files: filePayload,
       context,
+      strategy: context?.strategy || null,
       model,
     }),
     signal,

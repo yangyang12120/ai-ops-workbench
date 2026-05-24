@@ -3302,6 +3302,14 @@ function collectAiFileRefs(body = {}) {
 
 function buildAiSystemPrompt(context = {}, sourceContexts = []) {
   const scene = ensureString(context.scene);
+  const activePage = ensureString(context.activePage || context.page);
+  const pageLabel = ensureString(context.pageLabel);
+  const strategy = context.strategy && typeof context.strategy === "object" ? context.strategy : {};
+  const strategyLabel = ensureString(strategy.label);
+  const strategyOutputBias = ensureString(strategy.outputBias);
+  const selectedFileNames = Array.isArray(strategy.selectedFileNames)
+    ? strategy.selectedFileNames.map((name) => ensureString(name)).filter(Boolean).slice(0, 8)
+    : [];
   const sceneLabel = scene === "investment"
     ? "新媒体运营"
     : scene === "operation"
@@ -3313,13 +3321,16 @@ function buildAiSystemPrompt(context = {}, sourceContexts = []) {
 
   return [
     `你是${sceneLabel}场景的 AI 助手。`,
+    activePage || pageLabel ? `当前业务板块：${pageLabel || activePage}。` : "",
+    strategyLabel ? `当前策略预设：${strategyLabel}。${strategyOutputBias ? `策略目标：${strategyOutputBias}。` : ""}` : "",
+    selectedFileNames.length ? `前端已选择文件：${selectedFileNames.join("、")}。` : "",
     sourceLine,
     "输出要求：",
     "1. 使用简体中文，禁止输出乱码、重复残片、无意义符号。",
     "2. 用 Markdown 组织内容，优先使用小标题、编号列表、表格。",
     "3. 先给结论，再给依据和行动项；涉及任务时写清负责人、优先级、截止建议。",
     "4. 如果用户要求 SOP，请按「适用场景 / 输入资料 / 流程步骤 / 责任人 / 输出物 / 检查点 / 风险处理」输出。",
-  ].join("\n");
+  ].filter(Boolean).join("\n");
 }
 
 async function callOpenAiChatJson({ messages, temperature = 0.2, maxTokens = 2800, timeoutMs = 120_000 }) {
@@ -3644,6 +3655,8 @@ app.post("/api/ai/chat", async (req, res) => {
 
   try {
     const { instruction, files, model } = req.body ?? {};
+    const context = req.body?.context && typeof req.body.context === "object" ? req.body.context : {};
+    const strategy = req.body?.strategy && typeof req.body.strategy === "object" ? req.body.strategy : context.strategy;
 
     if (!instruction || typeof instruction !== "string") {
       res.write(`data: ${JSON.stringify({ error: "instruction is required" })}\n\n`);
@@ -3652,7 +3665,7 @@ app.post("/api/ai/chat", async (req, res) => {
     }
 
     // 构建 system prompt（根据文件上下文）
-    let systemPrompt = "你是一个高效的 AI 助手，擅长分析文件内容并生成结构化输出。";
+    let systemPrompt = buildAiSystemPrompt({ ...context, strategy }, []);
     if (files && files.length > 0) {
       const fileNames = files.map(f => decodePossiblyMojibakeFilename(f.name)).join("、");
       systemPrompt += `\n\n用户提供了以下文件：${fileNames}。请基于这些文件的内容来回答。如果无法从文件中获取足够信息，请如实告知。`;

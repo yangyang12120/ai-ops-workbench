@@ -16,6 +16,13 @@ import { marked } from 'marked'
 import { useWorkspaceStore } from '../../stores/workspace.js'
 import { openAiExtractStream } from '../../services/aiStream.js'
 import { clearAiMemory, loadAiMemory, saveAiMemory } from '../../services/aiMemory.js'
+import {
+  buildStrategyContext,
+  findStrategyPreset,
+  getPageLabel,
+  getSceneLabel,
+  getStrategiesForContext,
+} from '../../services/aiStrategies.js'
 import { queueKanbanCards } from '../../services/operationTaskSync.js'
 
 const ws = useWorkspaceStore()
@@ -196,53 +203,12 @@ const showQuickActions = computed(() => {
 
 const mode = ref('chat')
 
-const STRATEGY_SETS = {
-  operation: [
-  {
-    id: 'crisis-assess', icon: '🚨', label: '危机研判', desc: '快速评估舆情等级与传播风险', pushKanban: false,
-    prompt: '请基于当前选中文件，对舆情事件进行研判：\n1. 事件性质（负面/中性/正面）\n2. 传播风险等级（高/中/低）及理由\n3. 可能的扩散路径\n4. 需要立即关注的核心问题\n请用结构化输出，简洁直接。',
-  },
-  {
-    id: 'response-draft', icon: '✍️', label: '口径起草', desc: '生成官方回应初稿与话术', pushKanban: false,
-    prompt: '请基于当前选中文件，起草一份官方回应口径：\n1. 第一反应声明（100字以内）\n2. 详细回应全文（300字以内）\n3. 发言人话术要点（3-5条）\n4. 需要规避的敏感表述\n语气要真诚、负责、专业。',
-  },
-  {
-    id: 'sop-generate', icon: '📋', label: '生成 SOP', desc: '从文件内容自动生成处置流程', pushKanban: true,
-    prompt: '请分析当前选中文件，生成一份标准化公关处置 SOP：\n- 按时间轴划分阶段（0-2h / 2-24h / 24-72h）\n- 每阶段包含：行动项、责任人、输出物\n- 标注关键决策节点\n- 末尾附风险提示\n输出为有编号的结构化流程。',
-  },
-  {
-    id: 'action-plan', icon: '🎯', label: '行动方案', desc: '拆解为可执行的任务清单', pushKanban: true,
-    prompt: '请基于当前选中文件，制定一份行动方案：\n- 按优先级排列任务（紧急/高/中/低）\n- 每个任务包含：具体行动、负责人、预期完成时间\n- 标注依赖关系\n- 共 5-8 个核心任务\n输出为编号列表，格式：序号. [优先级] 任务描述 | 负责人 | 时间',
-  },
-  {
-    id: 'media-monitor', icon: '📡', label: '传播监测', desc: '分析舆情传播节点与关键媒体', pushKanban: false,
-    prompt: '请基于当前选中文件，分析舆情传播情况：\n1. 主要传播平台与传播量级估算\n2. 关键KOL/媒体节点识别\n3. 用户情绪分布（正/负/中立 %）\n4. 二次传播风险点\n5. 建议介入时机与方式\n请给出可执行的监测建议。',
-  },
-  ],
-  investment: [
-  {
-    id: 'media-content-plan', icon: '🧭', label: '内容策划', desc: '把资料转成可执行选题和内容框架', pushKanban: true,
-    prompt: '请基于当前选中文件，生成一份新媒体内容策划：\n1. 核心主题与目标受众\n2. 3-5 个可发布选题\n3. 每个选题的标题、平台、内容结构、素材需求\n4. 按优先级给出本周执行顺序\n输出要结构化、可直接拆成任务。',
-  },
-  {
-    id: 'media-copy-polish', icon: '✍️', label: '文案优化', desc: '提炼标题、钩子、金句和发布口径', pushKanban: false,
-    prompt: '请基于当前选中文件，提炼一套新媒体发布文案：\n1. 5 个标题备选\n2. 3 个开头钩子\n3. 正文分段大纲\n4. 可直接使用的金句\n5. 结尾互动引导\n请保持表达清晰、有传播感。',
-  },
-  {
-    id: 'media-schedule', icon: '🗓️', label: '发布排期', desc: '生成 7 天发布节奏与复盘指标', pushKanban: true,
-    prompt: '请基于当前选中文件，制定 7 天新媒体发布排期：\n- 每天发布主题、平台、负责人、素材准备\n- 标注优先级和预计完成时间\n- 给出复盘指标：阅读、互动、转化或线索\n输出为编号列表或表格。',
-  },
-  {
-    id: 'media-sop', icon: '📋', label: '生成 SOP', desc: '沉淀内容生产流程', pushKanban: true,
-    prompt: '请基于当前选中文件，生成一份新媒体内容生产 SOP：\n- 选题确认\n- 素材收集\n- 文案撰写\n- 审核发布\n- 数据复盘\n每一步需要包含责任人、输入物、输出物和检查标准。',
-  },
-  ],
-}
-
-const currentStrategies = computed(() => STRATEGY_SETS[ws.activeScene] || STRATEGY_SETS.operation)
+const currentStrategies = computed(() => getStrategiesForContext(ws.activeScene, ws.activePage))
+const strategySceneLabel = computed(() => getSceneLabel(ws.activeScene))
+const strategyPageLabel = computed(() => getPageLabel(ws.activePage))
 
 function findStrategyById(strategyId) {
-  return Object.values(STRATEGY_SETS).flat().find((item) => item.id === strategyId)
+  return findStrategyPreset(strategyId)
 }
 
 const activeStrategy = ref(null)
@@ -257,7 +223,12 @@ function feedStrategy(strategy) {
   const fileCtx = ws.selectedFiles.length
     ? `\n\n【已选文件】${ws.selectedFiles.map(f => f.name).join('、')}`
     : ''
-  doSend(strategy.prompt + fileCtx, strategy.id)
+  const context = buildStrategyContext(strategy, {
+    scene: ws.activeScene,
+    page: ws.activePage,
+    selectedFiles: ws.selectedFiles,
+  })
+  doSend(strategy.prompt + fileCtx, strategy.id, context)
   mode.value = 'chat'
 }
 
@@ -265,7 +236,7 @@ function feedStrategy(strategy) {
 // 核心发送逻辑 + 状态机驱动
 // ══════════════════════════════════════════════════════════
 
-async function doSend(text, strategyId = null) {
+async function doSend(text, strategyId = null, strategyContext = null) {
   if (!text || isStreaming.value) return
   panelOpen.value = true
   await loadMemoryOnce()
@@ -291,8 +262,10 @@ async function doSend(text, strategyId = null) {
       context: {
         scene: ws.activeScene,
         activePage: ws.activePage,
+        pageLabel: strategyPageLabel.value,
         selectedFilesCount: ws.selectedFiles.length,
         memoryScope: MEMORY_SCOPE,
+        strategy: strategyContext,
       },
       signal: abortCtrl.value.signal,
     })
@@ -663,10 +636,15 @@ onBeforeUnmount(() => {
               <svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
               </svg>
+              <span>
+                当前识别为 <strong>{{ strategySceneLabel }} / {{ strategyPageLabel }}</strong>，可用 <strong>{{ currentStrategies.length }}</strong> 个策略
+              </span>
+            </div>
+            <div class="copilot-strategy-ctx copilot-strategy-ctx--subtle">
               <span v-if="ws.selectedFiles.length">
                 已选 <strong>{{ ws.selectedFiles.length }}</strong> 个文件作为上下文
               </span>
-              <span v-else class="copilot-strategy-ctx--warn">未选文件，策略将基于通用知识生成</span>
+              <span v-else class="copilot-strategy-ctx--warn">未选文件，将基于当前板块预设和通用知识生成</span>
             </div>
 
             <div class="copilot-strategy-list">
@@ -1214,6 +1192,10 @@ body.scene-operation .copilot-greeting {
   border-radius: var(--radius-md, 8px);
   padding: var(--space-2, 8px) var(--space-3, 12px);
   margin-bottom: 14px;
+}
+.copilot-strategy-ctx--subtle {
+  margin-top: -8px;
+  opacity: 0.86;
 }
 .copilot-strategy-ctx strong { color: var(--brand); font-weight: var(--weight-bold, 700); }
 .copilot-strategy-ctx--warn { color: var(--color-error); }
