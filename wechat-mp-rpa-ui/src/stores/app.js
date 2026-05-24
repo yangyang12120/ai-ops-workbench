@@ -10,7 +10,6 @@ export const useAppStore = defineStore('app', () => {
   const pollTimer = ref(null)
 
   const settings = ref({
-    openaiBaseUrl: 'https://api.openai.com/v1',
     openaiModel: 'gpt-5.4',
     gptImageModel: 'gpt-image-2',
     gptImageAspectRatio: '9:16',
@@ -18,11 +17,11 @@ export const useAppStore = defineStore('app', () => {
   })
 
   function normalizeSettings() {
-    settings.value.openaiBaseUrl = 'https://api.openai.com/v1'
     settings.value.openaiModel = 'gpt-5.4'
     settings.value.gptImageModel = settings.value.gptImageModel || settings.value.geminiModel || 'gpt-image-2'
     settings.value.gptImageAspectRatio = settings.value.gptImageAspectRatio || settings.value.geminiAspectRatio || '9:16'
     settings.value.imageProvider = 'gpt'
+    delete settings.value.openaiBaseUrl
     delete settings.value.openaiApiKey
     delete settings.value.geminiApiKey
     delete settings.value.geminiModel

@@ -827,6 +827,7 @@ async function buildArticleFromRequest(req) {
 }
 
 function buildComposeRequest(body) {
+  const allowClientOpenAiConfig = ensureBool(process.env.ALLOW_CLIENT_OPENAI_CONFIG, false);
   return {
     theme: String(body?.theme ?? "").trim(),
     audience: String(body?.audience ?? "").trim(),
@@ -834,9 +835,9 @@ function buildComposeRequest(body) {
     length: String(body?.length ?? "").trim(),
     angle: String(body?.angle ?? "").trim(),
     notes: String(body?.notes ?? "").trim(),
-    baseUrl: String(body?.openaiBaseUrl ?? "").trim(),
-    apiKey: String(body?.openaiApiKey ?? "").trim(),
-    model: String(body?.openaiModel ?? "").trim(),
+    baseUrl: allowClientOpenAiConfig ? String(body?.openaiBaseUrl ?? "").trim() : "",
+    apiKey: allowClientOpenAiConfig ? String(body?.openaiApiKey ?? "").trim() : "",
+    model: allowClientOpenAiConfig ? String(body?.openaiModel ?? "").trim() : "",
     imageProvider: String(body?.imageProvider ?? "web").trim().toLowerCase(),
     autoGenerateCover: ensureBool(body?.autoGenerateCover, true),
     geminiApiKey: String(body?.geminiApiKey ?? "").trim(),
@@ -896,8 +897,7 @@ async function generateGptImage(options = {}) {
   if (!prompt) throw new Error("prompt is required");
   if (!OPENAI_API_KEY) throw new Error("OPENAI_API_KEY not configured");
 
-  const baseUrl = ensureString(OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
-  const responsesUrl = baseUrl.endsWith("/v1") ? `${baseUrl}/responses` : `${baseUrl}/v1/responses`;
+  const responsesUrl = buildOpenAiUrl("responses");
   const routeModel = process.env.OPENAI_IMAGE_ROUTE_MODEL || OPENAI_MODEL || "gpt-5.4";
   const imageModel = process.env.OPENAI_IMAGE_MODEL || "gpt-image-2";
   const size = ensureString(options.size, "1024x1536");
@@ -1010,7 +1010,7 @@ async function createRuntimeInfo(token) {
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
     openaiConfigured: Boolean(process.env.OPENAI_API_KEY),
     openaiModel: process.env.OPENAI_MODEL || "gpt-5.4",
-    openaiBaseUrl: process.env.OPENAI_BASE_URL || "",
+    openaiBaseUrl: normalizeOpenAiBaseUrl(OPENAI_BASE_URL),
     gptImageConfigured: Boolean(OPENAI_API_KEY),
     gptImageModel: process.env.OPENAI_IMAGE_MODEL || "gpt-image-2",
     gptImageRouteModel: process.env.OPENAI_IMAGE_ROUTE_MODEL || OPENAI_MODEL || "gpt-5.4",
@@ -1765,7 +1765,7 @@ async function handleGptImageRequest(req, res) {
 app.post("/api/gpt-image", handleGptImageRequest);
 app.post("/api/gemini-image", handleGptImageRequest);
 
-app.post("/api/compose-article", async (req, res) => {
+async function handleComposeArticleRequest(req, res) {
   try {
     const request = buildComposeRequest(req.body);
     if (!request.theme) {
@@ -1844,6 +1844,13 @@ app.post("/api/compose-article", async (req, res) => {
     res.json({
       ok: true,
       task,
+      title: task.result.article?.title,
+      digest: task.result.article?.digest,
+      content: task.result.article?.markdown,
+      geminiPrompt: task.result.article?.coverPrompt,
+      theme: task.result.article?.sourceTheme,
+      model: task.result.article?.model,
+      keywords: task.result.article?.keywords ?? [],
       article: task.result.article,
       image: task.result.image
         ? {
@@ -1859,7 +1866,10 @@ app.post("/api/compose-article", async (req, res) => {
       error: error instanceof Error ? error.message : String(error),
     });
   }
-});
+}
+
+app.post("/api/compose-article", handleComposeArticleRequest);
+app.post("/api/compose", handleComposeArticleRequest);
 
 app.post(
   "/api/publish",
@@ -3224,6 +3234,24 @@ const OPENAI_BASE_URL = process.env.OPENAI_BASE_URL || "";
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY || "";
 const OPENAI_MODEL   = process.env.OPENAI_MODEL || "gpt-5.4";
 
+function normalizeOpenAiBaseUrl(value = OPENAI_BASE_URL) {
+  const raw = ensureString(value || "https://api.openai.com/v1").trim();
+  const parsed = new URL(raw);
+  parsed.hash = "";
+  parsed.search = "";
+  parsed.pathname = parsed.pathname.replace(/\/+$/, "");
+  if (!parsed.pathname || parsed.pathname === "/") {
+    parsed.pathname = "/v1";
+  }
+  return parsed.toString().replace(/\/$/, "");
+}
+
+function buildOpenAiUrl(pathname, baseUrl = OPENAI_BASE_URL) {
+  const base = normalizeOpenAiBaseUrl(baseUrl);
+  const suffix = ensureString(pathname).replace(/^\/+/, "");
+  return `${base}/${suffix}`;
+}
+
 function writeAiSse(res, payload) {
   res.write(`data: ${JSON.stringify(payload)}\n\n`);
 }
@@ -3271,8 +3299,7 @@ async function callOpenAiChatJson({ messages, temperature = 0.2, maxTokens = 280
   if (!OPENAI_API_KEY) {
     throw new Error("OPENAI_API_KEY not configured");
   }
-  const baseUrl = (OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
-  const useUrl = baseUrl.endsWith("/v1") ? `${baseUrl}/chat/completions` : `${baseUrl}/v1/chat/completions`;
+  const useUrl = buildOpenAiUrl("chat/completions");
   const chatRes = await fetch(useUrl, {
     method: "POST",
     headers: {
@@ -3363,9 +3390,8 @@ async function handleAiExtractStream(req, res) {
       { role: "user", content: instruction },
     ];
 
-    const baseUrl = OPENAI_BASE_URL || "https://api.openai.com/v1";
     const useModel = body.model || OPENAI_MODEL;
-    const chatRes = await fetch(`${baseUrl}/chat/completions`, {
+    const chatRes = await fetch(buildOpenAiUrl("chat/completions"), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -3495,7 +3521,6 @@ async function transcribeAudioToLrc(audioPath, originalName, mimeType = "audio/m
   if (!OPENAI_API_KEY) {
     throw new Error("OPENAI_API_KEY not configured");
   }
-  const baseUrl = OPENAI_BASE_URL || "https://api.openai.com/v1";
   const audioModel = process.env.OPENAI_AUDIO_MODEL || "whisper-1";
   const audioBuffer = await fs.readFile(audioPath);
   const form = new FormData();
@@ -3504,7 +3529,7 @@ async function transcribeAudioToLrc(audioPath, originalName, mimeType = "audio/m
   form.append("response_format", "verbose_json");
   form.append("timestamp_granularities[]", "segment");
 
-  let transcriptionRes = await fetch(`${baseUrl}/audio/transcriptions`, {
+  let transcriptionRes = await fetch(buildOpenAiUrl("audio/transcriptions"), {
     method: "POST",
     headers: { Authorization: `Bearer ${OPENAI_API_KEY}` },
     body: form,
@@ -3517,7 +3542,7 @@ async function transcribeAudioToLrc(audioPath, originalName, mimeType = "audio/m
     retryForm.append("file", new Blob([audioBuffer], { type: mimeType || "audio/mpeg" }), originalName || "audio.mp3");
     retryForm.append("model", audioModel);
     retryForm.append("response_format", "verbose_json");
-    transcriptionRes = await fetch(`${baseUrl}/audio/transcriptions`, {
+    transcriptionRes = await fetch(buildOpenAiUrl("audio/transcriptions"), {
       method: "POST",
       headers: { Authorization: `Bearer ${OPENAI_API_KEY}` },
       body: retryForm,
@@ -3634,7 +3659,6 @@ app.post("/api/ai/chat", async (req, res) => {
     }
 
     // 调用 OpenAI 兼容接口
-    const baseUrl = OPENAI_BASE_URL || "https://api.openai.com/v1";
     const apiKey = OPENAI_API_KEY;
     const useModel = model || OPENAI_MODEL;
 
@@ -3644,7 +3668,7 @@ app.post("/api/ai/chat", async (req, res) => {
       return;
     }
 
-    const chatRes = await fetch(`${baseUrl}/chat/completions`, {
+    const chatRes = await fetch(buildOpenAiUrl("chat/completions"), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

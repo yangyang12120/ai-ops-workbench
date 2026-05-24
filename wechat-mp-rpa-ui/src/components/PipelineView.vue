@@ -87,7 +87,7 @@
           <div class="pipeline-config-grid pt-3" style="border-top: 1px solid var(--border-subtle);">
             <div class="pipeline-config-card">
               <span>文字端点</span>
-              <strong>{{ store.serverState?.openaiBaseUrl || store.settings.openaiBaseUrl }}</strong>
+              <strong>{{ store.serverState?.openaiBaseUrl || '等待服务端配置' }}</strong>
               <small>由服务端 `.env` 统一控制</small>
             </div>
             <div class="pipeline-config-card">
@@ -363,8 +363,6 @@ async function doCompose() {
       tone: store.composeForm.tone, length: store.composeForm.length,
       angle: store.composeForm.angle, notes: store.composeForm.notes,
       autoGenerateCover: store.composeForm.autoGenerateCover,
-      openaiBaseUrl: store.settings.openaiBaseUrl,
-      openaiModel: store.settings.openaiModel || 'gpt-5.4',
       imageProvider: 'gpt',
       // Backend keeps this compatibility field while the UI has moved to GPT image naming.
       geminiAspectRatio: store.settings.gptImageAspectRatio,
@@ -409,8 +407,6 @@ async function runBatch() {
     try {
       const body = {
         theme: item.theme,
-        openaiBaseUrl: store.settings.openaiBaseUrl,
-        openaiModel: store.settings.openaiModel || 'gpt-5.4',
         imageProvider: 'gpt',
         // Backend compatibility: compose still accepts the legacy aspect-ratio key.
         geminiAspectRatio: store.settings.gptImageAspectRatio,

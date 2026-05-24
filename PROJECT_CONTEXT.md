@@ -30,6 +30,7 @@ Current deployment-flow reconciliation note:
 - Shared/public frontend deployment mirror: `\\192.168.0.26\www\wechat-mp-rpa\frontend\dist`.
 - Active long-term frontend deployment may be Cloudflare Pages from GitHub `master`, root directory `wechat-mp-rpa-ui`, but current local delivery still keeps the built `dist` in git and mirrors that same build to the shared/public directory.
 - Backend runtime is server-side and must be synced/restarted separately when backend code changes.
+- AI calls must stay backend-only: configure `OPENAI_BASE_URL`, `OPENAI_API_KEY`, and model values in the server runtime `.env`; do not commit keys or let frontend request bodies override AI endpoint/key settings.
 - New server quick start: `task-reports/new-server-quick-start-20260514.md`.
 - Backend dependency manifest: `backend\package.json`. Server runtime root should install these dependencies before starting `backend\server.mjs`.
 - Cloudflare Worker API proxy source: `cloudflare\api-proxy-worker.js` and `cloudflare\wrangler.toml`.
