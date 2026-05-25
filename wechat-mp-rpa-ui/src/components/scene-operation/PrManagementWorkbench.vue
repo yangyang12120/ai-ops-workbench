@@ -139,6 +139,29 @@ const scheduleTypeOptions = [
   { value: 'monitoring', label: '监测排班' },
 ]
 
+const SENTIMENT_MONITOR_ROLE_TEMPLATE_ID = 'sentiment-monitor-specialist'
+
+const staffRoleTemplates = [
+  {
+    id: SENTIMENT_MONITOR_ROLE_TEMPLATE_ID,
+    label: '舆情监测专员',
+    position: '舆情监测专员',
+    department: '运营部',
+    directManager: '侯英',
+    coreResponsibilities: [
+      '实时监测涉客户风险信息，并群内预警',
+      '及时群内响应客户需求',
+      '积极响应并落实上级交办的工作',
+    ],
+    compensationFactors: [
+      '个人工作是否出现重大失误，或者因个人决策失误导致团队损失',
+      '客户需求响应速度',
+      '问题解决速度及能力',
+    ],
+    careerPath: ['监测专员', '监测分析师', '策略运营', '客户运营'],
+  },
+]
+
 const defaultShiftTemplates = [
   { id: 'early-late-1', name: '早晚班 1', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00' },
   { id: 'early-late-2', name: '早晚班 2', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00' },
@@ -490,12 +513,17 @@ function createEmptyStaff() {
     name: '',
     position: '',
     department: '',
+    directManager: '',
     entryDate: todayString(),
     probationDate: '',
     status: 'active',
+    roleTemplateId: '',
     strengths: [''],
     focusAreas: [''],
     capableModules: [''],
+    coreResponsibilities: [''],
+    compensationFactors: [''],
+    careerPath: [''],
     workStatus: {
       currentFocus: '',
       currentProjects: [''],
@@ -791,6 +819,11 @@ function normalizeStaffForDraft(staff = {}) {
   next.strengths = Array.isArray(next.strengths) && next.strengths.length ? next.strengths : ['']
   next.focusAreas = Array.isArray(next.focusAreas) && next.focusAreas.length ? next.focusAreas : ['']
   next.capableModules = Array.isArray(next.capableModules) && next.capableModules.length ? next.capableModules : ['']
+  next.roleTemplateId = String(next.roleTemplateId || '').trim()
+  next.directManager = String(next.directManager || '').trim()
+  next.coreResponsibilities = Array.isArray(next.coreResponsibilities) && next.coreResponsibilities.length ? next.coreResponsibilities : ['']
+  next.compensationFactors = Array.isArray(next.compensationFactors) && next.compensationFactors.length ? next.compensationFactors : ['']
+  next.careerPath = Array.isArray(next.careerPath) && next.careerPath.length ? next.careerPath : ['']
   next.direction = {
     ...empty.direction,
     ...(next.direction || {}),
@@ -1509,6 +1542,24 @@ function createNewStaff() {
   drafts.staff = createEmptyStaff()
 }
 
+function getStaffRoleTemplate(id) {
+  return staffRoleTemplates.find((template) => template.id === id) || null
+}
+
+function applyStaffRoleTemplate(templateId = SENTIMENT_MONITOR_ROLE_TEMPLATE_ID) {
+  const template = getStaffRoleTemplate(templateId)
+  if (!template) return
+  drafts.staff.roleTemplateId = template.id
+  drafts.staff.position = template.position
+  drafts.staff.department = template.department
+  drafts.staff.directManager = template.directManager
+  drafts.staff.coreResponsibilities = [...template.coreResponsibilities]
+  drafts.staff.compensationFactors = [...template.compensationFactors]
+  drafts.staff.careerPath = [...template.careerPath]
+  drafts.staff.onboarding.proposedRole = drafts.staff.onboarding.proposedRole || template.label
+  drafts.staff.workStatus.currentFocus = drafts.staff.workStatus.currentFocus || '监测客户风险信息、群内预警和客户需求响应'
+}
+
 function createNewSchedule(kind) {
   activeTab.value = kind === 'monitoring' ? 'monitoring' : 'operations'
   const key = kind === 'monitoring' ? 'monitoringScheduleId' : 'operationsScheduleId'
@@ -1687,11 +1738,16 @@ function normalizeStaffPayload() {
     name: String(draft.name || '').trim(),
     position: String(draft.position || '').trim(),
     department: String(draft.department || '').trim(),
+    directManager: String(draft.directManager || '').trim(),
     probationDate: String(draft.probationDate || '').trim(),
     status: draft.status || 'active',
+    roleTemplateId: String(draft.roleTemplateId || '').trim(),
     strengths: normalizeTextList(draft.strengths, []),
     focusAreas: normalizeTextList(draft.focusAreas, []),
     capableModules: normalizeTextList(draft.capableModules, []),
+    coreResponsibilities: normalizeTextList(draft.coreResponsibilities, []),
+    compensationFactors: normalizeTextList(draft.compensationFactors, []),
+    careerPath: normalizeTextList(draft.careerPath, []),
     workStatus: {
       currentFocus: String(draft.workStatus?.currentFocus || '').trim(),
       currentProjects: normalizeTextList(draft.workStatus?.currentProjects, []),
@@ -3085,8 +3141,25 @@ onMounted(() => {
 
           <div class="pr-block">
             <div class="pr-block__head">
-              <h3>跟进记录</h3>
+              <div>
+                <h3>跟进记录</h3>
+                <p class="pr-block__hint">记录“响应速度、处理状态、群内同步、下一步承诺”，让客户需求能闭环，也能回到舆情监测岗位复盘。</p>
+              </div>
               <button type="button" class="pr-link-btn" @click="addFollowUpRecord">新增跟进</button>
+            </div>
+            <div class="pr-response-loop">
+              <article>
+                <strong>响应速度</strong>
+                <span>客户需求先记录首次响应时间和负责人，避免只留下结果。</span>
+              </article>
+              <article>
+                <strong>处理状态</strong>
+                <span>用现有“跟进状态 + 下一步计划”标明待处理、处理中或已闭环。</span>
+              </article>
+              <article>
+                <strong>群内同步</strong>
+                <span>涉及风险、投诉、交付变更时，在备注里写清同步对象和升级条件。</span>
+              </article>
             </div>
             <div class="pr-stack">
               <article v-for="(record, index) in drafts.customer.followUpRecords" :key="record.id || index" class="pr-card-sub">
@@ -3112,11 +3185,11 @@ onMounted(() => {
                     <span>意向判断</span>
                     <select v-model="record.intent" class="pr-input"><option v-for="item in renewalIntentOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
                   </label>
-                  <label class="pr-field"><span>跟进结果</span><input v-model="record.result" class="pr-input" type="text" placeholder="本次沟通结果" /></label>
+                  <label class="pr-field"><span>跟进结果</span><input v-model="record.result" class="pr-input" type="text" placeholder="本次响应结果、是否已解决" /></label>
                 </div>
-                <label class="pr-field"><span>下一步计划</span><input v-model="record.nextStep" class="pr-input" type="text" placeholder="下一步动作与计划时间" /></label>
+                <label class="pr-field"><span>下一步计划</span><input v-model="record.nextStep" class="pr-input" type="text" placeholder="下一步动作、承诺时间和处理责任人" /></label>
                 <label class="pr-field"><span>客户反馈</span><input v-model="record.feedback" class="pr-input" type="text" placeholder="客户原话、顾虑或需求" /></label>
-                <label class="pr-field"><span>备注</span><textarea v-model="record.notes" class="pr-input pr-textarea" rows="2" placeholder="补充背景、风险和机会点" /></label>
+                <label class="pr-field"><span>备注</span><textarea v-model="record.notes" class="pr-input pr-textarea" rows="2" placeholder="补充响应时长、群内同步、风险升级条件和机会点" /></label>
               </article>
             </div>
           </div>
@@ -3285,6 +3358,9 @@ onMounted(() => {
                   <h2>{{ drafts.staff.id ? '编辑成员' : '新增成员' }}</h2>
                 </div>
                 <div class="pr-detail-head__actions">
+                  <button type="button" class="pr-button pr-button--role" @click="applyStaffRoleTemplate()">
+                    应用舆情监测专员模板
+                  </button>
                   <button type="button" class="pr-button" :disabled="pending.staff" @click="deleteStaff">删除</button>
                   <button type="button" class="pr-button pr-button--primary" :disabled="pending.staff" @click="saveStaff">
                     {{ pending.staff ? '保存中...' : '保存成员' }}
@@ -3292,10 +3368,20 @@ onMounted(() => {
                 </div>
               </div>
 
+              <div class="pr-role-template-card" :class="{ 'is-applied': drafts.staff.roleTemplateId === SENTIMENT_MONITOR_ROLE_TEMPLATE_ID }">
+                <div>
+                  <span>岗位模板</span>
+                  <strong>{{ getStaffRoleTemplate(drafts.staff.roleTemplateId)?.label || '未应用模板' }}</strong>
+                  <p>内置“舆情监测专员”会自动带出部门、上级、职责、绩效影响因素和晋升路径，后续可直接服务排班和 AI 策略。</p>
+                </div>
+                <span class="pr-section-tag">{{ drafts.staff.roleTemplateId === SENTIMENT_MONITOR_ROLE_TEMPLATE_ID ? '已应用' : '可一键套用' }}</span>
+              </div>
+
               <div class="pr-form-grid">
                 <label class="pr-field"><span>姓名</span><input v-model="drafts.staff.name" class="pr-input" type="text" placeholder="成员姓名" /></label>
                 <label class="pr-field"><span>岗位</span><input v-model="drafts.staff.position" class="pr-input" type="text" placeholder="岗位名称" /></label>
                 <label class="pr-field"><span>部门</span><input v-model="drafts.staff.department" class="pr-input" type="text" placeholder="所属部门" /></label>
+                <label class="pr-field"><span>直接上级</span><input v-model="drafts.staff.directManager" class="pr-input" type="text" placeholder="例如：侯英" /></label>
                 <label class="pr-field"><span>入职日期</span><input v-model="drafts.staff.entryDate" class="pr-input" type="date" /></label>
                 <label class="pr-field"><span>转正日期</span><input v-model="drafts.staff.probationDate" class="pr-input" type="date" /></label>
                 <label class="pr-field">
@@ -3350,6 +3436,57 @@ onMounted(() => {
                       <div v-for="(item, index) in drafts.staff.capableModules" :key="`staff-module-${index}`" class="pr-inline-row">
                         <input v-model="drafts.staff.capableModules[index]" class="pr-input" type="text" placeholder="例如：监测早班、客户复盘、SOP 整理" />
                         <button type="button" class="pr-icon-btn" @click="removeListRow(drafts.staff, 'capableModules', index)">移除</button>
+                      </div>
+                    </div>
+                  </article>
+                </div>
+              </div>
+
+              <div class="pr-block">
+                <div class="pr-block__head">
+                  <div>
+                    <h3>岗位职责与成长路径</h3>
+                    <p class="pr-block__hint">把岗位说明变成可复用的人员能力模型，排班、复盘和 AI 策略都会优先读取这些内容。</p>
+                  </div>
+                  <span class="pr-section-tag">{{ drafts.staff.coreResponsibilities.filter(Boolean).length }} 项职责</span>
+                </div>
+                <div class="pr-profile-grid pr-role-profile-grid">
+                  <article class="pr-card-sub pr-card-sub--nested pr-role-profile-card">
+                    <div class="pr-block__head pr-block__head--compact">
+                      <h3>核心职责</h3>
+                      <button type="button" class="pr-link-btn" @click="addListRow(drafts.staff, 'coreResponsibilities')">新增</button>
+                    </div>
+                    <div class="pr-repeater">
+                      <div v-for="(item, index) in drafts.staff.coreResponsibilities" :key="`staff-duty-${index}`" class="pr-inline-row">
+                        <input v-model="drafts.staff.coreResponsibilities[index]" class="pr-input" type="text" placeholder="例如：实时监测客户风险信息并群内预警" />
+                        <button type="button" class="pr-icon-btn" @click="removeListRow(drafts.staff, 'coreResponsibilities', index)">移除</button>
+                      </div>
+                    </div>
+                  </article>
+                  <article class="pr-card-sub pr-card-sub--nested pr-role-profile-card">
+                    <div class="pr-block__head pr-block__head--compact">
+                      <h3>绩效影响因素</h3>
+                      <button type="button" class="pr-link-btn" @click="addListRow(drafts.staff, 'compensationFactors')">新增</button>
+                    </div>
+                    <div class="pr-repeater">
+                      <div v-for="(item, index) in drafts.staff.compensationFactors" :key="`staff-factor-${index}`" class="pr-inline-row">
+                        <input v-model="drafts.staff.compensationFactors[index]" class="pr-input" type="text" placeholder="例如：客户需求响应速度" />
+                        <button type="button" class="pr-icon-btn" @click="removeListRow(drafts.staff, 'compensationFactors', index)">移除</button>
+                      </div>
+                    </div>
+                  </article>
+                  <article class="pr-card-sub pr-card-sub--nested pr-role-profile-card">
+                    <div class="pr-block__head pr-block__head--compact">
+                      <h3>晋升路径</h3>
+                      <button type="button" class="pr-link-btn" @click="addListRow(drafts.staff, 'careerPath')">新增</button>
+                    </div>
+                    <div class="pr-career-path">
+                      <span v-for="(item, index) in normalizeTextList(drafts.staff.careerPath, [])" :key="`career-path-view-${index}`">{{ item }}</span>
+                    </div>
+                    <div class="pr-repeater">
+                      <div v-for="(item, index) in drafts.staff.careerPath" :key="`staff-career-${index}`" class="pr-inline-row">
+                        <input v-model="drafts.staff.careerPath[index]" class="pr-input" type="text" placeholder="例如：监测分析师" />
+                        <button type="button" class="pr-icon-btn" @click="removeListRow(drafts.staff, 'careerPath', index)">移除</button>
                       </div>
                     </div>
                   </article>
@@ -4275,6 +4412,14 @@ onMounted(() => {
   color: white;
 }
 
+.pr-button--role {
+  border: 1px solid rgba(15, 159, 110, 0.18);
+  background:
+    radial-gradient(circle at 0% 0%, rgba(56, 189, 248, 0.12), transparent 32%),
+    rgba(15, 159, 110, 0.09);
+  color: #047857;
+}
+
 .pr-button:disabled {
   opacity: 0.6;
   cursor: not-allowed;
@@ -4531,6 +4676,99 @@ onMounted(() => {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
+}
+
+.pr-role-template-card,
+.pr-response-loop {
+  display: grid;
+  gap: 12px;
+}
+
+.pr-role-template-card {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 16px;
+  border: 1px solid rgba(15, 159, 110, 0.14);
+  border-radius: 20px;
+  background:
+    radial-gradient(circle at 100% 0%, rgba(14, 203, 129, 0.12), transparent 32%),
+    linear-gradient(135deg, rgba(240, 253, 244, 0.88), rgba(255, 255, 255, 0.9));
+}
+
+.pr-role-template-card.is-applied {
+  border-color: rgba(15, 159, 110, 0.32);
+  box-shadow: 0 12px 28px rgba(15, 159, 110, 0.08);
+}
+
+.pr-role-template-card span,
+.pr-role-profile-card h3,
+.pr-response-loop strong {
+  color: #047857;
+}
+
+.pr-role-template-card strong {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-primary, #1e2329);
+  font-size: 18px;
+}
+
+.pr-role-template-card p,
+.pr-response-loop span {
+  margin: 4px 0 0;
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.pr-role-profile-grid {
+  align-items: stretch;
+}
+
+.pr-role-profile-card {
+  border: 1px solid rgba(15, 159, 110, 0.1);
+  background: rgba(248, 250, 252, 0.74);
+}
+
+.pr-career-path {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.pr-career-path span {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(14, 203, 129, 0.12);
+  color: #047857;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.pr-career-path span:not(:last-child)::after {
+  content: '→';
+  margin-left: 8px;
+  color: rgba(15, 23, 42, 0.35);
+}
+
+.pr-response-loop {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.pr-response-loop article {
+  padding: 13px 14px;
+  border: 1px solid rgba(15, 159, 110, 0.12);
+  border-radius: 16px;
+  background: rgba(240, 253, 244, 0.62);
+}
+
+.pr-response-loop strong {
+  display: block;
+  font-size: 13px;
 }
 
 .pr-attendance-report {
@@ -4888,6 +5126,11 @@ onMounted(() => {
   }
 
   .pr-material-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .pr-response-loop,
+  .pr-role-template-card {
     grid-template-columns: 1fr;
   }
 }

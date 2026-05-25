@@ -12,6 +12,15 @@ const props = defineProps({
 
 const emit = defineEmits(['update:modelValue', 'warnings-change', 'add-shift', 'remove-shift'])
 
+const SENTIMENT_MONITOR_ROLE_TEMPLATE_ID = 'sentiment-monitor-specialist'
+
+const sentimentMonitorDutyHints = [
+  { label: '监测', text: '实时查看涉客户风险信息' },
+  { label: '预警', text: '发现风险后群内同步预警' },
+  { label: '响应', text: '及时群内响应客户需求' },
+  { label: '交办', text: '落实上级交办并留痕' },
+]
+
 const staffOptions = computed(() =>
   props.staff
     .map((item) => ({
@@ -19,6 +28,9 @@ const staffOptions = computed(() =>
       name: String(item.name || '').trim(),
       role: String(item.position || item.department || '').trim(),
       status: String(item.status || '').trim(),
+      roleTemplateId: String(item.roleTemplateId || '').trim(),
+      directManager: String(item.directManager || '').trim(),
+      coreResponsibilities: Array.isArray(item.coreResponsibilities) ? item.coreResponsibilities : [],
     }))
     .filter((item) => item.name),
 )
@@ -89,6 +101,23 @@ function findStaff(value) {
   const target = String(value || '').trim()
   if (!target) return null
   return staffOptions.value.find((item) => item.id === target || item.name === target) || null
+}
+
+function staffForShift(shift) {
+  return findStaff(shift?.staffId) || findStaff(shift?.staffName || shift?.staff)
+}
+
+function isSentimentMonitorStaff(staff) {
+  if (!staff) return false
+  return staff.roleTemplateId === SENTIMENT_MONITOR_ROLE_TEMPLATE_ID
+    || staff.role === '舆情监测专员'
+    || staff.role.includes('舆情监测专员')
+}
+
+function dutyHintsForShift(shift) {
+  const staff = staffForShift(shift)
+  if (!isSentimentMonitorStaff(staff)) return []
+  return sentimentMonitorDutyHints
 }
 
 function updateShift(dayIndex, shiftIndex, updater) {
@@ -372,6 +401,15 @@ const calendarColumns = computed(() => {
               placeholder="备注"
               @input="setShiftField(column.dayIndex, shiftIndex, 'notes', $event.target.value)"
             />
+            <div v-if="dutyHintsForShift(shift).length" class="schedule-board__duty-hints" aria-label="岗位职责提示">
+              <span
+                v-for="hint in dutyHintsForShift(shift)"
+                :key="`${shift.id || shiftIndex}-${hint.label}`"
+                :title="hint.text"
+              >
+                <b>{{ hint.label }}</b>{{ hint.text }}
+              </span>
+            </div>
             <footer>
               <span v-if="warningsForShift({ date: column.date }, shift).length" class="schedule-board__cell-warning">
                 {{ warningsForShift({ date: column.date }, shift)[0].message }}
@@ -492,6 +530,15 @@ const calendarColumns = computed(() => {
                     placeholder="备注"
                     @input="setShiftField(dayIndex, shiftIndex, 'notes', $event.target.value)"
                   />
+                </div>
+                <div v-if="dutyHintsForShift(day.shifts[shiftIndex]).length" class="schedule-board__duty-hints" aria-label="岗位职责提示">
+                  <span
+                    v-for="hint in dutyHintsForShift(day.shifts[shiftIndex])"
+                    :key="`${day.id || day.date || dayIndex}-${shiftIndex}-${hint.label}`"
+                    :title="hint.text"
+                  >
+                    <b>{{ hint.label }}</b>{{ hint.text }}
+                  </span>
                 </div>
                 <div class="schedule-board__cell-footer">
                   <span v-if="warningsForShift(day, day.shifts[shiftIndex]).length" class="schedule-board__cell-warning">
@@ -1115,6 +1162,32 @@ const calendarColumns = computed(() => {
   justify-content: space-between;
   gap: 8px;
   min-height: 26px;
+}
+
+.schedule-board__duty-hints {
+  display: grid;
+  gap: 4px;
+  margin: 2px 0 7px;
+  padding: 7px;
+  border: 1px solid rgba(15, 159, 110, 0.14);
+  border-radius: 12px;
+  background:
+    radial-gradient(circle at 100% 0%, rgba(56, 189, 248, 0.1), transparent 38%),
+    rgba(240, 253, 244, 0.78);
+}
+
+.schedule-board__duty-hints span {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 6px;
+  color: var(--text-secondary, #5e6673);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.schedule-board__duty-hints b {
+  color: #047857;
+  font-weight: 800;
 }
 
 .schedule-board__control,
