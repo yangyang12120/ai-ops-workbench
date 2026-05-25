@@ -24,6 +24,16 @@ const archiveModuleOptions = [
   { value: 'monitoring', label: '监测资料' },
   { value: 'operations', label: '运营资料' },
   { value: 'sop', label: 'SOP / 流程' },
+  { value: 'training', label: '培训资料' },
+]
+
+const trainingArchiveCategories = [
+  { module: 'training', title: '客户名单', tags: ['新人培训', '客户名单', '服务内容'], note: '用于新人熟悉客户与服务范围，上传时注意脱敏联系人隐私。' },
+  { module: 'training', title: '监测系统', tags: ['新人培训', '监测系统', '账号交付'], note: '只记录系统名称、使用场景和交付状态，不上传真实密码。' },
+  { module: 'sop', title: '报送模板', tags: ['报送模板', '负面报送', '正面报送'], note: '沉淀常规负面、正面报送、专项汇报等可复用格式。' },
+  { module: 'sop', title: '报送标准', tags: ['报送标准', '风险判断', '群内预警'], note: '归档报送级别、字段标准、注意事项和临时情况应对。' },
+  { module: 'sop', title: '专项汇报', tags: ['专项汇报', '关键词配置', '实战案例'], note: '归档专项汇报模板、案例、配词更新和整体流程。' },
+  { module: 'operations', title: '台账日报', tags: ['台账日报', '日报', 'AI梳理'], note: '沉淀经开日报、东区日报、漯河台账等周期性材料。' },
 ]
 
 const relatedObjectOptions = [
@@ -62,6 +72,12 @@ const documentRefineLoading = ref(false)
 const documentRefineResult = ref(null)
 
 const selectedRefineFile = computed(() => ws.selectedFiles?.[0] || null)
+
+function applyTrainingArchiveCategory(category) {
+  archiveMetadata.value.module = category.module || 'training'
+  archiveMetadata.value.tags = category.tags.join('，')
+  archiveMetadata.value.notes = category.note
+}
 
 function triggerUpload() {
   fileInputRef.value?.click()
@@ -414,6 +430,22 @@ watch(
             <span>备注</span>
             <input v-model="archiveMetadata.notes" class="archive-input" placeholder="补充资料用途、来源或后续处理方式" />
           </label>
+          <div class="archive-training-categories">
+            <div class="archive-training-categories__head">
+              <p class="archive-toolbar__eyebrow">Training Taxonomy</p>
+              <strong>培训资料分类</strong>
+            </div>
+            <button
+              v-for="category in trainingArchiveCategories"
+              :key="category.title"
+              type="button"
+              class="archive-training-chip"
+              @click="applyTrainingArchiveCategory(category)"
+            >
+              <span>{{ category.title }}</span>
+              <small>{{ category.tags.join(' / ') }}</small>
+            </button>
+          </div>
         </div>
 
         <div class="archive-toolbar__search">
@@ -710,6 +742,60 @@ body.scene-operation .archive-refine-current__dot {
   margin-top: 10px;
 }
 
+.archive-training-categories {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.archive-training-categories__head {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.archive-training-categories__head strong {
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.archive-training-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid rgba(14, 203, 129, 0.14);
+  border-radius: 14px;
+  background:
+    radial-gradient(circle at 0% 0%, rgba(14, 203, 129, 0.12), transparent 36%),
+    rgba(255, 255, 255, 0.7);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+}
+
+.archive-training-chip:hover {
+  border-color: rgba(14, 203, 129, 0.32);
+  box-shadow: 0 10px 22px rgba(14, 203, 129, 0.08);
+  transform: translateY(-1px);
+}
+
+.archive-training-chip span {
+  color: #047857;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.archive-training-chip small {
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
 .archive-toolbar label,
 .archive-filter-bar__search {
   display: flex;
@@ -941,7 +1027,8 @@ body.scene-operation .archive-refine-current__dot {
     max-width: 100%;
   }
   .archive-toolbar__grid,
-  .archive-filter-bar {
+  .archive-filter-bar,
+  .archive-training-categories {
     grid-template-columns: 1fr;
   }
   .archive-search-row,

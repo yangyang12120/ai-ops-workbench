@@ -7208,6 +7208,22 @@ function normalizeStaffOnboarding(value) {
   };
 }
 
+function normalizeStaffTrainingChecklist(value) {
+  return ensureArray(value)
+    .map((item, index) => {
+      const source = ensureObject(item, {});
+      return {
+        id: ensureString(source.id) || `training-${index + 1}`,
+        stageKey: ensureString(source.stageKey),
+        stageLabel: ensureString(source.stageLabel),
+        item: ensureString(source.item ?? source.text),
+        done: Boolean(source.done),
+        notes: ensureString(source.notes),
+      };
+    })
+    .filter((item) => item.item || item.stageLabel || item.stageKey);
+}
+
 function normalizeStaffIssue(issue, index = 0) {
   const source = ensureObject(issue, {});
   return {
@@ -7426,6 +7442,7 @@ function shapePrRecord(kind, payload, options = {}) {
     merged.coreResponsibilities = normalizeStringArray(merged.coreResponsibilities, []);
     merged.compensationFactors = normalizeStringArray(merged.compensationFactors, []);
     merged.careerPath = normalizeStringArray(merged.careerPath, []);
+    merged.trainingChecklist = normalizeStaffTrainingChecklist(merged.trainingChecklist);
     merged.workStatus = normalizeWorkStatus(merged.workStatus);
     merged.direction = normalizeStaffDirection(merged.direction);
     merged.onboarding = normalizeStaffOnboarding(merged.onboarding);

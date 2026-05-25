@@ -162,6 +162,62 @@ const staffRoleTemplates = [
   },
 ]
 
+const sentimentMonitorTrainingStages = [
+  {
+    key: 'preboarding',
+    label: '岗前准备',
+    desc: '把入门权限、练习群和资料包交付到位。',
+    items: ['录入面部识别门锁', '进入练习工作群', '交付工作账号及常用字体库'],
+  },
+  {
+    key: 'skills',
+    label: '岗位技能培训',
+    desc: '让新人先理解客户、系统、标准和完整流程。',
+    items: ['熟悉客户及服务内容', '熟悉监测工作系统', '熟悉监测工作标准', '熟悉监测工作流程'],
+  },
+  {
+    key: 'practice',
+    label: '工作内容练习',
+    desc: '用真实样例完成监测、专项汇报和群内报送跟练。',
+    items: ['练习监测与专项汇报'],
+  },
+  {
+    key: 'assessment',
+    label: '培训考核阶段',
+    desc: '确认新人能独立判断、报送、留痕和复盘。',
+    items: ['完成岗位考核'],
+  },
+  {
+    key: 'go-live',
+    label: '上岗',
+    desc: '进入正式排班和客户响应闭环。',
+    items: ['正式上岗'],
+  },
+]
+
+const externalLiaisonRules = [
+  {
+    title: '先回复再解决',
+    scope: '客户群消息',
+    desc: '客户群里出现需求、催办或风险提醒时，先确认“已收到/马上处理”，再拆解责任和方案。',
+  },
+  {
+    title: '排查任务转内部群',
+    scope: '经开区/重点监测',
+    desc: '排查、重点监测和资料核对可先转内部群协同，避免在客户群里暴露未确认过程。',
+  },
+  {
+    title: '报告类问题升级',
+    scope: '报告/无法解决',
+    desc: '涉及正式报告、口径确认或一线无法解决的问题，及时升级给侯英并补清背景材料。',
+  },
+  {
+    title: '称呼与周期材料',
+    scope: '外联礼仪',
+    desc: '客户称呼按对方职务走；月度宣传统计、日报台账等周期材料提前留痕和提醒。',
+  },
+]
+
 const defaultShiftTemplates = [
   { id: 'early-late-1', name: '早晚班 1', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00' },
   { id: 'early-late-2', name: '早晚班 2', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00' },
@@ -277,6 +333,51 @@ function normalizeTextList(values, fallback = []) {
     ? values.map((item) => String(item ?? '').trim()).filter(Boolean)
     : []
   return result.length ? result : fallback
+}
+
+function createTrainingChecklist() {
+  return sentimentMonitorTrainingStages.flatMap((stage) =>
+    stage.items.map((item, index) => ({
+      id: `${stage.key}-${index + 1}`,
+      stageKey: stage.key,
+      stageLabel: stage.label,
+      item,
+      done: false,
+      notes: '',
+    })),
+  )
+}
+
+function normalizeTrainingChecklist(values, fallback = createTrainingChecklist()) {
+  const source = Array.isArray(values) && values.length ? values : fallback
+  return source.map((entry, index) => {
+    const stage = sentimentMonitorTrainingStages.find((item) => item.key === entry?.stageKey)
+      || sentimentMonitorTrainingStages.find((item) => item.label === entry?.stageLabel)
+      || sentimentMonitorTrainingStages[0]
+    return {
+      id: String(entry?.id || `${stage.key}-${index + 1}`),
+      stageKey: stage.key,
+      stageLabel: String(entry?.stageLabel || stage.label),
+      item: String(entry?.item || entry?.text || '').trim(),
+      done: Boolean(entry?.done),
+      notes: String(entry?.notes || '').trim(),
+    }
+  }).filter((entry) => entry.item)
+}
+
+function getTrainingStageItems(checklist, stageKey) {
+  return (Array.isArray(checklist) ? checklist : []).filter((entry) => entry?.stageKey === stageKey)
+}
+
+function trainingProgressSummary(staff = drafts.staff) {
+  const checklist = normalizeTrainingChecklist(staff?.trainingChecklist, [])
+  const total = checklist.length
+  const done = checklist.filter((item) => item.done).length
+  return {
+    total,
+    done,
+    percent: total ? Math.round((done / total) * 100) : 0,
+  }
 }
 
 function normalizeUsageStatus(value, isTrial = false) {
@@ -524,6 +625,7 @@ function createEmptyStaff() {
     coreResponsibilities: [''],
     compensationFactors: [''],
     careerPath: [''],
+    trainingChecklist: createTrainingChecklist(),
     workStatus: {
       currentFocus: '',
       currentProjects: [''],
@@ -824,6 +926,7 @@ function normalizeStaffForDraft(staff = {}) {
   next.coreResponsibilities = Array.isArray(next.coreResponsibilities) && next.coreResponsibilities.length ? next.coreResponsibilities : ['']
   next.compensationFactors = Array.isArray(next.compensationFactors) && next.compensationFactors.length ? next.compensationFactors : ['']
   next.careerPath = Array.isArray(next.careerPath) && next.careerPath.length ? next.careerPath : ['']
+  next.trainingChecklist = normalizeTrainingChecklist(next.trainingChecklist)
   next.direction = {
     ...empty.direction,
     ...(next.direction || {}),
@@ -1556,7 +1659,9 @@ function applyStaffRoleTemplate(templateId = SENTIMENT_MONITOR_ROLE_TEMPLATE_ID)
   drafts.staff.coreResponsibilities = [...template.coreResponsibilities]
   drafts.staff.compensationFactors = [...template.compensationFactors]
   drafts.staff.careerPath = [...template.careerPath]
+  drafts.staff.trainingChecklist = createTrainingChecklist()
   drafts.staff.onboarding.proposedRole = drafts.staff.onboarding.proposedRole || template.label
+  drafts.staff.onboarding.trainingStatus = drafts.staff.onboarding.trainingStatus || '新人培训中'
   drafts.staff.workStatus.currentFocus = drafts.staff.workStatus.currentFocus || '监测客户风险信息、群内预警和客户需求响应'
 }
 
@@ -1748,6 +1853,7 @@ function normalizeStaffPayload() {
     coreResponsibilities: normalizeTextList(draft.coreResponsibilities, []),
     compensationFactors: normalizeTextList(draft.compensationFactors, []),
     careerPath: normalizeTextList(draft.careerPath, []),
+    trainingChecklist: normalizeTrainingChecklist(draft.trainingChecklist, []),
     workStatus: {
       currentFocus: String(draft.workStatus?.currentFocus || '').trim(),
       currentProjects: normalizeTextList(draft.workStatus?.currentProjects, []),
@@ -3161,6 +3267,22 @@ onMounted(() => {
                 <span>涉及风险、投诉、交付变更时，在备注里写清同步对象和升级条件。</span>
               </article>
             </div>
+            <div class="pr-liaison-rule-panel">
+              <div class="pr-liaison-rule-panel__head">
+                <div>
+                  <p class="pr-section-kicker">Liaison Rules</p>
+                  <h3>外联沟通规则</h3>
+                </div>
+                <span class="pr-section-tag">{{ externalLiaisonRules.length }} 条</span>
+              </div>
+              <div class="pr-liaison-rule-grid">
+                <article v-for="rule in externalLiaisonRules" :key="rule.title">
+                  <span>{{ rule.scope }}</span>
+                  <strong>{{ rule.title }}</strong>
+                  <p>{{ rule.desc }}</p>
+                </article>
+              </div>
+            </div>
             <div class="pr-stack">
               <article v-for="(record, index) in drafts.customer.followUpRecords" :key="record.id || index" class="pr-card-sub">
                 <div class="pr-block__head">
@@ -3372,7 +3494,7 @@ onMounted(() => {
                 <div>
                   <span>岗位模板</span>
                   <strong>{{ getStaffRoleTemplate(drafts.staff.roleTemplateId)?.label || '未应用模板' }}</strong>
-                  <p>内置“舆情监测专员”会自动带出部门、上级、职责、绩效影响因素和晋升路径，后续可直接服务排班和 AI 策略。</p>
+                  <p>内置“舆情监测专员”会自动带出部门、上级、职责、绩效影响因素、晋升路径和新人培训进度，后续可直接服务排班和 AI 策略。</p>
                 </div>
                 <span class="pr-section-tag">{{ drafts.staff.roleTemplateId === SENTIMENT_MONITOR_ROLE_TEMPLATE_ID ? '已应用' : '可一键套用' }}</span>
               </div>
@@ -3506,6 +3628,37 @@ onMounted(() => {
                   <label class="pr-field"><span>培训状态</span><input v-model="drafts.staff.onboarding.trainingStatus" class="pr-input" type="text" placeholder="已培训 / 需补课 / 跟练中" /></label>
                   <label class="pr-field"><span>适应状态</span><input v-model="drafts.staff.onboarding.adaptationStatus" class="pr-input" type="text" placeholder="适应良好 / 需要帮扶 / 观察中" /></label>
                   <label class="pr-field"><span>能力匹配</span><input v-model="drafts.staff.onboarding.abilityMatch" class="pr-input" type="text" placeholder="能力与当前岗位匹配情况" /></label>
+                </div>
+              </div>
+
+              <div class="pr-block">
+                <div class="pr-block__head">
+                  <div>
+                    <h3>新人培训进度</h3>
+                    <p class="pr-block__hint">来源于舆情监测岗培训流程，按 5-10 天节奏跟踪岗前准备、岗位技能、练习、考核和上岗。</p>
+                  </div>
+                  <span class="pr-section-tag">{{ trainingProgressSummary(drafts.staff).done }} / {{ trainingProgressSummary(drafts.staff).total }}</span>
+                </div>
+                <div class="pr-training-progress">
+                  <div class="pr-training-progress__bar">
+                    <span :style="{ width: `${trainingProgressSummary(drafts.staff).percent}%` }"></span>
+                  </div>
+                  <strong>{{ trainingProgressSummary(drafts.staff).percent }}%</strong>
+                </div>
+                <div class="pr-training-grid">
+                  <article v-for="stage in sentimentMonitorTrainingStages" :key="stage.key" class="pr-training-stage">
+                    <div class="pr-training-stage__head">
+                      <div>
+                        <strong>{{ stage.label }}</strong>
+                        <p>{{ stage.desc }}</p>
+                      </div>
+                      <span>{{ getTrainingStageItems(drafts.staff.trainingChecklist, stage.key).filter((item) => item.done).length }}/{{ getTrainingStageItems(drafts.staff.trainingChecklist, stage.key).length }}</span>
+                    </div>
+                    <label v-for="item in getTrainingStageItems(drafts.staff.trainingChecklist, stage.key)" :key="item.id" class="pr-training-check">
+                      <input v-model="item.done" type="checkbox" />
+                      <span>{{ item.item }}</span>
+                    </label>
+                  </article>
                 </div>
               </div>
 
@@ -4771,6 +4924,58 @@ onMounted(() => {
   font-size: 13px;
 }
 
+.pr-liaison-rule-panel {
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid rgba(15, 159, 110, 0.12);
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 0% 0%, rgba(14, 203, 129, 0.12), transparent 34%),
+    rgba(255, 255, 255, 0.72);
+}
+
+.pr-liaison-rule-panel__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.pr-liaison-rule-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pr-liaison-rule-grid article {
+  padding: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.76);
+}
+
+.pr-liaison-rule-grid span {
+  display: inline-flex;
+  margin-bottom: 5px;
+  color: #047857;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.pr-liaison-rule-grid strong {
+  display: block;
+  color: var(--text-primary, #1e2329);
+  font-size: 13px;
+}
+
+.pr-liaison-rule-grid p {
+  margin: 5px 0 0;
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
 .pr-attendance-report {
   padding: 18px;
   border: 1px solid rgba(15, 159, 110, 0.12);
@@ -5130,6 +5335,7 @@ onMounted(() => {
   }
 
   .pr-response-loop,
+  .pr-liaison-rule-grid,
   .pr-role-template-card {
     grid-template-columns: 1fr;
   }

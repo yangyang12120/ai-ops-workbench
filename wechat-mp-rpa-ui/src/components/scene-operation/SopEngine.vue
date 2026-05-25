@@ -20,24 +20,76 @@ const generateFeedback = ref('')
 const selectedFileIds = ref([])
 const activeSopId = ref(null)
 
-const sops = ref([
+const reportSopTemplates = [
   {
-    id: 'seed-crisis',
-    name: '负面舆情响应 SOP',
+    id: 'seed-negative-report',
+    name: '常规负面报送模板',
     status: 'active',
     updated: '今天',
     area: 'monitoring',
-    tag: '危机响应',
-    summary: '适用于负面舆情确认、口径输出与后续复盘。',
+    tag: '报送模板',
+    summary: '适用于发现负面信息后的快速摘取、判断、群内报送和留痕复盘。',
     sourceFiles: [],
     stepsList: [
-      { n: 1, text: '接收舆情预警并确认来源', owner: '舆情值班' },
-      { n: 2, text: '15 分钟内完成影响范围判断', owner: '公关主管' },
-      { n: 3, text: '同步业务负责人并输出应对建议', owner: '公关负责人' },
-      { n: 4, text: '回写任务进度并安排复盘', owner: '项目 owner' },
+      { n: 1, text: '确认信息来源、发布时间、作者和链接是否有效', owner: '舆情值班' },
+      { n: 2, text: '判断负面类型、涉及客户和潜在影响范围', owner: '监测分析' },
+      { n: 3, text: '提取标题、摘要、平台、传播状态和截图留证', owner: '舆情值班' },
+      { n: 4, text: '按客户群格式完成负面报送并标注紧急程度', owner: '客户对接' },
+      { n: 5, text: '记录处置动作、责任人和后续观察节点', owner: '项目 owner' },
     ],
   },
-])
+  {
+    id: 'seed-positive-report',
+    name: '正面信息报送模板',
+    status: 'active',
+    updated: '今天',
+    area: 'monitoring',
+    tag: '报送模板',
+    summary: '适用于经开区、伊川县等客户正面报道的标题、来源、摘要和统计口径整理。',
+    sourceFiles: [],
+    stepsList: [
+      { n: 1, text: '确认正面信息所属客户、平台、标题和链接', owner: '舆情值班' },
+      { n: 2, text: '提取报道主体、亮点事件、涉及单位和传播价值', owner: '监测分析' },
+      { n: 3, text: '按客户要求整理报送编号、日期和摘要字段', owner: '客户对接' },
+      { n: 4, text: '同步至日报、正面统计或月度宣传表', owner: '台账负责人' },
+    ],
+  },
+  {
+    id: 'seed-special-report',
+    name: '专项汇报 SOP',
+    status: 'active',
+    updated: '今天',
+    area: 'operations',
+    tag: '专项汇报',
+    summary: '适用于围绕关键词、事件、区域或客户临时需求生成专项汇报。',
+    sourceFiles: [],
+    stepsList: [
+      { n: 1, text: '确认专项主题、关键词、时间范围和客户输出口径', owner: '策略运营' },
+      { n: 2, text: '配置或更新关键词，收集相关样本和历史案例', owner: '监测分析' },
+      { n: 3, text: '按舆情级别标准分类信息并标注风险点', owner: '舆情值班' },
+      { n: 4, text: '形成背景、发现、判断、建议和附件清单', owner: '策略运营' },
+      { n: 5, text: '复核事实、链接、截图和客户称呼后再提交', owner: '负责人' },
+    ],
+  },
+  {
+    id: 'seed-daily-ledger',
+    name: '日报台账梳理 SOP',
+    status: 'active',
+    updated: '今天',
+    area: 'operations',
+    tag: '台账日报',
+    summary: '适用于经开日报、东区日报、管城台账、漯河台账等周期性材料整理。',
+    sourceFiles: [],
+    stepsList: [
+      { n: 1, text: '按客户和日期汇总当日监测信息、正负面报送和专项事项', owner: '舆情值班' },
+      { n: 2, text: '核对标题、来源、链接、时间、类别和处理状态', owner: '台账负责人' },
+      { n: 3, text: '用统一格式输出日报/台账，标明未闭环事项', owner: '台账负责人' },
+      { n: 4, text: '将待处理风险同步到任务看板或客户跟进记录', owner: '项目 owner' },
+    ],
+  },
+]
+
+const sops = ref([...reportSopTemplates])
 
 const activeSop = computed(() => sops.value.find((item) => item.id === activeSopId.value) || sops.value[0] || null)
 const availableFiles = computed(() => [...ws.files].sort((a, b) => (b.mtime || 0) - (a.mtime || 0)))
@@ -58,6 +110,13 @@ function toggleFile(id) {
 
 function selectSop(sopId) {
   activeSopId.value = activeSopId.value === sopId ? null : sopId
+}
+
+function applyReportTemplate(templateId) {
+  const template = reportSopTemplates.find((item) => item.id === templateId)
+  if (!template) return
+  activeSopId.value = template.id
+  generateFeedback.value = `已选用「${template.name}」，可直接导入任务看板或结合文件继续生成。`
 }
 
 function normalizeGeneratedSop(draft) {
@@ -214,6 +273,7 @@ onMounted(async () => {
           <span>AI 分析</span>
           <span>结构化流程</span>
           <span>任务闭环</span>
+          <span>报送模板</span>
         </div>
       </div>
 
@@ -263,6 +323,30 @@ onMounted(async () => {
           </div>
           <p v-if="uploadFeedback" class="sop-engine__feedback">{{ uploadFeedback }}</p>
           <p v-if="generateFeedback" class="sop-engine__feedback">{{ generateFeedback }}</p>
+        </div>
+
+        <div class="sop-engine__template-panel">
+          <div class="sop-engine__source-head">
+            <div>
+              <p class="sop-engine__eyebrow">Report Templates</p>
+              <h3>报送 / SOP 模板</h3>
+            </div>
+            <span>{{ reportSopTemplates.length }} 套</span>
+          </div>
+          <div class="sop-engine__template-grid">
+            <button
+              v-for="template in reportSopTemplates"
+              :key="template.id"
+              type="button"
+              class="sop-engine__template-card"
+              :class="{ active: activeSop?.id === template.id }"
+              @click="applyReportTemplate(template.id)"
+            >
+              <span>{{ template.tag }}</span>
+              <strong>{{ template.name }}</strong>
+              <small>{{ template.stepsList.length }} 步 · {{ AREA_LABELS[template.area] || '运营工作' }}</small>
+            </button>
+          </div>
         </div>
 
         <div class="sop-engine__source-panel">
@@ -510,7 +594,7 @@ onMounted(async () => {
 }
 .sop-engine__generator {
   display: grid;
-  grid-template-columns: minmax(0, 0.95fr) minmax(340px, 1.05fr);
+  grid-template-columns: minmax(0, 0.78fr) minmax(280px, 0.86fr) minmax(320px, 1fr);
   gap: 14px;
   padding: 16px;
   background:
@@ -518,6 +602,7 @@ onMounted(async () => {
     radial-gradient(circle at bottom left, rgba(14, 203, 129, 0.12), transparent 30%);
 }
 .sop-engine__dropzone,
+.sop-engine__template-panel,
 .sop-engine__source-panel {
   min-height: 230px;
   padding: 18px;
@@ -598,6 +683,50 @@ onMounted(async () => {
 .sop-engine__selected-strip {
   flex-wrap: wrap;
   margin: 14px 0;
+}
+.sop-engine__template-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+.sop-engine__template-card {
+  display: flex;
+  min-height: 116px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 13px 14px;
+  border: 1px solid rgba(14, 203, 129, 0.14);
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 0% 0%, rgba(14, 203, 129, 0.13), transparent 38%),
+    rgba(255, 255, 255, 0.84);
+  color: #111827;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.sop-engine__template-card:hover,
+.sop-engine__template-card.active {
+  border-color: rgba(14, 203, 129, 0.36);
+  box-shadow: 0 12px 24px rgba(14, 203, 129, 0.1);
+  transform: translateY(-1px);
+}
+.sop-engine__template-card span {
+  color: #0f9f6e;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+.sop-engine__template-card strong {
+  font-size: 14px;
+  line-height: 1.35;
+}
+.sop-engine__template-card small {
+  color: #687385;
+  font-size: 12px;
 }
 .sop-engine__file-list {
   display: flex;
@@ -733,6 +862,9 @@ onMounted(async () => {
   }
   .sop-engine__stats {
     grid-template-columns: 1fr 1fr;
+  }
+  .sop-engine__template-grid {
+    grid-template-columns: 1fr;
   }
   .sop-engine__detail-head {
     flex-direction: column;
