@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { validateSchedule } from './scheduleUtils.js'
 
 const props = defineProps({
@@ -21,6 +21,8 @@ const sentimentMonitorDutyHints = [
   { label: '交办', text: '落实上级交办并留痕' },
 ]
 
+const selectedStaffKey = ref('')
+
 const staffOptions = computed(() =>
   props.staff
     .map((item) => ({
@@ -36,6 +38,8 @@ const staffOptions = computed(() =>
 )
 
 const shiftRows = computed(() => props.modelValue[0]?.shifts || [])
+
+const selectedStaff = computed(() => findStaff(selectedStaffKey.value))
 
 const boardWarnings = computed(() => {
   const provided = Array.isArray(props.warnings) ? props.warnings : []
@@ -103,6 +107,25 @@ function findStaff(value) {
   return staffOptions.value.find((item) => item.id === target || item.name === target) || null
 }
 
+function staffKey(staff) {
+  return String(staff?.id || staff?.name || '').trim()
+}
+
+function isSelectedStaff(staff) {
+  const key = staffKey(staff)
+  return Boolean(key && key === selectedStaffKey.value)
+}
+
+function selectStaff(staff) {
+  if (props.readonly) return
+  const key = staffKey(staff)
+  selectedStaffKey.value = key && key !== selectedStaffKey.value ? key : ''
+}
+
+function clearSelectedStaff() {
+  selectedStaffKey.value = ''
+}
+
 function staffForShift(shift) {
   return findStaff(shift?.staffId) || findStaff(shift?.staffName || shift?.staff)
 }
@@ -146,6 +169,11 @@ function assignStaff(dayIndex, shiftIndex, staff) {
   })
 }
 
+function assignSelectedStaff(dayIndex, shiftIndex) {
+  if (!selectedStaff.value) return
+  assignStaff(dayIndex, shiftIndex, selectedStaff.value)
+}
+
 function handleStaffSelect(dayIndex, shiftIndex, event) {
   const staff = findStaff(event.target.value)
   assignStaff(dayIndex, shiftIndex, staff || null)
@@ -179,6 +207,7 @@ function clearShift(dayIndex, shiftIndex) {
 
 function handleDragStart(staff, event) {
   if (props.readonly) return
+  selectedStaffKey.value = staffKey(staff)
   event.dataTransfer.effectAllowed = 'copy'
   event.dataTransfer.setData('application/json', JSON.stringify(staff))
   event.dataTransfer.setData('text/plain', staff.name)
@@ -310,9 +339,11 @@ const calendarColumns = computed(() => {
             :key="person.id || person.name"
             type="button"
             class="schedule-board__staff"
-            :class="{ 'is-disabled': readonly }"
+            :class="{ 'is-disabled': readonly, 'is-selected': isSelectedStaff(person) }"
             draggable="true"
             :disabled="readonly"
+            :aria-pressed="isSelectedStaff(person)"
+            @click="selectStaff(person)"
             @dragstart="handleDragStart(person, $event)"
           >
             <strong>{{ person.name }}</strong>
@@ -342,6 +373,16 @@ const calendarColumns = computed(() => {
       </details>
     </div>
 
+    <div v-if="!readonly && selectedStaff" class="schedule-board__quick-assign" aria-live="polite">
+      <div>
+        <span>已选成员</span>
+        <strong>{{ selectedStaff.name }}</strong>
+        <small>{{ selectedStaff.role || '待补充岗位' }}</small>
+      </div>
+      <p>横向滑到任意日期和班次，点击单元格里的“填入已选”，不用拖着卡片穿过长表。</p>
+      <button type="button" @click="clearSelectedStaff">取消选择</button>
+    </div>
+
     <div v-if="view === 'calendar'" class="schedule-board__calendar" aria-label="周排班日历">
       <div
         v-for="column in calendarColumns"
@@ -366,6 +407,15 @@ const calendarColumns = computed(() => {
               <strong>{{ shift.name || `班次 ${shiftIndex + 1}` }}</strong>
               <span>{{ shift.time || '待设置时段' }}</span>
             </header>
+            <button
+              v-if="selectedStaff"
+              type="button"
+              class="schedule-board__assign-selected"
+              :disabled="readonly"
+              @click="assignSelectedStaff(column.dayIndex, shiftIndex)"
+            >
+              填入 {{ selectedStaff.name }}
+            </button>
             <select
               class="schedule-board__control"
               :value="shift.staffId || ''"
@@ -492,6 +542,15 @@ const calendarColumns = computed(() => {
               @drop.prevent="handleDrop(dayIndex, shiftIndex, $event)"
             >
               <template v-if="day.shifts?.[shiftIndex]">
+                <button
+                  v-if="selectedStaff"
+                  type="button"
+                  class="schedule-board__assign-selected"
+                  :disabled="readonly"
+                  @click="assignSelectedStaff(dayIndex, shiftIndex)"
+                >
+                  填入 {{ selectedStaff.name }}
+                </button>
                 <div class="schedule-board__cell-main">
                   <select
                     class="schedule-board__control"
@@ -1000,10 +1059,24 @@ const calendarColumns = computed(() => {
   color: var(--text-primary, #1e2329);
   cursor: grab;
   text-align: left;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+}
+
+.schedule-board__staff:hover {
+  border-color: rgba(15, 159, 110, 0.36);
+  transform: translateY(-1px);
 }
 
 .schedule-board__staff:active {
   cursor: grabbing;
+}
+
+.schedule-board__staff.is-selected {
+  border-color: rgba(14, 203, 129, 0.72);
+  background:
+    linear-gradient(135deg, rgba(14, 203, 129, 0.2), rgba(56, 189, 248, 0.08)),
+    rgba(255, 255, 255, 0.96);
+  box-shadow: 0 10px 24px rgba(14, 203, 129, 0.16);
 }
 
 .schedule-board__staff.is-disabled {
@@ -1041,6 +1114,71 @@ const calendarColumns = computed(() => {
 
 .schedule-board__warning-list p.is-danger {
   color: #be123c;
+}
+
+.schedule-board__quick-assign {
+  position: sticky;
+  top: 8px;
+  z-index: 6;
+  display: grid;
+  grid-template-columns: minmax(160px, 0.5fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(14, 203, 129, 0.28);
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 0% 0%, rgba(14, 203, 129, 0.2), transparent 32%),
+    linear-gradient(135deg, rgba(236, 253, 245, 0.98), rgba(240, 249, 255, 0.94));
+  box-shadow: 0 16px 34px rgba(15, 23, 42, 0.08);
+}
+
+.schedule-board__quick-assign div {
+  display: grid;
+  gap: 2px;
+}
+
+.schedule-board__quick-assign span,
+.schedule-board__quick-assign small,
+.schedule-board__quick-assign p {
+  margin: 0;
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+}
+
+.schedule-board__quick-assign strong {
+  color: #047857;
+  font-size: 15px;
+}
+
+.schedule-board__quick-assign button,
+.schedule-board__assign-selected {
+  border: none;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #0ecb81, #0f9f6e);
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  box-shadow: 0 10px 20px rgba(14, 203, 129, 0.18);
+}
+
+.schedule-board__quick-assign button {
+  padding: 8px 12px;
+}
+
+.schedule-board__assign-selected {
+  width: 100%;
+  min-height: 30px;
+  margin-bottom: 7px;
+  padding: 6px 8px;
+}
+
+.schedule-board__quick-assign button:hover,
+.schedule-board__assign-selected:hover {
+  filter: brightness(0.98);
+  transform: translateY(-1px);
 }
 
 .schedule-board__table-shell {
@@ -1269,7 +1407,8 @@ const calendarColumns = computed(() => {
 @media (max-width: 1023px) {
   .schedule-board__insight,
   .schedule-board__visual-row,
-  .schedule-board__toolbelt {
+  .schedule-board__toolbelt,
+  .schedule-board__quick-assign {
     grid-template-columns: 1fr;
   }
 
