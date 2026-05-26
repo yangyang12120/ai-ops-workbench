@@ -289,6 +289,25 @@ const drafts = reactive({
   attendanceReport: createEmptyAttendanceReport(currentMonthString()),
 })
 
+const staffTrainingProgress = computed(() => trainingProgressSummary(drafts.staff))
+
+const staffTrainingStages = computed(() =>
+  sentimentMonitorTrainingStages.map((stage, index) => {
+    const items = getTrainingStageItems(drafts.staff.trainingChecklist, stage.key)
+    const done = items.filter((item) => item.done).length
+    const total = items.length
+    return {
+      ...stage,
+      index,
+      items,
+      done,
+      total,
+      percent: total ? Math.round((done / total) * 100) : 0,
+      statusLabel: !total ? '待配置' : done === total ? '已完成' : done > 0 ? '进行中' : '未开始',
+    }
+  }),
+)
+
 const attendanceControls = reactive({
   month: currentMonthString(),
   loading: false,
@@ -3632,31 +3651,44 @@ onMounted(() => {
               </div>
 
               <div class="pr-block">
-                <div class="pr-block__head">
+                <div class="pr-block__head pr-training-head">
                   <div>
                     <h3>新人培训进度</h3>
                     <p class="pr-block__hint">来源于舆情监测岗培训流程，按 5-10 天节奏跟踪岗前准备、岗位技能、练习、考核和上岗。</p>
                   </div>
-                  <span class="pr-section-tag">{{ trainingProgressSummary(drafts.staff).done }} / {{ trainingProgressSummary(drafts.staff).total }}</span>
+                  <span class="pr-section-tag pr-training-total">{{ staffTrainingProgress.done }} / {{ staffTrainingProgress.total }}</span>
                 </div>
-                <div class="pr-training-progress">
-                  <div class="pr-training-progress__bar">
-                    <span :style="{ width: `${trainingProgressSummary(drafts.staff).percent}%` }"></span>
+                <div class="pr-training-progress" :style="{ '--training-progress': `${staffTrainingProgress.percent}%` }">
+                  <div class="pr-training-progress__meta">
+                    <span>整体完成度</span>
+                    <strong>{{ staffTrainingProgress.percent }}%</strong>
                   </div>
-                  <strong>{{ trainingProgressSummary(drafts.staff).percent }}%</strong>
+                  <div class="pr-training-progress__bar" aria-hidden="true">
+                    <span></span>
+                  </div>
                 </div>
                 <div class="pr-training-grid">
-                  <article v-for="stage in sentimentMonitorTrainingStages" :key="stage.key" class="pr-training-stage">
+                  <article
+                    v-for="stage in staffTrainingStages"
+                    :key="stage.key"
+                    class="pr-training-stage"
+                    :class="{ 'is-complete': stage.total && stage.done === stage.total, 'is-started': stage.done > 0 && stage.done < stage.total }"
+                  >
                     <div class="pr-training-stage__head">
+                      <span class="pr-training-stage__index">{{ stage.index + 1 }}</span>
                       <div>
                         <strong>{{ stage.label }}</strong>
                         <p>{{ stage.desc }}</p>
                       </div>
-                      <span>{{ getTrainingStageItems(drafts.staff.trainingChecklist, stage.key).filter((item) => item.done).length }}/{{ getTrainingStageItems(drafts.staff.trainingChecklist, stage.key).length }}</span>
+                      <span class="pr-training-stage__count">{{ stage.statusLabel }} · {{ stage.done }}/{{ stage.total }}</span>
                     </div>
-                    <label v-for="item in getTrainingStageItems(drafts.staff.trainingChecklist, stage.key)" :key="item.id" class="pr-training-check">
+                    <div class="pr-training-stage__meter" aria-hidden="true">
+                      <span :style="{ width: `${stage.percent}%` }"></span>
+                    </div>
+                    <label v-for="item in stage.items" :key="item.id" class="pr-training-check" :class="{ 'is-done': item.done }">
                       <input v-model="item.done" type="checkbox" />
-                      <span>{{ item.item }}</span>
+                      <span class="pr-training-check__box"></span>
+                      <span class="pr-training-check__text">{{ item.item }}</span>
                     </label>
                   </article>
                 </div>
@@ -4908,6 +4940,225 @@ onMounted(() => {
   color: rgba(15, 23, 42, 0.35);
 }
 
+.pr-training-head {
+  align-items: center;
+}
+
+.pr-training-total {
+  background: rgba(14, 203, 129, 0.12);
+  color: #047857;
+}
+
+.pr-training-progress {
+  display: grid;
+  gap: 9px;
+  padding: 14px;
+  border: 1px solid rgba(14, 203, 129, 0.16);
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 100% 0%, rgba(14, 203, 129, 0.14), transparent 34%),
+    linear-gradient(135deg, rgba(240, 253, 244, 0.86), rgba(255, 255, 255, 0.94));
+}
+
+.pr-training-progress__meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pr-training-progress__meta span,
+.pr-training-stage__count {
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.pr-training-progress__meta strong {
+  color: #047857;
+  font-size: 24px;
+  font-weight: 850;
+  letter-spacing: -0.04em;
+}
+
+.pr-training-progress__bar,
+.pr-training-stage__meter {
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.07);
+}
+
+.pr-training-progress__bar {
+  height: 10px;
+}
+
+.pr-training-progress__bar span,
+.pr-training-stage__meter span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #0ecb81, #38bdf8);
+  transition: width 0.28s ease;
+}
+
+.pr-training-progress__bar span {
+  width: var(--training-progress, 0%);
+}
+
+.pr-training-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pr-training-stage {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 100% 0%, rgba(56, 189, 248, 0.08), transparent 30%),
+    rgba(248, 250, 252, 0.78);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease, background 0.18s ease;
+}
+
+.pr-training-stage.is-started {
+  border-color: rgba(14, 203, 129, 0.2);
+  background:
+    radial-gradient(circle at 100% 0%, rgba(14, 203, 129, 0.11), transparent 32%),
+    rgba(240, 253, 244, 0.74);
+}
+
+.pr-training-stage.is-complete {
+  border-color: rgba(14, 203, 129, 0.34);
+  background:
+    radial-gradient(circle at 100% 0%, rgba(14, 203, 129, 0.16), transparent 34%),
+    rgba(236, 253, 245, 0.9);
+  box-shadow: 0 12px 26px rgba(14, 203, 129, 0.08);
+}
+
+.pr-training-stage:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 28px rgba(15, 23, 42, 0.06);
+}
+
+.pr-training-stage__head {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+}
+
+.pr-training-stage__index {
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: rgba(14, 203, 129, 0.13);
+  color: #047857;
+  font-size: 13px;
+  font-weight: 850;
+}
+
+.pr-training-stage__head strong {
+  display: block;
+  color: var(--text-primary, #1e2329);
+  font-size: 14px;
+  font-weight: 850;
+}
+
+.pr-training-stage__head p {
+  margin: 3px 0 0;
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.pr-training-stage__meter {
+  height: 5px;
+}
+
+.pr-training-check {
+  position: relative;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 7px 9px;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.82);
+  color: var(--text-primary, #1e2329);
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease, color 0.16s ease;
+}
+
+.pr-training-check:hover {
+  border-color: rgba(14, 203, 129, 0.24);
+  background: rgba(255, 255, 255, 0.98);
+  transform: translateX(1px);
+}
+
+.pr-training-check input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pr-training-check__box {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(15, 23, 42, 0.18);
+  border-radius: 7px;
+  background: #fff;
+  transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.pr-training-check__box::after {
+  content: '';
+  width: 8px;
+  height: 5px;
+  border-left: 2px solid white;
+  border-bottom: 2px solid white;
+  opacity: 0;
+  transform: rotate(-45deg) scale(0.7);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.pr-training-check__text {
+  min-width: 0;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.pr-training-check.is-done {
+  border-color: rgba(14, 203, 129, 0.2);
+  background: rgba(236, 253, 245, 0.9);
+  color: #047857;
+}
+
+.pr-training-check.is-done .pr-training-check__box {
+  border-color: #0ecb81;
+  background: #0ecb81;
+  box-shadow: 0 0 0 4px rgba(14, 203, 129, 0.1);
+}
+
+.pr-training-check.is-done .pr-training-check__box::after {
+  opacity: 1;
+  transform: rotate(-45deg) scale(1);
+}
+
 .pr-response-loop {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
@@ -5336,8 +5587,17 @@ onMounted(() => {
 
   .pr-response-loop,
   .pr-liaison-rule-grid,
-  .pr-role-template-card {
+  .pr-role-template-card,
+  .pr-training-grid {
     grid-template-columns: 1fr;
+  }
+
+  .pr-training-stage__head {
+    grid-template-columns: 30px minmax(0, 1fr);
+  }
+
+  .pr-training-stage__count {
+    grid-column: 2;
   }
 }
 
@@ -5381,6 +5641,11 @@ onMounted(() => {
 
   .pr-workbench__hero h1 {
     font-size: 21px;
+  }
+
+  .pr-training-progress,
+  .pr-training-stage {
+    padding: 12px;
   }
 
   .pr-workbench__compact-head h1 {
