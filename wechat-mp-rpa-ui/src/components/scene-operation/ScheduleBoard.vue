@@ -328,7 +328,7 @@ const calendarColumns = computed(() => {
     </div>
 
     <div class="schedule-board__toolbelt">
-      <details class="schedule-board__drawer">
+      <details class="schedule-board__drawer schedule-board__drawer--staff" open>
         <summary>
           <span>成员池</span>
           <strong>{{ staffOptions.length }}</strong>
@@ -997,6 +997,9 @@ const calendarColumns = computed(() => {
 }
 
 .schedule-board__toolbelt {
+  position: sticky;
+  top: 8px;
+  z-index: 7;
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(260px, 0.85fr);
   gap: 10px;
@@ -1005,6 +1008,14 @@ const calendarColumns = computed(() => {
 .schedule-board__drawer {
   overflow: hidden;
   border-radius: 18px;
+}
+
+.schedule-board__drawer--staff {
+  background:
+    radial-gradient(circle at 0% 0%, rgba(14, 203, 129, 0.16), transparent 34%),
+    rgba(255, 255, 255, 0.96);
+  box-shadow: 0 18px 34px rgba(15, 23, 42, 0.08);
+  backdrop-filter: blur(16px) saturate(150%);
 }
 
 .schedule-board__drawer summary {
@@ -1044,6 +1055,8 @@ const calendarColumns = computed(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  max-height: 138px;
+  overflow-y: auto;
   padding: 0 12px 12px;
 }
 
@@ -1051,8 +1064,8 @@ const calendarColumns = computed(() => {
   display: inline-flex;
   flex-direction: column;
   gap: 3px;
-  max-width: 150px;
-  padding: 9px 11px;
+  max-width: 136px;
+  padding: 8px 10px;
   border: 1px solid rgba(15, 159, 110, 0.18);
   border-radius: 13px;
   background: linear-gradient(135deg, rgba(15, 159, 110, 0.1), rgba(59, 130, 246, 0.05));
@@ -1118,7 +1131,7 @@ const calendarColumns = computed(() => {
 
 .schedule-board__quick-assign {
   position: sticky;
-  top: 8px;
+  top: 86px;
   z-index: 6;
   display: grid;
   grid-template-columns: minmax(160px, 0.5fr) minmax(0, 1fr) auto;
@@ -1170,9 +1183,9 @@ const calendarColumns = computed(() => {
 
 .schedule-board__assign-selected {
   width: 100%;
-  min-height: 30px;
-  margin-bottom: 7px;
-  padding: 6px 8px;
+  min-height: 26px;
+  margin-bottom: 5px;
+  padding: 5px 7px;
 }
 
 .schedule-board__quick-assign button:hover,
@@ -1188,7 +1201,8 @@ const calendarColumns = computed(() => {
 
 .schedule-board__table {
   width: 100%;
-  min-width: 1180px;
+  table-layout: fixed;
+  min-width: 0;
   border-collapse: separate;
   border-spacing: 0;
 }
@@ -1217,8 +1231,8 @@ const calendarColumns = computed(() => {
   position: sticky;
   left: 0;
   z-index: 3;
-  width: 152px;
-  min-width: 152px;
+  width: 124px;
+  min-width: 124px;
   background: rgba(248, 250, 252, 0.97) !important;
   box-shadow: 8px 0 18px rgba(15, 23, 42, 0.04);
 }
@@ -1245,13 +1259,13 @@ const calendarColumns = computed(() => {
 }
 
 .schedule-board__shift-title {
-  padding: 12px;
+  padding: 9px 10px;
 }
 
 .schedule-board__shift-title span {
   display: inline-flex;
   width: fit-content;
-  margin: 7px 0 6px;
+  margin: 5px 0 4px;
   padding: 3px 7px;
   border-radius: 999px;
   background: rgba(15, 159, 110, 0.1);
@@ -1269,8 +1283,8 @@ const calendarColumns = computed(() => {
 }
 
 .schedule-board__cell {
-  min-width: 144px;
-  padding: 10px;
+  min-width: 0;
+  padding: 7px;
   background: rgba(255, 255, 255, 0.74);
   transition: background 0.18s ease, box-shadow 0.18s ease;
 }
@@ -1290,8 +1304,13 @@ const calendarColumns = computed(() => {
 .schedule-board__cell-main,
 .schedule-board__cell-sub {
   display: grid;
-  gap: 6px;
-  margin-bottom: 6px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  margin-bottom: 5px;
+}
+
+.schedule-board__cell-sub {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .schedule-board__cell-footer {
@@ -1305,8 +1324,8 @@ const calendarColumns = computed(() => {
 .schedule-board__duty-hints {
   display: grid;
   gap: 4px;
-  margin: 2px 0 7px;
-  padding: 7px;
+  margin: 2px 0 5px;
+  padding: 6px;
   border: 1px solid rgba(15, 159, 110, 0.14);
   border-radius: 12px;
   background:
@@ -1316,8 +1335,8 @@ const calendarColumns = computed(() => {
 
 .schedule-board__duty-hints span {
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr);
-  gap: 6px;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 5px;
   color: var(--text-secondary, #5e6673);
   font-size: 11px;
   line-height: 1.45;
@@ -1336,12 +1355,12 @@ const calendarColumns = computed(() => {
   background: rgba(255, 255, 255, 0.86);
   color: var(--text-primary, #1e2329);
   font: inherit;
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .schedule-board__control {
-  min-height: 30px;
-  padding: 6px 8px;
+  min-height: 26px;
+  padding: 4px 7px;
 }
 
 .schedule-board__clear {
@@ -1353,7 +1372,7 @@ const calendarColumns = computed(() => {
   cursor: pointer;
   font-size: 12px;
   font-weight: 700;
-  padding: 5px 9px;
+  padding: 4px 8px;
 }
 
 .schedule-board__cell-warning {
@@ -1397,6 +1416,9 @@ const calendarColumns = computed(() => {
 @media (max-width: 1280px) {
   .schedule-board__insight {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .schedule-board__table {
+    min-width: 1040px;
   }
   .schedule-board__calendar {
     grid-template-columns: repeat(7, minmax(140px, 1fr));
