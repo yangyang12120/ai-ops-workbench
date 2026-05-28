@@ -178,6 +178,127 @@ export function validateSchedule(scheduleDays = [], staffList = [], options = {}
   return [...unique.values()]
 }
 
+function getWeeklyWorkload(days = []) {
+  const map = new Map()
+  for (const day of Array.isArray(days) ? days : []) {
+    for (const shift of Array.isArray(day.shifts) ? day.shifts : []) {
+      const key = staffKeyFromShift(shift)
+      if (!key) continue
+      map.set(key, (map.get(key) || 0) + 1)
+    }
+  }
+  return map
+}
+
+function getStaffKeysOnDay(day = {}) {
+  const set = new Set()
+  for (const shift of Array.isArray(day.shifts) ? day.shifts : []) {
+    const key = staffKeyFromShift(shift)
+    if (key) set.add(key)
+  }
+  return set
+}
+
+function staffTags(person = {}) {
+  return Array.isArray(person.tags)
+    ? person.tags.map((tag) => normalizeText(tag)).filter(Boolean)
+    : []
+}
+
+function shiftPreferenceScore(person = {}, shiftType = '') {
+  const tags = staffTags(person)
+  if (!tags.length) return 0
+  if (shiftType === 'earlyLate') {
+    return tags.some((tag) => tag.includes('早班') || tag.includes('夜班')) ? 2 : 0
+  }
+  if (shiftType === 'day') {
+    return tags.some((tag) => tag.includes('白班') || tag.includes('早班')) ? 2 : 0
+  }
+  return 0
+}
+
+function pickReplacement(targetKey, day, staffList, workload, shiftType = '') {
+  const occupied = getStaffKeysOnDay(day)
+  const candidates = []
+  for (const person of Array.isArray(staffList) ? staffList : []) {
+    const id = normalizeText(person?.id)
+    const name = normalizeText(person?.name)
+    const key = id || name
+    if (!key || key === targetKey) continue
+    if (occupied.has(key) || (id && occupied.has(id)) || (name && occupied.has(name))) continue
+    const status = normalizeText(person?.status)
+    if (status === 'leave' || status === 'inactive' || status === 'offline') continue
+    candidates.push({
+      id,
+      name,
+      role: normalizeText(person?.position || person?.department),
+      load: workload.get(id) ?? workload.get(name) ?? 0,
+      preference: shiftPreferenceScore(person, shiftType),
+    })
+  }
+  if (!candidates.length) return null
+  candidates.sort((a, b) => (b.preference - a.preference) || (a.load - b.load) || a.name.localeCompare(b.name))
+  return candidates[0]
+}
+
+export function suggestRepair(warning, scheduleDays = [], staffList = []) {
+  if (!warning) return null
+  const days = Array.isArray(scheduleDays) ? scheduleDays : []
+  const targetKey = normalizeText(warning.staffId) || normalizeText(warning.staffName)
+  if (!days.length || !targetKey) return null
+
+  const matchByType = (preferredType) => {
+    for (let di = days.length - 1; di >= 0; di -= 1) {
+      const day = days[di]
+      if (warning.date && normalizeText(day.date) !== normalizeText(warning.date)) continue
+      const shifts = Array.isArray(day.shifts) ? day.shifts : []
+      for (let si = 0; si < shifts.length; si += 1) {
+        const shift = shifts[si]
+        if (staffKeyFromShift(shift) !== targetKey) continue
+        const type = normalizeText(shift.shiftType) || 'custom'
+        if (preferredType && type !== preferredType) continue
+        return { dayIndex: di, shiftIndex: si, shiftType: type }
+      }
+    }
+    return null
+  }
+
+  let hit = null
+  if (warning.rule === 'continuousEarlyLate') {
+    hit = matchByType('earlyLate') || matchByType(null)
+  } else if (warning.rule === 'sameShiftTypePerWeek') {
+    hit = matchByType(null)
+  }
+  if (!hit) return null
+
+  const workload = getWeeklyWorkload(days)
+  const pick = pickReplacement(targetKey, days[hit.dayIndex], staffList, workload, hit.shiftType)
+  if (!pick) return null
+
+  const day = days[hit.dayIndex]
+  const dayLabel = day.dayName || day.date || `第 ${hit.dayIndex + 1} 天`
+  const typeLabel = shiftTypeLabel(hit.shiftType)
+  const preferenceText = pick.preference ? '，标签匹配' : ''
+
+  return {
+    action: 'swap',
+    warningId: warning.id,
+    dayIndex: hit.dayIndex,
+    shiftIndex: hit.shiftIndex,
+    from: {
+      staffId: warning.staffId || '',
+      staffName: warning.staffName || '',
+    },
+    to: {
+      staffId: pick.id,
+      staffName: pick.name,
+      role: pick.role,
+    },
+    summary: `改派 ${pick.name}`,
+    detail: `${dayLabel} ${typeLabel} 建议改派给 ${pick.name}，本周已排 ${pick.load} 次${preferenceText}`,
+  }
+}
+
 export function scheduleWarningsToTasks(warnings = [], schedule = {}) {
   return (Array.isArray(warnings) ? warnings : [])
     .filter((warning) => warning.severity === 'danger' || warning.severity === 'warning')

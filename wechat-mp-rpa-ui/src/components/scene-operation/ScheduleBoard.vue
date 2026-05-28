@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { validateSchedule } from './scheduleUtils.js'
+import { validateSchedule, suggestRepair } from './scheduleUtils.js'
 
 const props = defineProps({
   modelValue: { type: Array, default: () => [] },
@@ -33,6 +33,7 @@ const staffOptions = computed(() =>
       roleTemplateId: String(item.roleTemplateId || '').trim(),
       directManager: String(item.directManager || '').trim(),
       coreResponsibilities: Array.isArray(item.coreResponsibilities) ? item.coreResponsibilities : [],
+      tags: Array.isArray(item.tags) ? item.tags.filter(Boolean) : [],
     }))
     .filter((item) => item.name),
 )
@@ -90,6 +91,19 @@ function cloneDays() {
 function emitDays(days) {
   emit('update:modelValue', days)
   emit('warnings-change', validateSchedule(days, props.staff))
+}
+
+function repairFor(warning) {
+  return suggestRepair(warning, props.modelValue, props.staff)
+}
+
+function applyRepair(suggestion) {
+  if (props.readonly || !suggestion) return
+  assignStaff(suggestion.dayIndex, suggestion.shiftIndex, {
+    id: suggestion.to?.staffId || '',
+    name: suggestion.to?.staffName || '',
+    role: suggestion.to?.role || '',
+  })
 }
 
 function warningsForShift(day, shift) {
@@ -348,6 +362,7 @@ const calendarColumns = computed(() => {
           >
             <strong>{{ person.name }}</strong>
             <span>{{ person.role || '待补充岗位' }}</span>
+            <em v-if="person.tags.length">{{ person.tags.slice(0, 2).join(' / ') }}</em>
           </button>
           <p v-if="!staffOptions.length" class="schedule-board__empty">
             先在运营工作里添加成员，也可以直接在矩阵单元格手动填写姓名。
@@ -361,13 +376,23 @@ const calendarColumns = computed(() => {
           <strong>{{ boardWarnings.length }}</strong>
         </summary>
         <div class="schedule-board__warning-list" aria-live="polite">
-          <p
+          <div
             v-for="warning in boardWarnings.slice(0, 6)"
             :key="warning.id || warning.message"
+            class="schedule-board__warning-row"
             :class="`is-${warning.severity || 'warning'}`"
           >
-            {{ warning.message }}
-          </p>
+            <p>{{ warning.message }}</p>
+            <button
+              v-if="!readonly && repairFor(warning)"
+              type="button"
+              class="schedule-board__repair-pill"
+              :title="repairFor(warning).detail"
+              @click="applyRepair(repairFor(warning))"
+            >
+              智能调班 · {{ repairFor(warning).summary }}
+            </button>
+          </div>
           <p v-if="!boardWarnings.length">当前排班规则正常。</p>
         </div>
       </details>
@@ -1097,7 +1122,8 @@ const calendarColumns = computed(() => {
 }
 
 .schedule-board__staff strong,
-.schedule-board__staff span {
+.schedule-board__staff span,
+.schedule-board__staff em {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1112,21 +1138,69 @@ const calendarColumns = computed(() => {
   font-size: 12px;
 }
 
+.schedule-board__staff em {
+  color: #0f9f6e;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 800;
+}
+
 .schedule-board__warning-list {
   display: grid;
   gap: 7px;
   padding: 0 12px 12px;
 }
 
-.schedule-board__warning-list p {
+.schedule-board__warning-list > p {
   margin: 0;
   color: #92400e;
   font-size: 12px;
   line-height: 1.5;
 }
 
-.schedule-board__warning-list p.is-danger {
+.schedule-board__warning-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.schedule-board__warning-row p {
+  flex: 1 1 220px;
+  margin: 0;
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.schedule-board__warning-row.is-danger p {
   color: #be123c;
+}
+
+.schedule-board__repair-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border: 1px solid rgba(14, 203, 129, 0.28);
+  border-radius: 999px;
+  background: rgba(14, 203, 129, 0.1);
+  color: #0f9f6e;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.schedule-board__repair-pill:hover {
+  background: rgba(14, 203, 129, 0.18);
+  transform: translateY(-1px);
+}
+
+.schedule-board__repair-pill:focus-visible {
+  outline: 2px solid #0ecb81;
+  outline-offset: 2px;
 }
 
 .schedule-board__quick-assign {

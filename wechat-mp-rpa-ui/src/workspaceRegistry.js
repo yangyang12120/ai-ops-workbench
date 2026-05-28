@@ -47,6 +47,14 @@ export const WORKSPACE_PAGES = {
       component: 'MediaTranscriber',
       subtitle: '批量处理音视频转写、字幕和内容摘录。',
     },
+    {
+      key: 'wechat-publish',
+      label: '公众号排版',
+      shortLabel: '排版',
+      icon: 'wechat-publish',
+      component: 'WechatPublishView',
+      subtitle: '把 Markdown 草稿转为可复制到公众号编辑器的排版 HTML。',
+    },
   ],
   operation: [
     {

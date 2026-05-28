@@ -84,6 +84,7 @@ const SopEngine = defineAsyncPage(() => import('./components/scene-operation/Sop
 const SopKanban = defineAsyncPage(() => import('./components/scene-operation/SopKanban.vue'))
 const DashboardOperation = defineAsyncPage(() => import('./components/scene-operation/DashboardOperation.vue'))
 const MediaTranscriber = defineAsyncPage(() => import('./components/scene-operation/MediaTranscriber.vue'))
+const WechatPublishView = defineAsyncPage(() => import('./components/WechatPublishView.vue'))
 
 const pageRegistry = {
   DashboardView,
@@ -95,6 +96,7 @@ const pageRegistry = {
   SopKanban,
   DashboardOperation,
   MediaTranscriber,
+  WechatPublishView,
 }
 
 const store = useAppStore()

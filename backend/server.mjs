@@ -7439,6 +7439,7 @@ function shapePrRecord(kind, payload, options = {}) {
     merged.strengths = normalizeStringArray(merged.strengths, []);
     merged.focusAreas = normalizeStringArray(merged.focusAreas, []);
     merged.capableModules = normalizeStringArray(merged.capableModules, []);
+    merged.tags = normalizeStringArray(merged.tags, []);
     merged.coreResponsibilities = normalizeStringArray(merged.coreResponsibilities, []);
     merged.compensationFactors = normalizeStringArray(merged.compensationFactors, []);
     merged.careerPath = normalizeStringArray(merged.careerPath, []);

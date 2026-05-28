@@ -159,6 +159,7 @@ const staffRoleTemplates = [
       '问题解决速度及能力',
     ],
     careerPath: ['监测专员', '监测分析师', '策略运营', '客户运营'],
+    tags: ['早班OK', '危机处置', '客户对接', '文档规范'],
   },
 ]
 
@@ -641,6 +642,7 @@ function createEmptyStaff() {
     strengths: [''],
     focusAreas: [''],
     capableModules: [''],
+    tags: [],
     coreResponsibilities: [''],
     compensationFactors: [''],
     careerPath: [''],
@@ -940,6 +942,7 @@ function normalizeStaffForDraft(staff = {}) {
   next.strengths = Array.isArray(next.strengths) && next.strengths.length ? next.strengths : ['']
   next.focusAreas = Array.isArray(next.focusAreas) && next.focusAreas.length ? next.focusAreas : ['']
   next.capableModules = Array.isArray(next.capableModules) && next.capableModules.length ? next.capableModules : ['']
+  next.tags = Array.isArray(next.tags) ? next.tags.map((tag) => String(tag || '').trim()).filter(Boolean) : []
   next.roleTemplateId = String(next.roleTemplateId || '').trim()
   next.directManager = String(next.directManager || '').trim()
   next.coreResponsibilities = Array.isArray(next.coreResponsibilities) && next.coreResponsibilities.length ? next.coreResponsibilities : ['']
@@ -1678,6 +1681,7 @@ function applyStaffRoleTemplate(templateId = SENTIMENT_MONITOR_ROLE_TEMPLATE_ID)
   drafts.staff.coreResponsibilities = [...template.coreResponsibilities]
   drafts.staff.compensationFactors = [...template.compensationFactors]
   drafts.staff.careerPath = [...template.careerPath]
+  drafts.staff.tags = [...(template.tags || [])]
   drafts.staff.trainingChecklist = createTrainingChecklist()
   drafts.staff.onboarding.proposedRole = drafts.staff.onboarding.proposedRole || template.label
   drafts.staff.onboarding.trainingStatus = drafts.staff.onboarding.trainingStatus || '新人培训中'
@@ -1869,6 +1873,7 @@ function normalizeStaffPayload() {
     strengths: normalizeTextList(draft.strengths, []),
     focusAreas: normalizeTextList(draft.focusAreas, []),
     capableModules: normalizeTextList(draft.capableModules, []),
+    tags: normalizeTextList(draft.tags, []),
     coreResponsibilities: normalizeTextList(draft.coreResponsibilities, []),
     compensationFactors: normalizeTextList(draft.compensationFactors, []),
     careerPath: normalizeTextList(draft.careerPath, []),
@@ -3629,6 +3634,39 @@ onMounted(() => {
                         <input v-model="drafts.staff.careerPath[index]" class="pr-input" type="text" placeholder="例如：监测分析师" />
                         <button type="button" class="pr-icon-btn" @click="removeListRow(drafts.staff, 'careerPath', index)">移除</button>
                       </div>
+                    </div>
+                  </article>
+                  <article class="pr-card-sub pr-card-sub--nested">
+                    <div class="pr-block__head pr-block__head--compact">
+                      <div>
+                        <h3>排班标签</h3>
+                        <p class="pr-block__hint">用于监测排班和智能调班匹配，例如班次偏好、专项能力、新人状态。</p>
+                      </div>
+                      <button type="button" class="pr-link-btn" @click="addListRow(drafts.staff, 'tags')">新增</button>
+                    </div>
+                    <div class="pr-repeater">
+                      <div v-for="(item, index) in drafts.staff.tags" :key="`staff-tag-${index}`" class="pr-inline-row">
+                        <input
+                          v-model="drafts.staff.tags[index]"
+                          class="pr-input"
+                          type="text"
+                          list="staff-tag-suggestions"
+                          placeholder="例如：早班OK、危机处置、客户对接、新人"
+                        />
+                        <button type="button" class="pr-icon-btn" @click="removeListRow(drafts.staff, 'tags', index)">移除</button>
+                      </div>
+                      <datalist id="staff-tag-suggestions">
+                        <option value="早班OK" />
+                        <option value="夜班OK" />
+                        <option value="危机处置" />
+                        <option value="客户对接" />
+                        <option value="数据敏感" />
+                        <option value="文档规范" />
+                        <option value="新人" />
+                        <option value="资深" />
+                        <option value="带教" />
+                        <option value="专项汇报" />
+                      </datalist>
                     </div>
                   </article>
                 </div>
