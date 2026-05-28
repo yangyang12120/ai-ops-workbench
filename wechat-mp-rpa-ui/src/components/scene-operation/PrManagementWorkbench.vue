@@ -1536,15 +1536,6 @@ const taskAreaSummary = computed(() =>
   })),
 )
 
-const currentTaskCount = computed(
-  () => taskAreaSummary.value.find((item) => item.key === activeTab.value)?.count || 0,
-)
-
-const taskHubTitle = computed(() => {
-  if (!isSingleTab.value) return '统一任务中枢'
-  return `${tabOptions.find((item) => item.key === activeTab.value)?.label || '当前板块'}待处理任务`
-})
-
 const taskSyncPayload = computed(() => ({
   activeTab: activeTab.value,
   areas: taskAreaSummary.value.map((item) => ({
@@ -2549,14 +2540,6 @@ function openReminder(reminder) {
   return selectStaff(reminder.targetId)
 }
 
-function openTaskBoard() {
-  saveOperationTaskSync({
-    ...taskSyncPayload.value,
-    updatedAt: new Date().toISOString(),
-  })
-  ws.setPage('kanban')
-}
-
 onMounted(() => {
   loadAllData()
 })
@@ -2719,29 +2702,6 @@ onMounted(() => {
         </button>
         <div v-if="!reminderCards.length" class="pr-reminders__empty">当前没有待处理提醒。</div>
       </div>
-    </section>
-
-    <section class="pr-task-hub glass-card hover-lift card-accent-top card-accent-info">
-      <div class="pr-task-hub__copy">
-        <p class="pr-section-kicker">Task Hub</p>
-        <h2>{{ taskHubTitle }}</h2>
-        <p class="pr-task-hub__text">
-          {{ isSingleTab
-            ? `当前板块还有 ${currentTaskCount} 项待处理，AI 推送和危机预警会同步进入任务看板。`
-            : '业务提醒、AI 推送和危机预警已统一并入任务看板，不再拆成独立提醒看板。' }}
-        </p>
-      </div>
-      <div class="pr-task-hub__chips">
-        <span
-          v-for="item in taskAreaSummary"
-          :key="item.key"
-          class="pr-task-hub__chip"
-          :class="{ 'is-active': item.key === activeTab, 'is-empty': !item.count }"
-        >
-          {{ item.label }} · {{ item.count }}
-        </span>
-      </div>
-      <button type="button" class="pr-button pr-button--primary" @click="openTaskBoard">打开任务看板</button>
     </section>
 
     <nav v-if="!isSingleTab" class="pr-tabs">
@@ -4218,69 +4178,6 @@ onMounted(() => {
   border-radius: 24px;
 }
 
-.pr-task-hub {
-  display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: center;
-  padding: 16px;
-  border-radius: 18px;
-  border: 1px solid rgba(15, 159, 110, 0.12);
-  background:
-    radial-gradient(circle at top right, rgba(15, 159, 110, 0.14), transparent 38%),
-    linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(240, 251, 247, 0.92));
-  box-shadow: 0 10px 26px rgba(15, 159, 110, 0.07);
-}
-.pr-task-hub.glass-card {
-  background:
-    radial-gradient(circle at top right, rgba(15, 159, 110, 0.14), transparent 38%),
-    linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(240, 251, 247, 0.92)) !important;
-  backdrop-filter: blur(16px) saturate(140%) !important;
-  -webkit-backdrop-filter: blur(16px) saturate(140%) !important;
-}
-
-.pr-task-hub__copy h2 {
-  margin: 4px 0 0;
-  font-size: 20px;
-  font-weight: 750;
-  letter-spacing: -0.02em;
-}
-
-.pr-task-hub__text {
-  margin-top: 7px;
-  font-size: 13px;
-  line-height: 1.7;
-  color: var(--text-secondary, #5e6673);
-}
-
-.pr-task-hub__chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.pr-task-hub__chip {
-  display: inline-flex;
-  align-items: center;
-  padding: 7px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  background: rgba(255, 255, 255, 0.82);
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text-secondary, #5e6673);
-}
-
-.pr-task-hub__chip.is-active {
-  border-color: rgba(15, 159, 110, 0.28);
-  color: #0f9f6e;
-  background: rgba(15, 159, 110, 0.1);
-}
-
-.pr-task-hub__chip.is-empty {
-  opacity: 0.56;
-}
-
 .pr-section-head,
 .pr-detail-head,
 .pr-block__head,
@@ -5608,7 +5505,6 @@ onMounted(() => {
 }
 
 @media (max-width: 1023px) {
-  .pr-task-hub,
   .pr-workbench__chart-row,
   .pr-workbench__hero,
   .pr-layout {
@@ -5651,7 +5547,6 @@ onMounted(() => {
     grid-template-columns: 1fr 1fr;
   }
 
-  .pr-task-hub,
   .pr-workbench__toolbar,
   .pr-detail-head,
   .pr-workbench__compact-head,
@@ -5660,7 +5555,6 @@ onMounted(() => {
     align-items: flex-start;
   }
 
-  .pr-task-hub,
   .pr-panel,
   .pr-reminders,
   .pr-workbench__compact-overview,

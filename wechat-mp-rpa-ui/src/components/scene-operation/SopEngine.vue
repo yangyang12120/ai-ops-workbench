@@ -2,7 +2,6 @@
 import { computed, onMounted, ref } from 'vue'
 import { useWorkspaceStore } from '../../stores/workspace.js'
 import { queueKanbanCards } from '../../services/operationTaskSync.js'
-import SopKanban from './SopKanban.vue'
 
 const AREA_LABELS = {
   products: '产品管理',
@@ -13,7 +12,6 @@ const AREA_LABELS = {
 }
 
 const ws = useWorkspaceStore()
-const viewMode = ref('list')
 const generating = ref(false)
 const uploadFeedback = ref('')
 const generateFeedback = ref('')
@@ -252,8 +250,7 @@ function importToKanban() {
     })),
     { source: 'sop' },
   )
-  generateFeedback.value = '已导入任务看板，可继续分配负责人和优先级'
-  ws.setPage('kanban')
+  generateFeedback.value = '已同步到任务看板，可在任务看板统一分配负责人和优先级'
 }
 
 onMounted(async () => {
@@ -268,7 +265,7 @@ onMounted(async () => {
       <div class="sop-engine__hero-copy">
         <p class="sop-engine__eyebrow">AI Workflow Engine</p>
         <h2>AI 流程引擎</h2>
-        <p>把上传文档、飞书资料和工作经验转成 SOP，再一键拆成任务看板。</p>
+        <p>把上传文档、飞书资料和工作经验转成 SOP，再拆成可执行任务，后续由任务看板统一调度。</p>
         <div class="sop-engine__chips">
           <span>AI 分析</span>
           <span>结构化流程</span>
@@ -296,17 +293,10 @@ onMounted(async () => {
             <strong>{{ sopStats.steps }}</strong>
           </article>
         </div>
-        <div class="sop-engine__switch">
-          <button :class="{ active: viewMode === 'list' }" @click="viewMode = 'list'">生成工作台</button>
-          <button :class="{ active: viewMode === 'kanban' }" @click="viewMode = 'kanban'">任务看板</button>
-        </div>
       </div>
     </header>
 
-    <SopKanban v-if="viewMode === 'kanban'" />
-
-    <template v-else>
-      <section class="sop-engine__generator glass-card hover-lift card-accent-top card-accent-info">
+    <section class="sop-engine__generator glass-card hover-lift card-accent-top card-accent-info">
         <div class="sop-engine__dropzone">
           <div class="sop-engine__drop-icon">SOP</div>
           <p class="sop-engine__eyebrow">Upload & Analyze</p>
@@ -372,9 +362,9 @@ onMounted(async () => {
             <div v-if="!availableFiles.length" class="sop-engine__empty">当前场景还没有可用文件。</div>
           </div>
         </div>
-      </section>
+    </section>
 
-      <section class="sop-engine__layout">
+    <section class="sop-engine__layout">
         <aside class="sop-engine__list">
           <div class="sop-engine__section-title">
             <p class="sop-engine__eyebrow">Library</p>
@@ -423,8 +413,7 @@ onMounted(async () => {
           </template>
           <div v-else class="sop-engine__empty">请选择一个 SOP 查看详情。</div>
         </main>
-      </section>
-    </template>
+    </section>
   </div>
 </template>
 

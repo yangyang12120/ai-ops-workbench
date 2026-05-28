@@ -31,6 +31,17 @@ const AREA_META = {
   manual: '手动任务',
 }
 
+const AREA_PAGE_MAP = {
+  products: 'products',
+  customers: 'customers',
+  monitoring: 'monitoring',
+  operations: 'operations',
+  crisis: 'dashboard',
+  ai: 'sop-engine',
+  sop: 'sop-engine',
+  manual: 'operations',
+}
+
 const SOURCE_META = {
   business: '业务同步',
   crisis: '危机雷达',
@@ -250,6 +261,9 @@ function acceptAiCards(nextCards) { addCardsToBoard(nextCards, 'ai') }
 defineExpose({ acceptAiCards })
 
 function sourceLabel(source) { return SOURCE_META[source] || '任务' }
+function pageForArea(area) { return AREA_PAGE_MAP[area] || 'dashboard' }
+function openArea(area) { ws.setPage(pageForArea(area)) }
+function openCardSource(card) { if (card) openArea(card.area) }
 function formatSyncTime(value) { if (!value) return '未同步'; const date = new Date(value); return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) }
 function changePriority(card, priority) { card.priority = normalizePriority(priority) }
 function changeOwner(card, owner) { card.owner = owner }
@@ -325,14 +339,21 @@ onBeforeUnmount(() => {
       <div class="sk__actions sk__command-actions">
         <button class="sk__btn sk__btn--light" @click="openImport">导入 SOP</button>
         <button class="sk__btn" @click="startAdd('todo')">新建任务</button>
-        <button class="sk__btn sk__btn--phase" @click="ws.setPage('dashboard')">查看态势</button>
       </div>
     </section>
 
     <div class="sk__filters sk__filters--sticky">
       <div class="sk__chips">
         <button class="sk__chip" :class="{ active: filterArea === 'all' }" @click="filterArea = 'all'">全部</button>
-        <button v-for="item in areaSummary" :key="item.key" class="sk__chip" :class="{ active: filterArea === item.key }" @click="filterArea = item.key">{{ item.label }} {{ item.count }}</button>
+        <button
+          v-for="item in areaSummary"
+          :key="item.key"
+          class="sk__chip"
+          :class="{ active: filterArea === item.key }"
+          @click="filterArea = item.key"
+        >
+          {{ item.label }} {{ item.count }}
+        </button>
       </div>
       <div class="sk__chips">
         <button class="sk__chip" :class="{ active: filterPriority === 'all' }" @click="filterPriority = 'all'">全部优先级</button>
@@ -350,6 +371,29 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </div>
+
+    <section class="sk__route-strip glass-card">
+      <div>
+        <p class="sk__eyebrow">Board Dispatch</p>
+        <h3>从任务看板跳转到对应板块处理</h3>
+      </div>
+      <div class="sk__route-actions">
+        <button
+          v-for="item in areaSummary.filter((area) => !['ai', 'crisis'].includes(area.key))"
+          :key="`route-${item.key}`"
+          type="button"
+          class="sk__route-btn"
+          @click="openArea(item.key)"
+        >
+          <span>{{ item.label }}</span>
+          <strong>{{ item.count }}</strong>
+        </button>
+        <button type="button" class="sk__route-btn" @click="ws.setPage('sop-engine')">
+          <span>SOP 流程</span>
+          <strong>去处理</strong>
+        </button>
+      </div>
+    </section>
 
     <section class="sk__analysis glass-card hover-lift card-accent-top card-accent-success">
       <div>
@@ -440,6 +484,9 @@ onBeforeUnmount(() => {
           </div>
           <h4>{{ card.title }}</h4>
           <p>{{ card.owner }}</p>
+          <button type="button" class="sk__source-link" @click.stop="openCardSource(card)">
+            去{{ card.areaLabel || '对应板块' }}处理
+          </button>
           <div v-if="expandedCardId === card.id" class="sk__expand" @click.stop>
             <div v-if="card.desc" class="sk__note">{{ card.desc }}</div>
             <select class="sk__input" :value="card.priority" @change="changePriority(card, $event.target.value)">
@@ -499,6 +546,7 @@ onBeforeUnmount(() => {
             <span :style="{ color: PRIORITY_META[card.priority]?.color }">{{ PRIORITY_META[card.priority]?.label || card.priority }}</span>
             <strong>{{ card.title }}</strong>
             <small>{{ card.areaLabel }} · {{ card.owner }}</small>
+            <em @click.stop="openCardSource(card)">去处理</em>
           </button>
           </template>
         </VirtualScroller>
@@ -542,7 +590,10 @@ onBeforeUnmount(() => {
               <span>{{ card.areaLabel }}</span>
               <span :style="{ color: PRIORITY_META[card.priority]?.color }">{{ PRIORITY_META[card.priority]?.label || card.priority }}</span>
               <span>{{ card.owner }}</span>
-              <span>{{ COLUMNS.find((item) => item.key === card.col)?.label || card.col }}</span>
+              <span>
+                {{ COLUMNS.find((item) => item.key === card.col)?.label || card.col }}
+                <b @click.stop="openCardSource(card)">去处理</b>
+              </span>
             </button>
           </template>
         </VirtualScroller>
@@ -780,6 +831,71 @@ onBeforeUnmount(() => {
 
 .sk__command--compact .sk__command-actions {
   margin-top: -2px;
+}
+
+.sk__route-strip {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.44fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid rgba(14, 203, 129, 0.14);
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 2% 0%, rgba(14, 203, 129, 0.12), transparent 30%),
+    rgba(255, 255, 255, 0.9);
+}
+
+.sk__route-strip h3 {
+  margin: 3px 0 0;
+  color: var(--text-primary, #1e2329);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.sk__route-actions {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sk__route-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 42px;
+  padding: 9px 11px;
+  border: 1px solid rgba(15, 159, 110, 0.14);
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(236, 253, 245, 0.86), rgba(255, 255, 255, 0.9));
+  color: var(--text-primary, #1e2329);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.sk__route-btn:hover {
+  border-color: rgba(14, 203, 129, 0.34);
+  box-shadow: 0 8px 18px rgba(14, 203, 129, 0.08);
+  transform: translateY(-1px);
+}
+
+.sk__route-btn span {
+  overflow: hidden;
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sk__route-btn strong {
+  flex: 0 0 auto;
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+  font-weight: 800;
 }
 
 /* ── Flex 工具行 ─────────────────────────────────────── */
@@ -1289,6 +1405,27 @@ onBeforeUnmount(() => {
   background-position: center;
 }
 
+.sk__source-link {
+  display: inline-flex;
+  width: fit-content;
+  margin-top: 8px;
+  padding: 4px 9px;
+  border: 1px solid rgba(15, 159, 110, 0.16);
+  border-radius: 999px;
+  background: rgba(236, 253, 245, 0.78);
+  color: #0f766e;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  transition: background 0.16s ease, transform 0.16s ease;
+}
+
+.sk__source-link:hover {
+  background: rgba(209, 250, 229, 0.92);
+  transform: translateY(-1px);
+}
+
 /* ── 展开区 ──────────────────────────────────────────── */
 .sk__expand {
   margin-top: 10px;
@@ -1468,6 +1605,18 @@ onBeforeUnmount(() => {
   font-weight: 500;
 }
 
+.sk__calendar-card em {
+  width: fit-content;
+  margin-top: 2px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(14, 203, 129, 0.1);
+  color: #0f766e;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 800;
+}
+
 .sk__table {
   display: grid;
   gap: 8px;
@@ -1516,6 +1665,18 @@ button.sk__table-row:hover {
 
 .sk__table-row span {
   min-width: 0;
+}
+
+.sk__table-row b {
+  display: inline-flex;
+  width: fit-content;
+  margin-top: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(14, 203, 129, 0.1);
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 800;
 }
 
 .sk__table-row strong,

@@ -56,10 +56,10 @@ const riskSegments = computed(() => [
 ])
 
 const compactFocusItems = computed(() => [
-  { label: '任务待办', value: operationStats.value.tasks, detail: '先进入任务中枢处理', page: 'kanban', tone: 'green' },
   { label: '客户续费', value: taskSnapshot.value.customers?.renewalRisk || taskSnapshot.value.customers?.trialEndingSoon || 0, detail: '续费风险 / 试用到期', page: 'customers', tone: 'blue' },
   { label: '监测预警', value: Number(taskSnapshot.value.monitoring?.warningCount || 0), detail: '核对本周监测排班', page: 'monitoring', tone: 'amber' },
   { label: '资料缺口', value: Number(taskSnapshot.value.products?.missingPrice || 0) + Number(taskSnapshot.value.products?.missingFunctions || 0), detail: '补齐报价和主功能', page: 'products', tone: 'rose' },
+  { label: '运营阻塞', value: Number(taskSnapshot.value.operations?.blockerCount || 0), detail: '人员状态 / 晋升复盘', page: 'operations', tone: 'green' },
 ])
 
 const radarNodes = computed(() => [
@@ -76,7 +76,6 @@ const phase3Highlights = [
 ]
 
 const commandCards = [
-  { page: 'kanban', title: '任务中枢', desc: 'AI、提醒与预警统一汇总', icon: 'M12 8v5l3 2m6-3a9 9 0 11-18 0 9 9 0 0118 0z', tone: 'green' },
   { page: 'products', title: '产品管理', desc: '产品、价格、主功能', icon: 'M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10', tone: 'blue' },
   { page: 'customers', title: '客户管理', desc: '续费意向和跟进记录', icon: 'M17 20h5v-2a3 3 0 00-5.356-1.857M9 20H4v-2a3 3 0 015.356-1.857M15 7a3 3 0 11-6 0 3 3 0 016 0z', tone: 'amber' },
   { page: 'monitoring', title: '监测排班', desc: '周表、节点与异常波动', icon: 'M3 13h2l2-6 4 12 3-9 2 3h5', tone: 'rose' },
@@ -97,7 +96,7 @@ const activityItems = computed(() => {
   }
   return [
     { label: '续费跟进池', detail: '客户 A / 客户 B 进入本周重点沟通', time: '09:30', icon: 'info', color: 'success' },
-    { label: '监测排班检查', detail: '本周监测排班已同步到任务看板', time: '10:15', icon: 'check', color: 'info' },
+    { label: '监测排班检查', detail: '本周监测排班已同步，等待值班复核', time: '10:15', icon: 'check', color: 'info' },
     { label: 'SOP 补齐', detail: '新增文件可转成流程草案', time: '11:20', icon: 'doc', color: 'warning' },
   ]
 })
@@ -129,9 +128,9 @@ onBeforeUnmount(() => {
             聚合客户跟进、监测排班、资料归档和 SOP 流程，先把今天要处理的运营事项收口。
           </p>
           <div class="dashboard-op__hero-actions">
-            <button class="btn-primary" @click="ws.setPage('kanban')">进入任务中枢</button>
-            <button class="btn-secondary" @click="ws.setPage('products')">查看业务管理</button>
+            <button class="btn-primary" @click="ws.setPage('products')">查看业务管理</button>
             <button class="btn-secondary" @click="ws.setPage('monitoring')">监测排班</button>
+            <button class="btn-secondary" @click="ws.setPage('customers')">客户跟进</button>
           </div>
         </div>
 
