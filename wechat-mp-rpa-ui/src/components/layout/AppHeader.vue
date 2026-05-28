@@ -6,11 +6,9 @@
  */
 
 import { useScrollElevation } from '../../composables/useScrollElevation.js'
-import { useWorkspaceStore } from '../../stores/workspace.js'
 
 defineEmits(['logout'])
 
-const ws = useWorkspaceStore()
 const { elevationClass, bindWindowScroll } = useScrollElevation()
 bindWindowScroll()
 </script>
@@ -27,12 +25,6 @@ bindWindowScroll()
             <span class="brand-pulse__ring brand-pulse__ring--2" />
           </span>
           <span class="app-header__brand-text">XY Workspace</span>
-        </div>
-        <div class="app-header__page">
-          <span class="app-header__crumb">{{ ws.sceneConfig.label }}</span>
-          <span class="app-header__crumb-divider">/</span>
-          <span class="app-header__crumb app-header__crumb--strong">{{ ws.activePageConfig.label }}</span>
-          <span class="app-header__subtitle">{{ ws.activePageConfig.subtitle || '个人智控中心' }}</span>
         </div>
       </div>
 
@@ -112,39 +104,6 @@ bindWindowScroll()
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--brand);
-}
-
-.app-header__page {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: max-content max-content minmax(0, max-content);
-  align-items: center;
-  column-gap: 6px;
-  row-gap: 1px;
-}
-
-.app-header__crumb,
-.app-header__crumb-divider {
-  color: var(--text-tertiary);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1;
-}
-
-.app-header__crumb--strong {
-  color: var(--text-primary);
-}
-
-.app-header__subtitle {
-  grid-column: 1 / -1;
-  min-width: 0;
-  max-width: 520px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-tertiary);
-  font-size: 12px;
-  line-height: 1.3;
 }
 
 /* ── 品牌脉冲光圈 ── */
@@ -228,11 +187,6 @@ body.scene-operation .app-header__brand-pulse-core {
   background: var(--color-success);
   box-shadow: 0 0 8px rgba(14, 203, 129, 0.5);
 }
-body.scene-operation .app-header__crumb--strong,
-body.scene-operation .app-header__subtitle {
-  color: #2b3139;
-  font-weight: 500;
-}
 body.scene-operation .app-header__logout {
   color: var(--text-secondary);
   border-color: rgba(0, 0, 0, 0.1);
@@ -242,19 +196,6 @@ body.scene-operation .app-header__logout:hover {
   color: var(--text-primary);
   background: rgba(0, 0, 0, 0.04);
   border-color: rgba(0, 0, 0, 0.15);
-}
-
-@media (max-width: 900px) {
-  .app-header__subtitle,
-  .app-header__crumb,
-  .app-header__crumb-divider {
-    display: none;
-  }
-
-  .app-header__page {
-    display: none;
-  }
-
 }
 
 @media (max-width: 640px) {

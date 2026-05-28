@@ -13,15 +13,15 @@
             <rect width="36" height="36" rx="10" fill="rgba(255,255,255,0.12)" />
             <path d="M9 18.5L15 24L27 12" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
-          <span>Content Ops</span>
+          <span>{{ selectedScene === 'operation' ? 'PR Ops' : 'Content Ops' }}</span>
         </div>
 
         <Transition name="lv-hero-text" mode="out-in">
           <div class="lv__hero-text lv__anim lv__anim--1" :key="selectedScene">
             <template v-if="selectedScene === 'operation'">
-              <span class="lv__scene-chip">公关工作台</span>
-              <h1>舆情公关<br /><em>智能工作台</em></h1>
-              <p>客户、舆情、SOP 与任务闭环集中处理。</p>
+              <span class="lv__scene-chip">公关运营台</span>
+              <h1>舆情公关<br /><em>运营工作台</em></h1>
+              <p>客户跟进、监测排班、资料归档和 SOP 流程集中处理。</p>
             </template>
             <template v-else>
               <span class="lv__scene-chip">内容创作台</span>
@@ -49,7 +49,7 @@
               :class="{ 'lv__scene-tab--active': selectedScene === 'operation' }"
               @click="switchScene('operation')"
             >
-              舆情公关
+              舆情公关运营
             </button>
             <button
               type="button"
@@ -64,10 +64,10 @@
         </div>
 
         <div class="lv__form-head">
-          <h2>{{ selectedScene === 'operation' ? '进入公关工作台' : '进入创作工作台' }}</h2>
+          <h2>{{ selectedScene === 'operation' ? '进入公关运营工作台' : '进入创作工作台' }}</h2>
           <Transition name="lv-head-desc" mode="out-in">
             <p :key="selectedScene">
-              {{ selectedScene === 'operation' ? '继续处理客户、任务与运营协同' : '继续处理选题、素材与发布节奏' }}
+              {{ selectedScene === 'operation' ? '继续处理客户跟进、监测排班与资料闭环' : '继续处理选题、素材与发布节奏' }}
             </p>
           </Transition>
         </div>
@@ -160,7 +160,7 @@
           </button>
         </form>
 
-        <p class="lv__footer">XY Workspace · 内容运营工作台</p>
+        <p class="lv__footer">XY Workspace · 舆情公关运营</p>
       </div>
     </div>
   </div>
@@ -260,11 +260,11 @@ async function handleLogin() {
 
 /* ═══════════════════════════════════════════════════════
    场景主题色系统
-   operation (舆情公关) = 绿色
+   operation (舆情公关运营) = 绿色
    investment (新媒体运营) = 暖白 + 琥珀 + 青绿
 ═══════════════════════════════════════════════════════ */
 
-/* ── 舆情公关 (绿色) ── */
+/* ── 舆情公关运营 (绿色) ── */
 .lv--operation .lv__hero {
   background: linear-gradient(140deg, #052b1b 0%, #0d3d28 50%, #effaf4 180%);
 }
@@ -421,12 +421,12 @@ async function handleLogin() {
 }
 
 .lv__hero-text h1 {
-  font-size: clamp(42px, 5.2vw, 72px);
+  font-size: clamp(36px, 4.4vw, 58px);
   font-weight: 700;
   color: #fff;
   margin: 0 0 14px;
-  line-height: 1.02;
-  letter-spacing: -2.2px;
+  line-height: 1.06;
+  letter-spacing: -1.6px;
 }
 .lv__hero-text h1 em { font-style: normal; }
 .lv__hero-text p {

@@ -59,11 +59,11 @@ export const WORKSPACE_PAGES = {
     },
     {
       key: 'dashboard',
-      label: '3D 态势舱',
-      shortLabel: '态势',
+      label: '运营总览',
+      shortLabel: '总览',
       icon: 'dashboard',
       component: 'DashboardOperation',
-      subtitle: '扫描舆情风险、业务变化和运营阻塞的指挥面板。',
+      subtitle: '任务、客户、监测排班和资料缺口的日常总览。',
     },
     {
       key: 'products',
@@ -140,8 +140,8 @@ export const SCENE_REGISTRY = {
   },
   operation: {
     key: 'operation',
-    label: '舆情公关',
-    eyebrow: 'PR Command',
+    label: '舆情公关运营',
+    eyebrow: 'PR Ops',
     accentClass: 'scene-green',
     sidebarComponents: ['CrisisRadar', 'SopEngine', 'TrainingVault'],
     nav: WORKSPACE_PAGES.operation,

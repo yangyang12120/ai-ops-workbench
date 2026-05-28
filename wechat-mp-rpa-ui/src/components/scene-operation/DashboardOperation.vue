@@ -121,12 +121,12 @@ onBeforeUnmount(() => {
       <div class="dashboard-op__hero-grid dashboard-op__hero-grid--compact">
         <div class="dashboard-op__hero-copy">
           <div class="dashboard-op__phase-label">
-            <span>高密度工作台</span>
-            <b>任务 / 客户 / 监测排班 / SOP 首屏可操作</b>
+            <span>公关运营台</span>
+            <b>任务 / 客户 / 排班 / SOP</b>
           </div>
-          <h1>{{ greeting }}，舆情公关工作台</h1>
+          <h1>{{ greeting }}，公关运营工作台</h1>
           <p>
-            先处理任务、续费、监测排班和流程缺口；3D 态势放到下方用于复盘判断，不挡住日常操作。
+            聚合客户跟进、监测排班、资料归档和 SOP 流程，先把今天要处理的运营事项收口。
           </p>
           <div class="dashboard-op__hero-actions">
             <button class="btn-primary" @click="ws.setPage('kanban')">进入任务中枢</button>
@@ -355,11 +355,11 @@ onBeforeUnmount(() => {
 }
 
 .dashboard-op__hero-grid--compact .dashboard-op__hero-copy h1 {
-  max-width: 540px;
+  max-width: 500px;
   margin-top: 8px;
-  font-size: clamp(26px, 3vw, 40px);
-  line-height: 1.02;
-  letter-spacing: -0.055em;
+  font-size: clamp(24px, 2.6vw, 34px);
+  line-height: 1.12;
+  letter-spacing: -0.04em;
 }
 
 .dashboard-op__hero-copy p:not(.kicker) {
