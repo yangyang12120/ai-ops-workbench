@@ -21,6 +21,18 @@ const sentimentMonitorDutyHints = [
   { label: '交办', text: '落实上级交办并留痕' },
 ]
 
+const shiftTypeOptions = [
+  { value: 'earlyLate', label: '早晚班' },
+  { value: 'day', label: '白班' },
+  { value: 'custom', label: '自定义' },
+]
+
+const shiftTimePresets = [
+  { label: '早晚', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00' },
+  { label: '白班', shiftType: 'day', time: '09:00-18:00' },
+  { label: '自定义', shiftType: 'custom', time: '' },
+]
+
 const selectedStaffKey = ref('')
 
 const staffOptions = computed(() =>
@@ -172,6 +184,29 @@ function updateDay(dayIndex, key, value) {
   if (!days[dayIndex]) return
   days[dayIndex][key] = value
   emitDays(days)
+}
+
+function updateShiftRow(shiftIndex, updater) {
+  if (props.readonly) return
+  const days = cloneDays()
+  days.forEach((day) => {
+    const shift = day?.shifts?.[shiftIndex]
+    if (shift) updater(shift)
+  })
+  emitDays(days)
+}
+
+function setShiftRowField(shiftIndex, key, value) {
+  updateShiftRow(shiftIndex, (shift) => {
+    shift[key] = value
+  })
+}
+
+function applyShiftTimePreset(shiftIndex, preset) {
+  updateShiftRow(shiftIndex, (shift) => {
+    shift.shiftType = preset.shiftType
+    shift.time = preset.time
+  })
 }
 
 function assignStaff(dayIndex, shiftIndex, staff) {
@@ -555,8 +590,43 @@ const calendarColumns = computed(() => {
                   −
                 </button>
               </div>
-              <span>{{ shiftTypeLabel(shiftRows[shiftIndex]?.shiftType) }}</span>
-              <small>{{ shiftRows[shiftIndex]?.time || '待设置时段' }}</small>
+              <template v-if="!readonly">
+                <input
+                  class="schedule-board__shift-input"
+                  type="text"
+                  :value="shiftRows[shiftIndex]?.name || ''"
+                  placeholder="班次名称"
+                  @input="setShiftRowField(shiftIndex, 'name', $event.target.value)"
+                />
+                <select
+                  class="schedule-board__shift-input"
+                  :value="shiftRows[shiftIndex]?.shiftType || 'custom'"
+                  @change="setShiftRowField(shiftIndex, 'shiftType', $event.target.value)"
+                >
+                  <option v-for="item in shiftTypeOptions" :key="item.value" :value="item.value">{{ item.label }}</option>
+                </select>
+                <input
+                  class="schedule-board__shift-input"
+                  type="text"
+                  :value="shiftRows[shiftIndex]?.time || ''"
+                  placeholder="例如 13:00-17:00"
+                  @input="setShiftRowField(shiftIndex, 'time', $event.target.value)"
+                />
+                <div class="schedule-board__shift-presets" aria-label="班次时段快捷设置">
+                  <button
+                    v-for="preset in shiftTimePresets"
+                    :key="`${shiftIndex}-${preset.label}`"
+                    type="button"
+                    @click="applyShiftTimePreset(shiftIndex, preset)"
+                  >
+                    {{ preset.label }}
+                  </button>
+                </div>
+              </template>
+              <template v-else>
+                <span>{{ shiftTypeLabel(shiftRows[shiftIndex]?.shiftType) }}</span>
+                <small>{{ shiftRows[shiftIndex]?.time || '待设置时段' }}</small>
+              </template>
             </th>
             <td
               v-for="(day, dayIndex) in modelValue"
@@ -1305,8 +1375,8 @@ const calendarColumns = computed(() => {
   position: sticky;
   left: 0;
   z-index: 3;
-  width: 124px;
-  min-width: 124px;
+  width: 156px;
+  min-width: 156px;
   background: rgba(248, 250, 252, 0.97) !important;
   box-shadow: 8px 0 18px rgba(15, 23, 42, 0.04);
 }
@@ -1354,6 +1424,59 @@ const calendarColumns = computed(() => {
   font-size: 12px;
   font-weight: 500;
   line-height: 1.45;
+}
+
+.schedule-board__shift-input {
+  width: 100%;
+  min-height: 28px;
+  margin-top: 6px;
+  padding: 5px 8px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--text-primary, #1e2329);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  outline: none;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+}
+
+.schedule-board__shift-input::placeholder {
+  color: rgba(94, 102, 115, 0.72);
+}
+
+.schedule-board__shift-input:focus {
+  border-color: rgba(14, 203, 129, 0.52);
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(14, 203, 129, 0.1);
+}
+
+.schedule-board__shift-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 7px;
+}
+
+.schedule-board__shift-presets button {
+  flex: 1 1 auto;
+  min-width: 42px;
+  border: 1px solid rgba(15, 159, 110, 0.16);
+  border-radius: 999px;
+  background: rgba(236, 253, 245, 0.86);
+  color: #0f9f6e;
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 4px 6px;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+
+.schedule-board__shift-presets button:hover {
+  border-color: rgba(14, 203, 129, 0.38);
+  background: rgba(209, 250, 229, 0.96);
+  transform: translateY(-1px);
 }
 
 .schedule-board__cell {
