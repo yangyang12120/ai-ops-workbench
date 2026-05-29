@@ -4,9 +4,12 @@
     "siteRuntime": "single-site",
     "loginSceneSelection": true,
     "frontendDistTracked": false,
+    "primaryActiveScope": "new-media",
+    "scopeCommitPolicy": "Split new-media, pr-ops, and shared-runtime changes into separate commits whenever possible.",
     "notes": [
       "The website remains one deployable frontend with login scene selection.",
       "Project scopes are used to keep commits and pushes focused.",
+      "Codex currently owns the new-media operations board as the primary workstream.",
       "Shared files may be changed with either project, but should be mentioned in the commit message."
     ]
   },
