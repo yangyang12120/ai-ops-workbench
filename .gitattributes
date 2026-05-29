@@ -1,4 +1,8 @@
 /.gitattributes text eol=lf
+/.gitignore text eol=lf
+*.md text eol=lf
+*.ps1 text eol=lf
+*.json text eol=lf
 
 skills/**/*.md text eol=lf
 skills/**/*.py text eol=lf

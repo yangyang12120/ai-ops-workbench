@@ -31,14 +31,25 @@ The current Vite build writes output to:
 wechat-mp-rpa-ui\dist
 ```
 
-For this project, frontend delivery is git-first:
+For this project, frontend delivery is Cloudflare-first:
 
-1. Run `npm run build` from `wechat-mp-rpa-ui`.
-2. Confirm `dist/` is visible in `git status`.
-3. Commit source changes and generated `dist/` together when the latest build should be stored in the repository.
-4. Mirror the same `dist/` to `\\192.168.0.26\www\wechat-mp-rpa\frontend\dist` when the shared/public deployment needs to stay current.
+1. Commit source changes only.
+2. Do not commit `wechat-mp-rpa-ui\dist`.
+3. Let Cloudflare build and publish the frontend from Git.
+4. Use backend deployment only when backend source changes.
 
 Do not hand-edit files inside `dist/`; always regenerate them from source.
+
+## Project scope checks
+
+The website remains one frontend with login scene selection, but work should be committed by project scope:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File ..\scripts\check-project-scope.ps1 -Scope new-media
+powershell -ExecutionPolicy Bypass -File ..\scripts\check-project-scope.ps1 -Scope pr-ops
+```
+
+Use `-Scope all` only for deliberate shared shell, auth, layout, backend, Cloudflare, or tooling changes.
 
 ## Project files
 

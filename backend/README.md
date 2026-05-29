@@ -41,6 +41,23 @@ The dependency list is:
 backend\package.json
 ```
 
+## Project scope checks
+
+The backend is shared by both website scenes, but feature work should still be scoped:
+
+- New Media changes usually touch `openai-article.mjs`, `topic-templates.mjs`, `wechat-crawler.mjs`, or `wechat-publisher.mjs`.
+- PR Operations changes usually touch PR data APIs in `server.mjs` and `pr-management` data files.
+- Auth, AI gateway, upload, file archive, and runtime deployment changes are shared.
+
+Before pushing a scoped backend change:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File ..\scripts\check-project-scope.ps1 -Scope new-media
+powershell -ExecutionPolicy Bypass -File ..\scripts\check-project-scope.ps1 -Scope pr-ops
+```
+
+Use `-Scope all` only for deliberate shared-runtime work.
+
 ## Recommended server flow
 
 After pulling the repo:
