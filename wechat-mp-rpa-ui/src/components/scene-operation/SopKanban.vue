@@ -179,10 +179,54 @@ const boardAnalysis = computed(() => {
   const nextActions = [...pendingCards.value]
     .sort((a, b) => (PRIORITY_META[b.priority]?.weight || 0) - (PRIORITY_META[a.priority]?.weight || 0))
     .slice(0, 4)
+  const primaryAction = nextActions[0] || null
+  const primaryArea = primaryAction
+    ? ranking.find((item) => item.key === primaryAction.area)
+    : ranking[0]
+  const highPriorityCount = pendingCards.value.filter((card) => ['urgent', 'high'].includes(card.priority)).length
+  const actionMetrics = [
+    {
+      key: 'risk',
+      label: '风险事项',
+      value: highPriorityCount,
+      hint: highPriorityCount ? '紧急 / 高优待处理' : '暂无高优风险',
+      tone: highPriorityCount ? 'rose' : 'green',
+    },
+    {
+      key: 'pending',
+      label: '待办任务',
+      value: pendingCards.value.length,
+      hint: '未完成任务总数',
+      tone: 'amber',
+    },
+    {
+      key: 'gap',
+      label: '资料缺口',
+      value: dataGaps.length,
+      hint: dataGaps[0] || '业务资料状态较完整',
+      tone: dataGaps.length ? 'blue' : 'green',
+    },
+  ]
+  const actionSteps = nextActions.slice(0, 3).map((card, index) => ({
+    id: card.id,
+    index: index + 1,
+    card,
+    title: card.title,
+    areaLabel: card.areaLabel || AREA_META[card.area] || '任务',
+    owner: card.owner || '待分配',
+    priorityLabel: PRIORITY_META[card.priority]?.label || card.priority,
+  }))
 
   return {
-    headline: ranking[0] ? `优先推进 ${ranking[0].label}` : '当前任务压力平稳',
-    summary: businessPayload.value?.summaryText || (ranking[0] ? ranking[0].reason : '当前没有待处理任务，可以继续完善业务资料与 SOP。'),
+    headline: '今日先处理什么',
+    summary: '已按危机预警、监测排班、客户跟进、资料缺口排序，建议先处理下面的动作。',
+    primaryAction,
+    primaryReason: primaryAction
+      ? (primaryAction.desc || primaryArea?.reason || `这项任务属于 ${primaryAction.areaLabel || primaryArea?.label || '当前重点'}，优先处理可推动闭环。`)
+      : '当前没有待处理任务，可以继续完善业务资料与 SOP。',
+    primaryPriorityLabel: primaryAction ? (PRIORITY_META[primaryAction.priority]?.label || primaryAction.priority) : '',
+    actionMetrics,
+    actionSteps,
     ranking,
     nextActions,
     dataGaps,
@@ -264,6 +308,13 @@ function sourceLabel(source) { return SOURCE_META[source] || '任务' }
 function pageForArea(area) { return AREA_PAGE_MAP[area] || 'dashboard' }
 function openArea(area) { ws.setPage(pageForArea(area)) }
 function openCardSource(card) { if (card) openArea(card.area) }
+function focusActionCard(card) {
+  if (!card) return
+  filterArea.value = AREA_META[card.area] ? card.area : 'all'
+  filterPriority.value = PRIORITY_META[card.priority] ? card.priority : 'all'
+  viewMode.value = 'board'
+  expandedCardId.value = card.id
+}
 function formatSyncTime(value) { if (!value) return '未同步'; const date = new Date(value); return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) }
 function changePriority(card, priority) { card.priority = normalizePriority(priority) }
 function changeOwner(card, owner) { card.owner = owner }
@@ -395,43 +446,91 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <section class="sk__analysis glass-card hover-lift card-accent-top card-accent-success">
-      <div>
-        <p class="sk__eyebrow">AI Priority Analysis</p>
-        <h3>{{ boardAnalysis.headline }}</h3>
-        <p>{{ boardAnalysis.summary }}</p>
+    <section class="sk__today-action glass-card card-accent-top card-accent-success">
+      <div class="sk__today-head">
+        <div>
+          <p class="sk__eyebrow">运营动作建议</p>
+          <h3>{{ boardAnalysis.headline }}</h3>
+          <p>{{ boardAnalysis.summary }}</p>
+        </div>
+        <div class="sk__meta">
+          <span>最近同步 {{ formatSyncTime(latestSyncAt) }}</span>
+          <span>AI 推送 {{ areaSummary.find((item) => item.key === 'ai')?.count || 0 }}</span>
+          <span>危机预警 {{ areaSummary.find((item) => item.key === 'crisis')?.count || 0 }}</span>
+        </div>
       </div>
-      <div class="sk__meta">
-        <span>最近同步 {{ formatSyncTime(latestSyncAt) }}</span>
-        <span>AI {{ areaSummary.find((item) => item.key === 'ai')?.count || 0 }}</span>
-        <span>危机 {{ areaSummary.find((item) => item.key === 'crisis')?.count || 0 }}</span>
-      </div>
-      <div class="sk__analysis-grid">
-        <article class="sk__panel glass-inset glass-inset-hover">
-          <h4>版块优先级</h4>
-          <button v-for="item in boardAnalysis.ranking" :key="item.key" class="sk__rank" @click="filterArea = item.key">
-            <strong>P{{ boardAnalysis.ranking.indexOf(item) + 1 }} {{ item.label }}</strong>
-            <span>{{ item.reason }}</span>
-          </button>
-        </article>
-        <article class="sk__panel glass-inset glass-inset-hover">
-          <h4>下一步建议</h4>
-          <div v-for="card in boardAnalysis.nextActions" :key="card.id" class="sk__note">
-            <strong>{{ card.title }}</strong>
-            <span>{{ card.areaLabel }} · {{ card.owner }}</span>
+
+      <div class="sk__today-grid">
+        <article class="sk__today-main">
+          <span class="sk__today-label">先处理</span>
+          <h4>{{ boardAnalysis.primaryAction?.title || '当前任务压力平稳' }}</h4>
+          <p>{{ boardAnalysis.primaryReason }}</p>
+          <div v-if="boardAnalysis.primaryAction" class="sk__today-tags">
+            <span>{{ boardAnalysis.primaryAction.areaLabel }}</span>
+            <span>{{ boardAnalysis.primaryPriorityLabel }}</span>
+            <span>{{ boardAnalysis.primaryAction.owner }}</span>
+          </div>
+          <div v-if="boardAnalysis.primaryAction" class="sk__today-actions">
+            <button class="sk__btn" @click="focusActionCard(boardAnalysis.primaryAction)">筛选此任务</button>
+            <button class="sk__btn sk__btn--light" @click="openCardSource(boardAnalysis.primaryAction)">
+              进入{{ boardAnalysis.primaryAction.areaLabel }}
+            </button>
           </div>
         </article>
-        <article class="sk__panel glass-inset glass-inset-hover">
-          <h4>数据缺口</h4>
-          <div v-for="item in boardAnalysis.dataGaps" :key="item" class="sk__note">{{ item }}</div>
-          <div v-if="!boardAnalysis.dataGaps.length" class="sk__note">当前业务数据较完整。</div>
-        </article>
-        <article class="sk__panel glass-inset glass-inset-hover">
-          <h4>强化能力</h4>
-          <div v-for="item in [...boardAnalysis.automationIdeas, ...boardAnalysis.highlights]" :key="item" class="sk__note">{{ item }}</div>
-          <div v-if="![...boardAnalysis.automationIdeas, ...boardAnalysis.highlights].length" class="sk__note">后续可继续接入更多自动提醒。</div>
-        </article>
+
+        <div class="sk__today-side">
+          <article
+            v-for="metric in boardAnalysis.actionMetrics"
+            :key="metric.key"
+            class="sk__today-metric"
+            :class="`sk__today-metric--${metric.tone}`"
+          >
+            <span>{{ metric.label }}</span>
+            <strong>{{ metric.value }}</strong>
+            <small>{{ metric.hint }}</small>
+          </article>
+        </div>
       </div>
+
+      <div class="sk__today-steps">
+        <div class="sk__today-steps-head">
+          <strong>下一步动作</strong>
+          <span>保留 1-3 条，先处理能推动闭环的任务。</span>
+        </div>
+        <button
+          v-for="step in boardAnalysis.actionSteps"
+          :key="step.id"
+          type="button"
+          class="sk__today-step"
+          @click="focusActionCard(step.card)"
+        >
+          <span class="sk__today-step-index">{{ step.index }}</span>
+          <span class="sk__today-step-copy">
+            <strong>{{ step.title }}</strong>
+            <small>{{ step.areaLabel }} · {{ step.priorityLabel }} · {{ step.owner }}</small>
+          </span>
+        </button>
+        <div v-if="!boardAnalysis.actionSteps.length" class="sk__today-empty">
+          当前没有待处理任务，可以继续整理 SOP、客户资料和监测档案。
+        </div>
+      </div>
+
+      <details class="sk__today-details">
+        <summary>查看数据缺口与辅助建议</summary>
+        <div class="sk__today-details-grid">
+          <div>
+            <strong>数据缺口</strong>
+            <p v-for="item in boardAnalysis.dataGaps" :key="item">{{ item }}</p>
+            <p v-if="!boardAnalysis.dataGaps.length">当前业务数据较完整。</p>
+          </div>
+          <div>
+            <strong>可顺带优化</strong>
+            <p v-for="item in [...boardAnalysis.automationIdeas, ...boardAnalysis.highlights]" :key="item">{{ item }}</p>
+            <p v-if="![...boardAnalysis.automationIdeas, ...boardAnalysis.highlights].length">后续可继续接入更多自动提醒。</p>
+          </div>
+        </div>
+      </details>
+
       <div v-if="boardAnalysis.scheduleRecommendations.length" class="sk__schedule-recs">
         <div class="sk__schedule-recs-head">
           <strong>监测排班规则建议</strong>
@@ -917,13 +1016,13 @@ onBeforeUnmount(() => {
   letter-spacing: -0.3px;
 }
 .sk__header p,
-.sk__analysis p,
+.sk__today-action p,
 .sk__card p {
   margin: 4px 0 0;
   font-size: var(--text-sm, 12px);
   color: var(--text-secondary, #5e6673);
 }
-.sk__analysis h3 { margin: 0; font-size: var(--text-lg, 16px); font-weight: 700; color: var(--text-primary, #1e2329); }
+.sk__today-action h3 { margin: 0; font-size: var(--text-xl, 18px); font-weight: 700; color: var(--text-primary, #1e2329); }
 .sk__card h4 { margin: 4px 0 2px; font-size: var(--text-md, 14px); font-weight: 600; color: var(--text-primary, #1e2329); line-height: 1.45; }
 .sk__panel h4 { margin: 0 0 4px; font-size: var(--text-xs, 11px); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary, #5e6673); }
 .sk__modal h3 { margin: 0; font-size: var(--text-lg, 16px); font-weight: 700; color: var(--text-primary, #1e2329); }
@@ -1041,6 +1140,291 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   padding: 2px 8px;
   font-weight: 500;
+}
+
+/* ── 今日行动建议 ───────────────────────────────────── */
+.sk__today-action {
+  position: relative;
+  overflow: hidden;
+  padding: 18px;
+  border: 1px solid rgba(14, 203, 129, 0.14);
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 4px 22px rgba(15, 23, 42, 0.055);
+}
+
+.sk__today-action.glass-card {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(248, 253, 251, 0.94)) !important;
+  backdrop-filter: blur(14px) saturate(130%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(130%) !important;
+}
+
+.sk__today-action::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(14, 203, 129, 0.09), transparent 30%),
+    linear-gradient(rgba(14, 203, 129, 0.04) 1px, transparent 1px);
+  background-size: auto, 28px 28px;
+  mask-image: linear-gradient(90deg, #000, transparent 78%);
+  pointer-events: none;
+}
+
+.sk__today-head,
+.sk__today-grid,
+.sk__today-steps,
+.sk__today-details {
+  position: relative;
+  z-index: 1;
+}
+
+.sk__today-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.sk__today-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.8fr) minmax(0, 1.2fr);
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.sk__today-main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid rgba(14, 203, 129, 0.18);
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(236, 253, 245, 0.88), rgba(255, 255, 255, 0.96));
+  box-shadow: inset 4px 0 0 rgba(14, 203, 129, 0.82);
+}
+
+.sk__today-label {
+  width: fit-content;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(14, 203, 129, 0.12);
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.sk__today-main h4 {
+  margin: 0;
+  color: var(--text-primary, #1e2329);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.sk__today-main p {
+  margin: 0;
+  color: var(--text-secondary, #5e6673);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.sk__today-tags,
+.sk__today-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sk__today-tags span {
+  padding: 4px 8px;
+  border: 1px solid rgba(14, 203, 129, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.78);
+  color: var(--text-secondary, #5e6673);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.sk__today-actions {
+  margin-top: auto;
+}
+
+.sk__today-side {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.sk__today-metric {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+}
+
+.sk__today-metric span,
+.sk__today-metric strong,
+.sk__today-metric small {
+  display: block;
+}
+
+.sk__today-metric span {
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.sk__today-metric strong {
+  margin-top: 8px;
+  color: var(--text-primary, #1e2329);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.sk__today-metric small {
+  margin-top: 8px;
+  color: var(--text-tertiary, #848e9c);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.sk__today-metric--rose { border-color: rgba(220, 38, 38, 0.16); background: rgba(254, 242, 242, 0.9); }
+.sk__today-metric--amber { border-color: rgba(245, 158, 11, 0.18); background: rgba(255, 251, 235, 0.92); }
+.sk__today-metric--blue { border-color: rgba(37, 99, 235, 0.14); background: rgba(239, 246, 255, 0.92); }
+.sk__today-metric--green { border-color: rgba(14, 203, 129, 0.16); background: rgba(236, 253, 245, 0.9); }
+
+.sk__today-steps {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.sk__today-steps-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sk__today-steps-head strong {
+  color: var(--text-primary, #1e2329);
+  font-size: 14px;
+}
+
+.sk__today-steps-head span {
+  color: var(--text-tertiary, #848e9c);
+  font-size: 12px;
+}
+
+.sk__today-step {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.86);
+  text-align: left;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.sk__today-step:hover {
+  transform: translateY(-1px);
+  border-color: rgba(14, 203, 129, 0.24);
+  box-shadow: 0 6px 16px rgba(14, 203, 129, 0.08);
+}
+
+.sk__today-step-index {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border-radius: 50%;
+  background: #0ecb81;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.sk__today-step-copy {
+  min-width: 0;
+}
+
+.sk__today-step-copy strong,
+.sk__today-step-copy small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sk__today-step-copy strong {
+  color: var(--text-primary, #1e2329);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.sk__today-step-copy small {
+  margin-top: 2px;
+  color: var(--text-tertiary, #848e9c);
+  font-size: 12px;
+}
+
+.sk__today-empty {
+  padding: 12px;
+  border: 1px dashed rgba(14, 203, 129, 0.24);
+  border-radius: 12px;
+  background: rgba(236, 253, 245, 0.5);
+  color: var(--text-secondary, #5e6673);
+  font-size: 13px;
+}
+
+.sk__today-details {
+  margin-top: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.sk__today-details summary {
+  cursor: pointer;
+  padding: 10px 12px;
+  color: var(--text-secondary, #5e6673);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.sk__today-details-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 0 12px 12px;
+}
+
+.sk__today-details-grid div {
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(248, 250, 252, 0.88);
+}
+
+.sk__today-details-grid strong {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--text-primary, #1e2329);
+  font-size: 13px;
+}
+
+.sk__today-details-grid p {
+  margin: 4px 0 0;
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+  line-height: 1.55;
 }
 
 .sk__analysis-grid {
@@ -1732,6 +2116,16 @@ button.sk__table-row:hover {
   .sk__analysis-grid,
   .sk__board,
   .sk__calendar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sk__today-head,
+  .sk__today-grid {
+    grid-template-columns: 1fr;
+  }
+  .sk__today-head {
+    display: grid;
+  }
+  .sk__today-side {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
   .sk__command--compact,
   .sk__command-metrics--compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sk__table-row {
@@ -1747,6 +2141,21 @@ button.sk__table-row:hover {
   .sk__analysis-grid,
   .sk__board,
   .sk__calendar { grid-template-columns: 1fr; }
+  .sk__today-action {
+    padding: 14px;
+    border-radius: 16px;
+  }
+  .sk__today-side,
+  .sk__today-details-grid {
+    grid-template-columns: 1fr;
+  }
+  .sk__today-steps-head {
+    display: grid;
+    gap: 4px;
+  }
+  .sk__today-actions > * {
+    flex: 1;
+  }
   .sk__command {
     padding: 18px;
     border-radius: 22px;

@@ -33,6 +33,7 @@ The PR scene should feel like a calm command center for crisis response: informa
 4. Preserve existing data flow and API contracts. UI refactors must not change backend payloads unless requested.
 5. Check responsive behavior at desktop, tablet, and mobile widths.
 6. Run at least `npm run build` from `wechat-mp-rpa-ui` after code changes when dependencies are available.
+7. Before delivery, run `scripts/check-project-scope.ps1 -Scope pr-ops`, commit with a `pr-ops:` message, and push to `origin master` unless the user explicitly asks for local-only work.
 
 ## Layout Rules
 
@@ -66,7 +67,18 @@ The PR scene should feel like a calm command center for crisis response: informa
 - There is no nested-card pileup that makes boundaries unclear.
 - Section labels are readable without oversized hero typography.
 - Empty/loading/error states are still visible and understandable.
-- Build passes and no unrelated files are changed.
+- Build passes, `pr-ops` scope check passes, no unrelated files are changed, and the commit has been pushed or the user has been told exactly why it was not pushed.
+
+## Delivery Closure Rule
+
+For PR/public-opinion operations work, "done" means the loop is closed, not only that code was edited:
+
+1. Re-read `projects/pr-ops/README.md` when the task touches PR scope or when project ownership is unclear.
+2. Verify with `npm run build` for frontend changes and `git diff --check`.
+3. Run `powershell -ExecutionPolicy Bypass -File scripts/check-project-scope.ps1 -Scope pr-ops`.
+4. Stage only PR/shared files with `scripts/stage-project-scope.ps1 -Scope pr-ops` or explicit file paths.
+5. Commit and push to `origin master` if the user expects deployment.
+6. If the task exposed a repeatable mistake or workflow gap, update this skill or a project memory before the final response.
 
 ## ScheduleBoard view-switch pattern (added 2026-05-21)
 
@@ -198,4 +210,3 @@ http.interceptors.request.use((config) => {
 **为什么是清掉而不是逃逸**：Bearer token 协议本来就要求 ASCII（base64 / JWT），含非 ASCII 字符 = token 已经损坏（手动改、第三方扩展注入、跨标签页同步异常），逃逸只是带病发请求，后端也解码不出来。生产端（LoginModal/LoginView 的 `tokenStorage.set`）建议同步加同款校验，从源头拦截。
 
 **诊断路径**：遇到 ByteString 错误先 Grep 全 src/ `setRequestHeader|new Headers|Content-Disposition|X-File-Name|X-Filename` 排除显眼嫌疑（自定义 header 塞中文文件名），最后落到 axios/fetch 拦截器的运行时变量注入点。
-
