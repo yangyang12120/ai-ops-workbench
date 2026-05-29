@@ -56,12 +56,23 @@ export const useAppStore = defineStore('app', () => {
   const batchSequence = ref(0)
 
   const composeForm = ref({
+    contentType: 'hot-commentary',
     theme: '',
     audience: '',
     tone: '',
     length: '',
     angle: '',
     notes: '',
+    sourceRequirement: '',
+    factRequirement: '',
+    riskLevel: 'medium',
+    needsLatestNews: false,
+    needsFundamentalFramework: false,
+    generateLayoutReady: true,
+    commodity: '',
+    commodityTimeRange: 'today',
+    commodityStyle: 'quick',
+    commodityUseCase: 'wechat-long',
     autoGenerateCover: true,
   })
 
@@ -75,7 +86,7 @@ export const useAppStore = defineStore('app', () => {
   })
 
   const gptImagePrompt = ref('')
-  const packageResult = ref({ theme: '', model: '', keywords: [] })
+  const packageResult = ref({ theme: '', model: '', keywords: [], contentType: '', researchBrief: null })
 
   const activeTask = computed(() => serverState.value?.activeTask ?? serverState.value?.task ?? null)
   const isRunning = computed(() => activeTask.value?.status === 'running')

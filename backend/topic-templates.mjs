@@ -1,5 +1,41 @@
 export const topicTemplates = [
   {
+    id: "commodity-fundamental-brief",
+    name: "期货品种基本面解读",
+    summary: "适合纯碱、玻璃、螺纹钢、铁矿石、豆粕、原油、黄金等品种的公众号解读。",
+    audience: "财经内容读者、产业客户、交易复盘用户",
+    tone: "专业、克制、事实和观点分开",
+    length: "1200-1800 字",
+    angle: "先给一句话结论，再拆最新新闻、供需、库存、价格结构和风险",
+    notes:
+      "必须结合最新资料；明确区分事实、推断和观点；不得给买卖建议、目标价或仓位建议；结尾加入“仅为信息整理与研究框架，不构成投资建议”。",
+    themePlaceholder: "例如：纯碱今天为什么波动加大",
+  },
+  {
+    id: "ai-update-explainer",
+    name: "AI 更新解读",
+    summary: "适合模型更新、AI 产品变化、工具工作流和行业影响解释。",
+    audience: "AI 工具用户、运营人、创作者",
+    tone: "通俗、具体、重视落地",
+    length: "1000-1500 字",
+    angle: "解释变化是什么，再讲对普通用户、运营人或创作者有什么用",
+    notes:
+      "避免泛泛介绍，重点写清楚影响、使用场景、和同类工具差异，并给出 3 个可继续写的标题方向。",
+    themePlaceholder: "例如：某个 AI 工具更新后，对运营人有什么用",
+  },
+  {
+    id: "github-hot-project",
+    name: "GitHub 热门项目解读",
+    summary: "适合 GitHub Trending、AI 工具项目、开发者效率工具的公众号拆解。",
+    audience: "开发者、AI 工具爱好者、效率工具用户",
+    tone: "实用、克制、有上手路径",
+    length: "1000-1600 字",
+    angle: "项目是什么、解决什么问题、谁适合用、怎么快速上手、潜在坑点",
+    notes:
+      "如果缺少项目链接或 README 信息，必须提醒需要补充资料；不要编造 stars、license 或安装命令。",
+    themePlaceholder: "例如：这个 GitHub 热门项目解决了什么问题",
+  },
+  {
     id: "market-daily",
     name: "市场复盘快评",
     summary: "适合日更盘面、热点轮动、期货与宏观市场点评。",

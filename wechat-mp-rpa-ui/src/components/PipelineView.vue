@@ -45,13 +45,52 @@
       <GlassCard class="!p-6 hover-lift card-accent-top" id="composeStudio">
         <p class="kicker">Compose</p>
         <h2 class="section-title mb-1">选题策划台</h2>
-        <p class="section-copy mb-4">定义主题、受众、语气和角度，固定文本接口。</p>
+        <p class="section-copy mb-4">先确认内容类型，再固定资料要求、事实边界和写作角度。</p>
 
         <form @submit.prevent="doCompose" class="space-y-3">
+          <div class="content-type-grid">
+            <button
+              v-for="type in contentTypes"
+              :key="type.id"
+              type="button"
+              class="content-type-card"
+              :class="{ 'content-type-card--active': store.composeForm.contentType === type.id }"
+              @click="selectContentType(type)"
+            >
+              <span>{{ type.label }}</span>
+              <strong>{{ type.title }}</strong>
+              <small>{{ type.description }}</small>
+            </button>
+          </div>
+
           <div class="grid grid-cols-2 gap-3">
+            <template v-if="isCommodityAnalysis">
+              <label>
+                <span class="field-label">期货品种</span>
+                <input v-model="store.composeForm.commodity" type="text" class="glass-input" placeholder="例如：纯碱 / 玻璃 / 螺纹钢" />
+              </label>
+              <label>
+                <span class="field-label">时间范围</span>
+                <select v-model="store.composeForm.commodityTimeRange" class="glass-input">
+                  <option v-for="item in commodityTimeRanges" :key="item.value" :value="item.value">{{ item.label }}</option>
+                </select>
+              </label>
+              <label>
+                <span class="field-label">内容风格</span>
+                <select v-model="store.composeForm.commodityStyle" class="glass-input">
+                  <option v-for="item in commodityStyles" :key="item.value" :value="item.value">{{ item.label }}</option>
+                </select>
+              </label>
+              <label>
+                <span class="field-label">文章用途</span>
+                <select v-model="store.composeForm.commodityUseCase" class="glass-input">
+                  <option v-for="item in commodityUseCases" :key="item.value" :value="item.value">{{ item.label }}</option>
+                </select>
+              </label>
+            </template>
             <label class="col-span-2">
               <span class="field-label">主题</span>
-              <input v-model="store.composeForm.theme" type="text" class="glass-input" placeholder="例如：今日期货市场为什么不是全面转空" />
+              <input v-model="store.composeForm.theme" type="text" class="glass-input" :placeholder="selectedContentType.themePlaceholder" />
             </label>
             <label>
               <span class="field-label">受众</span>
@@ -72,6 +111,55 @@
             <label class="col-span-2">
               <span class="field-label">补充备注</span>
               <textarea v-model="store.composeForm.notes" class="glass-input resize-none h-14" placeholder="补充希望强调的数据、风险提示、风格禁忌等。" />
+            </label>
+          </div>
+
+          <div class="research-options-grid">
+            <label>
+              <span class="field-label">资料来源</span>
+              <select v-model="store.composeForm.sourceRequirement" class="glass-input">
+                <option value="">按内容类型自动判断</option>
+                <option value="latest-news">必须结合最新新闻</option>
+                <option value="provided-materials">优先使用已给资料</option>
+                <option value="framework-only">只生成研究框架</option>
+              </select>
+            </label>
+            <label>
+              <span class="field-label">事实要求</span>
+              <select v-model="store.composeForm.factRequirement" class="glass-input">
+                <option value="">标准核验</option>
+                <option value="strict">严格区分事实/推断/观点</option>
+                <option value="source-cited">尽量列出来源链接</option>
+              </select>
+            </label>
+            <label>
+              <span class="field-label">风险级别</span>
+              <select v-model="store.composeForm.riskLevel" class="glass-input">
+                <option value="low">低：常规内容</option>
+                <option value="medium">中：涉及判断</option>
+                <option value="high">高：财经/交易/政策</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="compose-switch-row">
+            <label class="inline-flex items-center gap-2.5 cursor-pointer select-none group">
+              <div class="relative w-9 h-5 rounded-full transition-colors duration-200" :class="store.composeForm.needsLatestNews ? 'bg-cyan-500' : 'bg-slate-700'" @click="store.composeForm.needsLatestNews = !store.composeForm.needsLatestNews">
+                <div class="absolute top-0.5 w-4 h-4 bg-white rounded-full shadow-sm transition-transform duration-200" :class="store.composeForm.needsLatestNews ? 'translate-x-4' : 'translate-x-0.5'" />
+              </div>
+              <span class="text-sm text-secondary">抓取最新新闻资料</span>
+            </label>
+            <label class="inline-flex items-center gap-2.5 cursor-pointer select-none group">
+              <div class="relative w-9 h-5 rounded-full transition-colors duration-200" :class="store.composeForm.needsFundamentalFramework ? 'bg-cyan-500' : 'bg-slate-700'" @click="store.composeForm.needsFundamentalFramework = !store.composeForm.needsFundamentalFramework">
+                <div class="absolute top-0.5 w-4 h-4 bg-white rounded-full shadow-sm transition-transform duration-200" :class="store.composeForm.needsFundamentalFramework ? 'translate-x-4' : 'translate-x-0.5'" />
+              </div>
+              <span class="text-sm text-secondary">加入基本面框架</span>
+            </label>
+            <label class="inline-flex items-center gap-2.5 cursor-pointer select-none group">
+              <div class="relative w-9 h-5 rounded-full transition-colors duration-200" :class="store.composeForm.generateLayoutReady ? 'bg-cyan-500' : 'bg-slate-700'" @click="store.composeForm.generateLayoutReady = !store.composeForm.generateLayoutReady">
+                <div class="absolute top-0.5 w-4 h-4 bg-white rounded-full shadow-sm transition-transform duration-200" :class="store.composeForm.generateLayoutReady ? 'translate-x-4' : 'translate-x-0.5'" />
+              </div>
+              <span class="text-sm text-secondary">输出排版友好草稿</span>
             </label>
           </div>
 
@@ -103,12 +191,13 @@
           </div>
 
           <div class="flex justify-end">
-            <button type="submit" class="btn-primary px-5" :disabled="composeBusy">
+            <p v-if="composeMessage" class="compose-feedback" :class="{ 'compose-feedback--error': composeError }">{{ composeMessage }}</p>
+            <button type="submit" class="btn-primary px-5" :disabled="composeBusy || !canCompose">
               <span v-if="composeBusy" class="flex items-center gap-2">
                 <svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
                 生成中…
               </span>
-              <span v-else>生成当前主题</span>
+              <span v-else>{{ isCommodityAnalysis ? '生成品种解读' : '生成当前主题' }}</span>
             </button>
           </div>
         </form>
@@ -153,10 +242,14 @@
         <GlassCard class="!p-5 hover-lift">
           <p class="kicker">Package</p>
           <h2 class="section-title text-base mb-3">生成结果摘要</h2>
-          <div class="grid grid-cols-2 gap-2 mb-3">
+          <div class="grid grid-cols-3 gap-2 mb-3">
             <div class="glass-inset p-3 rounded-xl">
               <p class="text-xs mb-1 text-tertiary">主题</p>
               <p class="text-sm font-semibold text-white truncate">{{ store.packageResult.theme || '未记录' }}</p>
+            </div>
+            <div class="glass-inset p-3 rounded-xl">
+              <p class="text-xs mb-1 text-tertiary">类型</p>
+              <p class="text-sm font-semibold text-white truncate">{{ packageContentTypeLabel }}</p>
             </div>
             <div class="glass-inset p-3 rounded-xl">
               <p class="text-xs mb-1 text-tertiary">模型</p>
@@ -169,6 +262,13 @@
               <span v-for="kw in store.packageResult.keywords" :key="kw" class="text-xs rounded-full px-2.5 py-0.5" style="background: var(--brand-dim); color: var(--brand); border: 1px solid var(--brand-border);">{{ kw }}</span>
               <span v-if="!store.packageResult.keywords.length" class="text-xs text-disabled">-</span>
             </div>
+          </div>
+          <div v-if="store.packageResult.researchBrief?.sources?.length" class="research-brief-box">
+            <p class="text-xs mb-2 text-tertiary">最新资料</p>
+            <article v-for="source in store.packageResult.researchBrief.sources.slice(0, 3)" :key="source.url || source.title" class="research-source-row">
+              <a :href="source.url" target="_blank" rel="noreferrer">{{ source.title }}</a>
+              <span>{{ source.provider || 'news' }}</span>
+            </article>
           </div>
         </GlassCard>
       </div>
@@ -262,6 +362,8 @@
             <textarea v-model="store.publishForm.content" class="glass-input resize-none h-40 font-mono text-xs" placeholder="支持直接粘贴正文。" />
           </label>
           <div class="flex justify-end">
+            <button type="button" class="btn-ghost px-4 mr-2" :disabled="!store.publishForm.content" @click="copyDraftToClipboard">复制 Markdown</button>
+            <button type="button" class="btn-secondary px-4 mr-2" :disabled="!store.publishForm.content" @click="fillPublishFromPackage">标记为排版草稿</button>
             <button type="submit" class="btn-primary px-5" :disabled="publishBusy">
               <span v-if="publishBusy" class="flex items-center gap-2">
                 <svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
@@ -333,14 +435,167 @@ const composeBusy = ref(false)
 const publishBusy = ref(false)
 const loginLoading = ref(false)
 const batchThemesText = ref('')
+const composeMessage = ref('')
+const composeError = ref(false)
 
 const statusMap = { pending: '待处理', running: '进行中', done: '已完成', failed: '失败' }
+
+const contentTypes = [
+  {
+    id: 'hot-commentary',
+    label: '热点',
+    title: '热点快评',
+    description: '当天事件、行业趋势、突发议题，快速成稿。',
+    themePlaceholder: '例如：今天这个热点为什么值得普通人关注',
+    defaults: {
+      audience: '公众号读者、短视频财经用户',
+      tone: '判断先行、清晰、有传播感',
+      length: '900-1300 字',
+      angle: '先给一句话观点，再拆事件和影响',
+      sourceRequirement: 'latest-news',
+      factRequirement: 'source-cited',
+      riskLevel: 'medium',
+      needsLatestNews: true,
+      needsFundamentalFramework: false,
+    },
+  },
+  {
+    id: 'ai-explainer',
+    label: 'AI',
+    title: 'AI 更新解读',
+    description: '模型、产品、工具和工作流变化的解释型文章。',
+    themePlaceholder: '例如：某个 AI 工具更新后，对运营人有什么用',
+    defaults: {
+      audience: 'AI 工具用户、运营人、创作者',
+      tone: '通俗、具体、重视落地',
+      length: '1000-1500 字',
+      angle: '解释变化是什么，再讲能怎么用',
+      sourceRequirement: 'latest-news',
+      factRequirement: 'strict',
+      riskLevel: 'low',
+      needsLatestNews: true,
+      needsFundamentalFramework: false,
+    },
+  },
+  {
+    id: 'github-project',
+    label: 'Git',
+    title: 'GitHub 项目解读',
+    description: '开源项目、AI 工具、开发效率项目的上手拆解。',
+    themePlaceholder: '例如：这个 GitHub 热门项目解决了什么问题',
+    defaults: {
+      audience: '开发者、AI 工具爱好者、效率工具用户',
+      tone: '实用、克制、有上手路径',
+      length: '1000-1600 字',
+      angle: '项目是什么、适合谁、怎么快速上手',
+      sourceRequirement: 'provided-materials',
+      factRequirement: 'source-cited',
+      riskLevel: 'low',
+      needsLatestNews: false,
+      needsFundamentalFramework: false,
+    },
+  },
+  {
+    id: 'commodity-analysis',
+    label: '期货',
+    title: '期货品种解读',
+    description: '结合最新消息与基本面框架，生成公众号草稿。',
+    themePlaceholder: '例如：纯碱今天为什么波动加大',
+    defaults: {
+      audience: '财经内容读者、产业客户、交易复盘用户',
+      tone: '专业、克制、事实和观点分开',
+      length: '1200-1800 字',
+      angle: '先给结论，再拆新闻、供需、库存、价格结构和风险',
+      sourceRequirement: 'latest-news',
+      factRequirement: 'strict',
+      riskLevel: 'high',
+      needsLatestNews: true,
+      needsFundamentalFramework: true,
+    },
+  },
+]
+
+const commodityTimeRanges = [
+  { value: 'today', label: '今日' },
+  { value: 'last-3-days', label: '近 3 天' },
+  { value: 'last-7-days', label: '近 7 天' },
+  { value: 'this-week', label: '本周' },
+]
+
+const commodityStyles = [
+  { value: 'quick', label: '快评' },
+  { value: 'deep', label: '深度' },
+  { value: 'beginner', label: '小白解释' },
+  { value: 'trading-review', label: '交易复盘' },
+]
+
+const commodityUseCases = [
+  { value: 'wechat-long', label: '公众号长文' },
+  { value: 'short-video-script', label: '短视频口播' },
+  { value: 'xiaohongshu-note', label: '小红书笔记' },
+]
+
+const selectedContentType = computed(() =>
+  contentTypes.find(item => item.id === store.composeForm.contentType) ?? contentTypes[0]
+)
+const isCommodityAnalysis = computed(() => store.composeForm.contentType === 'commodity-analysis')
+const canCompose = computed(() =>
+  isCommodityAnalysis.value
+    ? Boolean(store.composeForm.commodity.trim())
+    : Boolean(store.composeForm.theme.trim())
+)
+const packageContentTypeLabel = computed(() => {
+  const typeId = store.packageResult.contentType || store.composeForm.contentType
+  return contentTypes.find(item => item.id === typeId)?.title || '未记录'
+})
 
 const batchStats = computed(() => [
   { label: '待处理', value: store.batchPendingCount },
   { label: '进行中', value: store.batchRunningCount },
   { label: '已完成', value: store.batchDoneCount },
 ])
+
+function selectContentType(type) {
+  if (!type) return
+  store.composeForm.contentType = type.id
+  Object.entries(type.defaults || {}).forEach(([key, value]) => {
+    store.composeForm[key] = value
+  })
+  if (type.id === 'commodity-analysis') {
+    store.composeForm.commodity ||= ''
+    store.composeForm.commodityTimeRange ||= 'today'
+    store.composeForm.commodityStyle ||= 'quick'
+    store.composeForm.commodityUseCase ||= 'wechat-long'
+  }
+}
+
+function buildComposeBody(themeOverride) {
+  return {
+    contentType: store.composeForm.contentType,
+    theme: themeOverride || store.composeForm.theme,
+    audience: store.composeForm.audience,
+    tone: store.composeForm.tone,
+    length: store.composeForm.length,
+    angle: store.composeForm.angle,
+    notes: store.composeForm.notes,
+    sourceRequirement: store.composeForm.sourceRequirement,
+    factRequirement: store.composeForm.factRequirement,
+    riskLevel: store.composeForm.riskLevel,
+    needsLatestNews: store.composeForm.needsLatestNews,
+    needsFundamentalFramework: store.composeForm.needsFundamentalFramework,
+    generateLayoutReady: store.composeForm.generateLayoutReady,
+    commodity: store.composeForm.commodity,
+    commodityTimeRange: store.composeForm.commodityTimeRange,
+    commodityStyle: store.composeForm.commodityStyle,
+    commodityUseCase: store.composeForm.commodityUseCase,
+    autoGenerateCover: store.composeForm.autoGenerateCover,
+    openaiBaseUrl: store.settings.openaiBaseUrl,
+    openaiModel: store.settings.openaiModel || 'gpt-5.4',
+    imageProvider: 'gpt',
+    // Backend keeps this compatibility field while the UI has moved to GPT image naming.
+    geminiAspectRatio: store.settings.gptImageAspectRatio,
+  }
+}
 
 function onContentFile(e) {
   const file = e.target.files?.[0]
@@ -356,29 +611,55 @@ async function doLogin() {
   finally { loginLoading.value = false }
 }
 async function doCompose() {
+  composeMessage.value = ''
+  composeError.value = false
   composeBusy.value = true
   try {
-    const body = {
-      theme: store.composeForm.theme, audience: store.composeForm.audience,
-      tone: store.composeForm.tone, length: store.composeForm.length,
-      angle: store.composeForm.angle, notes: store.composeForm.notes,
-      autoGenerateCover: store.composeForm.autoGenerateCover,
-      imageProvider: 'gpt',
-      // Backend keeps this compatibility field while the UI has moved to GPT image naming.
-      geminiAspectRatio: store.settings.gptImageAspectRatio,
-    }
+    const body = buildComposeBody()
     const res = await fetch('/api/compose', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     const data = await res.json()
-    if (data.ok) {
-      if (data.title) store.publishForm.title = data.title
-      if (data.content) store.publishForm.content = data.content
-      if (data.digest) store.publishForm.digest = data.digest
-      if (data.geminiPrompt) store.gptImagePrompt = data.geminiPrompt
-      if (data.theme) store.packageResult.theme = data.theme
-      if (data.model) store.packageResult.model = data.model
-      if (data.keywords) store.packageResult.keywords = data.keywords
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || '生成失败')
     }
-  } finally { composeBusy.value = false }
+
+    const article = data.article || data
+    if (article.title) store.publishForm.title = article.title
+    if (article.markdown || data.content) store.publishForm.content = article.markdown || data.content
+    if (article.digest || data.digest) store.publishForm.digest = article.digest || data.digest
+    if (article.coverPrompt || data.geminiPrompt) store.gptImagePrompt = article.coverPrompt || data.geminiPrompt
+    store.packageResult.theme = article.sourceTheme || data.theme || body.theme
+    store.packageResult.model = article.model || data.model || ''
+    store.packageResult.keywords = article.keywords || data.keywords || []
+    store.packageResult.contentType = article.contentType || data.contentType || body.contentType
+    store.packageResult.researchBrief = article.researchBrief || data.researchBrief || null
+    composeMessage.value = store.packageResult.researchBrief?.sources?.length
+      ? `已生成，并带入 ${store.packageResult.researchBrief.sources.length} 条最新资料`
+      : '已生成草稿并回填到发布区'
+  } catch (err) {
+    composeError.value = true
+    composeMessage.value = err.message || '生成失败'
+  } finally {
+    composeBusy.value = false
+  }
+}
+
+async function copyDraftToClipboard() {
+  if (!store.publishForm.content) return
+  try {
+    await navigator.clipboard.writeText(store.publishForm.content)
+    composeMessage.value = '正文 Markdown 已复制'
+    composeError.value = false
+  } catch {
+    composeMessage.value = '复制失败，请手动选中正文'
+    composeError.value = true
+  }
+}
+
+function fillPublishFromPackage() {
+  if (!store.publishForm.content) return
+  store.publishForm.contentType = 'markdown'
+  composeMessage.value = '已作为 Markdown 草稿保留，可继续排版或提交'
+  composeError.value = false
 }
 
 async function doPublish() {
@@ -392,7 +673,15 @@ async function doPublish() {
 
 function enqueueBatch() {
   const lines = batchThemesText.value.split('\n').map(s => s.trim()).filter(Boolean)
-  for (const theme of lines) { store.batchQueue.push({ id: ++store.batchSequence, theme, status: 'pending', message: '' }) }
+  for (const theme of lines) {
+    store.batchQueue.push({
+      id: ++store.batchSequence,
+      theme,
+      status: 'pending',
+      message: '',
+      contentType: store.composeForm.contentType,
+    })
+  }
   batchThemesText.value = ''
 }
 
@@ -405,18 +694,18 @@ async function runBatch() {
     if (store.batchStopRequested) break
     item.status = 'running'
     try {
-      const body = {
-        theme: item.theme,
-        imageProvider: 'gpt',
-        // Backend compatibility: compose still accepts the legacy aspect-ratio key.
-        geminiAspectRatio: store.settings.gptImageAspectRatio,
-        autoGenerateCover: store.composeForm.autoGenerateCover,
-      }
-      const res = await fetch('/api/compose', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      const res = await fetch('/api/compose', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(buildComposeBody(item.theme)),
+      })
       const data = await res.json()
-      item.status = data.ok ? 'done' : 'failed'
-      item.message = data.error || ''
-    } catch (err) { item.status = 'failed'; item.message = err.message }
+      item.status = res.ok && data.ok ? 'done' : 'failed'
+      item.message = data.error || data.article?.title || ''
+    } catch (err) {
+      item.status = 'failed'
+      item.message = err.message
+    }
   }
   store.batchRunning = false
 }
@@ -426,6 +715,9 @@ function clearBatch() { store.batchQueue.splice(0) }
 
 function applyTemplate(tpl) {
   store.activeTemplateId = tpl.id
+  if (tpl.id === 'commodity-fundamental-brief') selectContentType(contentTypes.find(item => item.id === 'commodity-analysis'))
+  if (tpl.id === 'ai-update-explainer') selectContentType(contentTypes.find(item => item.id === 'ai-explainer'))
+  if (tpl.id === 'github-hot-project') selectContentType(contentTypes.find(item => item.id === 'github-project'))
   if (tpl.audience) store.composeForm.audience = tpl.audience
   if (tpl.tone) store.composeForm.tone = tpl.tone
   if (tpl.length) store.composeForm.length = tpl.length
@@ -450,6 +742,107 @@ function formatTime(ts) {
 .pipeline__sidebar { display: flex; flex-direction: column; gap: 16px; }
 .pipeline__main   { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .pipeline__right  { display: flex; flex-direction: column; gap: 16px; }
+
+.content-type-grid,
+.research-options-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.content-type-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 13px;
+  text-align: left;
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(255,255,255,0.88), rgba(255,248,229,0.58));
+  color: var(--text-secondary);
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.content-type-card:hover,
+.content-type-card--active {
+  transform: translateY(-1px);
+  border-color: rgba(245, 158, 11, 0.55);
+  box-shadow: 0 14px 34px rgba(245, 158, 11, 0.14);
+}
+
+.content-type-card span {
+  width: max-content;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(6, 182, 212, 0.12);
+  color: #0891b2;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.content-type-card strong {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 900;
+}
+
+.content-type-card small {
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.compose-switch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid rgba(6, 182, 212, 0.18);
+  border-radius: 18px;
+  background: rgba(236, 254, 255, 0.58);
+}
+
+.compose-feedback {
+  margin-right: auto;
+  align-self: center;
+  color: #047857;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.compose-feedback--error {
+  color: #be123c;
+}
+
+.research-brief-box {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.research-source-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px dashed rgba(148, 163, 184, 0.24);
+  font-size: 12px;
+}
+
+.research-source-row a {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.research-source-row span {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+}
 
 .pipeline-config-grid {
   display: grid;
@@ -500,6 +893,10 @@ function formatTime(ts) {
     grid-template-columns: 1fr 1fr;
     gap: 16px;
   }
+  .content-type-grid,
+  .research-options-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   /* 侧栏内的 GlassCard 横排展示 */
   .pipeline__sidebar > *,
   .pipeline__right > * {
@@ -527,6 +924,10 @@ function formatTime(ts) {
     grid-template-columns: 1fr;
   }
   .pipeline-config-grid {
+    grid-template-columns: 1fr;
+  }
+  .content-type-grid,
+  .research-options-grid {
     grid-template-columns: 1fr;
   }
   /* 按钮组换行 */

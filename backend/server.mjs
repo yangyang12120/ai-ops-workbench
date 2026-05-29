@@ -283,6 +283,25 @@ function sanitizeName(value) {
     .slice(0, 80);
 }
 
+function normalizeContentType(value) {
+  const raw = String(value ?? "").trim();
+  const allowed = new Set([
+    "hot-commentary",
+    "ai-explainer",
+    "github-project",
+    "commodity-analysis",
+    "tutorial",
+    "interview",
+    "general",
+  ]);
+  return allowed.has(raw) ? raw : "general";
+}
+
+function normalizeEnum(value, allowed, fallback = "") {
+  const raw = String(value ?? "").trim();
+  return allowed.includes(raw) ? raw : fallback;
+}
+
 function countMojibakeSignals(value) {
   return (String(value ?? "").match(/[ÃÂÄÅÆÇÈÉäåæçèé�]/g) || []).length;
 }
@@ -828,13 +847,44 @@ async function buildArticleFromRequest(req) {
 
 function buildComposeRequest(body) {
   const allowClientOpenAiConfig = ensureBool(process.env.ALLOW_CLIENT_OPENAI_CONFIG, false);
+  const contentType = normalizeContentType(body?.contentType);
+  const commodity = String(body?.commodity ?? "").trim();
+  const commodityTimeRange = normalizeEnum(
+    body?.commodityTimeRange,
+    ["today", "last-3-days", "last-7-days", "this-week"],
+    "today",
+  );
+  const commodityStyle = normalizeEnum(
+    body?.commodityStyle,
+    ["quick", "deep", "beginner", "trading-review"],
+    "quick",
+  );
+  const commodityUseCase = normalizeEnum(
+    body?.commodityUseCase,
+    ["wechat-long", "short-video-script", "xiaohongshu-note"],
+    "wechat-long",
+  );
+
+  const theme = String(body?.theme ?? "").trim()
+    || (contentType === "commodity-analysis" && commodity ? `${commodity}期货品种解读` : "");
   return {
-    theme: String(body?.theme ?? "").trim(),
+    contentType,
+    theme,
     audience: String(body?.audience ?? "").trim(),
     tone: String(body?.tone ?? "").trim(),
     length: String(body?.length ?? "").trim(),
     angle: String(body?.angle ?? "").trim(),
     notes: String(body?.notes ?? "").trim(),
+    sourceRequirement: String(body?.sourceRequirement ?? "").trim(),
+    factRequirement: String(body?.factRequirement ?? "").trim(),
+    riskLevel: normalizeEnum(body?.riskLevel, ["low", "medium", "high"], "medium"),
+    needsLatestNews: ensureBool(body?.needsLatestNews, contentType === "commodity-analysis"),
+    needsFundamentalFramework: ensureBool(body?.needsFundamentalFramework, contentType === "commodity-analysis"),
+    generateLayoutReady: ensureBool(body?.generateLayoutReady, true),
+    commodity,
+    commodityTimeRange,
+    commodityStyle,
+    commodityUseCase,
     baseUrl: allowClientOpenAiConfig ? String(body?.openaiBaseUrl ?? "").trim() : "",
     apiKey: allowClientOpenAiConfig ? String(body?.openaiApiKey ?? "").trim() : "",
     model: allowClientOpenAiConfig ? String(body?.openaiModel ?? "").trim() : "",
@@ -843,6 +893,236 @@ function buildComposeRequest(body) {
     geminiApiKey: String(body?.geminiApiKey ?? "").trim(),
     geminiModel: String(body?.geminiModel ?? "").trim(),
     geminiAspectRatio: String(body?.geminiAspectRatio ?? "9:16").trim(),
+  };
+}
+
+function buildCommodityQuery(request) {
+  const parts = [request.commodity || request.theme, "期货", "基本面", "库存", "供需", "最新"];
+  if (request.commodityTimeRange === "today") {
+    parts.push("今日");
+  } else if (request.commodityTimeRange === "last-3-days") {
+    parts.push("近三天");
+  } else if (request.commodityTimeRange === "last-7-days") {
+    parts.push("近一周");
+  } else {
+    parts.push("本周");
+  }
+  return parts.filter(Boolean).join(" ");
+}
+
+function commoditySearchAliases(value) {
+  const normalized = String(value ?? "").trim();
+  const aliasMap = new Map([
+    ["纯碱", "soda ash futures"],
+    ["玻璃", "glass futures"],
+    ["螺纹钢", "rebar futures"],
+    ["铁矿石", "iron ore futures"],
+    ["豆粕", "soybean meal futures"],
+    ["原油", "crude oil futures"],
+    ["黄金", "gold futures"],
+    ["铜", "copper futures"],
+    ["铝", "aluminum futures"],
+    ["白糖", "sugar futures"],
+    ["棉花", "cotton futures"],
+    ["橡胶", "rubber futures"],
+  ]);
+  return aliasMap.get(normalized) || "";
+}
+
+function buildNewsSearchQuery(request) {
+  if (request.contentType === "commodity-analysis") {
+    return buildCommodityQuery(request);
+  }
+  if (request.contentType === "ai-explainer") {
+    return `${request.theme} AI 最新`;
+  }
+  if (request.contentType === "hot-commentary") {
+    return `${request.theme} 最新`;
+  }
+  return request.theme;
+}
+
+function buildNewsSearchQueries(request) {
+  const queries = [buildNewsSearchQuery(request)];
+  if (request.contentType === "commodity-analysis") {
+    const alias = commoditySearchAliases(request.commodity);
+    if (alias) {
+      queries.push(`${alias} fundamentals inventory supply demand latest`);
+    }
+  }
+  return [...new Set(queries.filter(Boolean))];
+}
+
+function decodeXmlEntities(value) {
+  return String(value ?? "")
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, "\"")
+    .replace(/&#39;/g, "'");
+}
+
+function stripTags(value) {
+  return String(value ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function extractRssTag(item, tagName) {
+  const match = String(item ?? "").match(new RegExp(`<${tagName}[^>]*>([\\s\\S]*?)<\\/${tagName}>`, "i"));
+  return decodeXmlEntities(match?.[1] || "").trim();
+}
+
+function parseNewsRss(xml, provider = "Bing News") {
+  const text = String(xml ?? "");
+  const items = [...text.matchAll(/<item\b[\s\S]*?<\/item>/gi)].map((match) => match[0]);
+  return items.map((item) => {
+    const title = stripTags(extractRssTag(item, "title"));
+    const url = stripTags(extractRssTag(item, "link"));
+    const summary = stripTags(extractRssTag(item, "description"));
+    const publishedAt = stripTags(extractRssTag(item, "pubDate"));
+    const source = stripTags(extractRssTag(item, "source"));
+    return {
+      title,
+      url,
+      summary,
+      publishedAt,
+      provider: source || provider,
+    };
+  }).filter((item) => item.title && item.url);
+}
+
+async function fetchNewsRssSources(queries, limit = 6) {
+  const searchQueries = Array.isArray(queries) ? queries : [queries];
+  const feedUrls = searchQueries.flatMap((query) => [
+    `https://www.bing.com/news/search?format=rss&q=${encodeURIComponent(query)}`,
+    `https://www.bing.com/search?format=rss&q=${encodeURIComponent(query)}`,
+    `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=zh-CN&gl=CN&ceid=CN%3Azh-Hans`,
+  ]);
+  let lastError = "";
+
+  for (const feedUrl of feedUrls) {
+    try {
+      const response = await fetch(feedUrl, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (compatible; neirong-yunying/1.0; +https://www.xiaoyingying.top)",
+          Accept: "application/rss+xml,text/xml,*/*",
+        },
+        signal: AbortSignal.timeout(15_000),
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+
+      const text = await response.text();
+      if (!/<item\b/i.test(text)) {
+        throw new Error("RSS feed returned no items");
+      }
+
+      const provider = feedUrl.includes("news.google.com")
+        ? "Google News"
+        : feedUrl.includes("/search?")
+          ? "Bing Search"
+          : "Bing News";
+      const sources = parseNewsRss(text, provider).slice(0, limit);
+      if (sources.length) {
+        return sources;
+      }
+      lastError = `${provider} returned no parsable items`;
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  throw new Error(lastError || "News RSS request failed");
+}
+
+function buildResearchBriefText(request, sources = [], error = "") {
+  const labels = {
+    "hot-commentary": "热点快评",
+    "ai-explainer": "AI 更新解读",
+    "github-project": "GitHub 项目解读",
+    "commodity-analysis": "期货品种解读",
+    general: "通用内容",
+  };
+  const timeRangeLabels = {
+    today: "今日",
+    "last-3-days": "近 3 天",
+    "last-7-days": "近 7 天",
+    "this-week": "本周",
+  };
+  const styleLabels = {
+    quick: "快评",
+    deep: "深度",
+    beginner: "小白解释",
+    "trading-review": "交易复盘",
+  };
+  const useCaseLabels = {
+    "wechat-long": "公众号长文",
+    "short-video-script": "短视频口播",
+    "xiaohongshu-note": "小红书笔记",
+  };
+
+  const lines = [
+    `内容类型：${labels[request.contentType] || request.contentType}`,
+    `检索时间：${new Date().toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })}`,
+  ];
+
+  if (request.contentType === "commodity-analysis") {
+    lines.push(
+      `品种：${request.commodity || request.theme}`,
+      `时间范围：${timeRangeLabels[request.commodityTimeRange] || request.commodityTimeRange}`,
+      `内容风格：${styleLabels[request.commodityStyle] || request.commodityStyle}`,
+      `文章用途：${useCaseLabels[request.commodityUseCase] || request.commodityUseCase}`,
+      "基本面框架：最新新闻、供给、需求、库存、政策、宏观、季节性、价格结构、市场情绪、风险点、后续观察指标。",
+      "财经合规边界：不得给买卖建议、目标价、仓位建议；必须加入风险提示。",
+    );
+  }
+
+  if (sources.length) {
+    lines.push("可参考的最新资料：");
+    sources.forEach((source, index) => {
+      lines.push(
+        `${index + 1}. ${source.title} | ${source.provider || "news"} | ${source.publishedAt || "时间未知"} | ${source.url}`,
+      );
+      if (source.summary) {
+        lines.push(`   摘要：${source.summary.slice(0, 220)}`);
+      }
+    });
+  } else {
+    lines.push("可参考的最新资料：未抓取到可用结果，写作时必须明确说明缺少实时资料，不能虚构数据或新闻。");
+    if (error) {
+      lines.push(`资料抓取错误：${error}`);
+    }
+  }
+
+  return lines.join("\n");
+}
+
+async function buildComposeResearchBrief(request) {
+  if (!request.needsLatestNews && !request.needsFundamentalFramework) {
+    return null;
+  }
+
+  const queries = buildNewsSearchQueries(request);
+  let sources = [];
+  let error = "";
+
+  if (request.needsLatestNews) {
+    try {
+      sources = await fetchNewsRssSources(queries, 6);
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  return {
+    query: queries[0] || "",
+    queries,
+    fetchedAt: new Date().toISOString(),
+    sources,
+    error,
+    text: buildResearchBriefText(request, sources, error),
   };
 }
 
@@ -1777,6 +2057,10 @@ async function handleComposeArticleRequest(req, res) {
       res.status(400).json({ ok: false, error: "theme is required" });
       return;
     }
+    if (request.contentType === "commodity-analysis" && !request.commodity) {
+      res.status(400).json({ ok: false, error: "commodity is required" });
+      return;
+    }
 
     const task = await runAutomation("compose-article", async (runDir) => {
       const result = {
@@ -1784,29 +2068,52 @@ async function handleComposeArticleRequest(req, res) {
         runDir,
         ok: false,
         request: {
+          contentType: request.contentType,
           theme: request.theme,
           audience: request.audience,
           tone: request.tone,
           length: request.length,
           angle: request.angle,
+          sourceRequirement: request.sourceRequirement,
+          factRequirement: request.factRequirement,
+          riskLevel: request.riskLevel,
+          needsLatestNews: request.needsLatestNews,
+          needsFundamentalFramework: request.needsFundamentalFramework,
+          commodity: request.commodity,
+          commodityTimeRange: request.commodityTimeRange,
+          commodityStyle: request.commodityStyle,
+          commodityUseCase: request.commodityUseCase,
           autoGenerateCover: request.autoGenerateCover,
           imageProvider: request.imageProvider,
         },
       };
 
       try {
+        const researchBrief = await buildComposeResearchBrief(request);
+        if (researchBrief) {
+          result.researchBrief = researchBrief;
+        }
+
         const article = await composeArticlePackage({
+          contentType: request.contentType,
           theme: request.theme,
           audience: request.audience,
           tone: request.tone,
           length: request.length,
           angle: request.angle,
           notes: request.notes,
+          sourceRequirement: request.sourceRequirement,
+          factRequirement: request.factRequirement,
+          riskLevel: request.riskLevel,
+          needsFundamentalFramework: request.needsFundamentalFramework,
+          generateLayoutReady: request.generateLayoutReady,
+          researchBrief: researchBrief?.text || "",
           baseUrl: request.baseUrl || undefined,
           apiKey: request.apiKey || undefined,
           model: request.model || undefined,
           reasoningEffort: OPENAI_REASONING_EFFORT,
         });
+        article.researchBrief = researchBrief;
 
         let image = null;
         let imageError = null;
@@ -1858,6 +2165,8 @@ async function handleComposeArticleRequest(req, res) {
       model: task.result.article?.model,
       keywords: task.result.article?.keywords ?? [],
       article: task.result.article,
+      contentType: task.result.article?.contentType || request.contentType,
+      researchBrief: task.result.article?.researchBrief || null,
       image: task.result.image
         ? {
             ...task.result.image,

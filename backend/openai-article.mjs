@@ -71,12 +71,35 @@ function withResponsesReasoning(payload = {}) {
 
 function buildBrief(options) {
   const lines = [
+    `Content type: ${options.contentType || "general"}`,
     `Theme: ${options.theme}`,
     `Target audience: ${options.audience || "Chinese finance and business readers"}`,
     `Tone: ${options.tone || "professional, direct, high information density"}`,
     `Length target: ${options.length || "900-1400 Chinese characters"}`,
     `Angle: ${options.angle || "state the conclusion first, then explain the logic"}`,
   ];
+
+  if (options.sourceRequirement) {
+    lines.push(`Source requirement: ${options.sourceRequirement}`);
+  }
+
+  if (options.factRequirement) {
+    lines.push(`Fact requirement: ${options.factRequirement}`);
+  }
+
+  if (options.riskLevel) {
+    lines.push(`Risk level: ${options.riskLevel}`);
+  }
+
+  if (options.needsFundamentalFramework) {
+    lines.push(
+      "Fundamental framework required: latest news, supply, demand, inventory, policy, macro, seasonality, price structure, market sentiment, risks, and follow-up indicators.",
+    );
+  }
+
+  if (options.researchBrief) {
+    lines.push(`Research brief:\n${options.researchBrief}`);
+  }
 
   if (options.notes) {
     lines.push(`Additional requirements: ${options.notes}`);
@@ -85,8 +108,8 @@ function buildBrief(options) {
   return lines.join("\n");
 }
 
-function buildInstructions() {
-  return [
+function buildInstructions(options = {}) {
+  const lines = [
     "You are a senior Chinese WeChat public account editor and topic strategist.",
     "Generate a package that can be used directly in a Chinese WeChat publishing workflow.",
     "Return JSON only. Do not wrap it in markdown code fences. Do not add explanations.",
@@ -100,13 +123,32 @@ function buildInstructions() {
     "Article structure: conclusion first, then phenomenon, judgment, reasoning, reminder.",
     "Do not fabricate sources, dates, statistics, or quotes if the user did not provide them.",
     "No emoji. No marketing hype. No English title.",
-  ].join("\n");
+  ];
+
+  if (options.contentType === "commodity-analysis") {
+    lines.push(
+      "For commodity futures analysis, clearly separate facts, inference, and viewpoint.",
+      "Do not provide buy/sell instructions, price targets, position advice, or deterministic investment conclusions.",
+      "Must include sections equivalent to: 一句话结论, 今天发生了什么, 基本面怎么变了, 为什么价格会这样反应, 后续盯哪些指标, 风险提示, 公众号摘要.",
+      "Must include a disclaimer: 仅为信息整理与研究框架，不构成投资建议。",
+    );
+  }
+
+  if (options.factRequirement === "strict" || options.riskLevel === "high") {
+    lines.push("When facts are uncertain or sources are incomplete, say so explicitly instead of inventing details.");
+  }
+
+  if (options.generateLayoutReady !== false) {
+    lines.push("Markdown should be layout-ready for WeChat: short paragraphs, clear headings, no overly wide tables.");
+  }
+
+  return lines.join("\n");
 }
 
 function buildResponsesPayload(options) {
   return withResponsesReasoning({
     model: options.model || DEFAULT_MODEL,
-    instructions: buildInstructions(),
+    instructions: buildInstructions(options),
     input: buildBrief(options),
     max_output_tokens: 4200,
     reasoningEffort: options.reasoningEffort,
@@ -117,7 +159,7 @@ function buildChatCompletionsPayload(options) {
   return withChatReasoning({
     model: options.model || DEFAULT_MODEL,
     messages: [
-      { role: "system", content: buildInstructions() },
+      { role: "system", content: buildInstructions(options) },
       { role: "user", content: buildBrief(options) },
     ],
     max_tokens: 4200,
@@ -399,12 +441,19 @@ export async function composeArticlePackage(options) {
   }
 
   const { result, model, transport, baseUrl } = await requestArticlePayload({
+    contentType: cleanText(options.contentType),
     theme,
     audience: cleanText(options.audience),
     tone: cleanText(options.tone),
     length: cleanText(options.length),
     angle: cleanText(options.angle),
     notes: cleanText(options.notes),
+    sourceRequirement: cleanText(options.sourceRequirement),
+    factRequirement: cleanText(options.factRequirement),
+    riskLevel: cleanText(options.riskLevel),
+    needsFundamentalFramework: Boolean(options.needsFundamentalFramework),
+    generateLayoutReady: options.generateLayoutReady !== false,
+    researchBrief: cleanText(options.researchBrief),
     model: cleanText(options.model),
     reasoningEffort: cleanText(options.reasoningEffort),
     apiKey,
@@ -419,6 +468,7 @@ export async function composeArticlePackage(options) {
     ...article,
     model,
     sourceTheme: theme,
+    contentType: cleanText(options.contentType),
     transport,
     baseUrl,
   };
