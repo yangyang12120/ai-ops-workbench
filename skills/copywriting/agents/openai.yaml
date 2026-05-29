@@ -1,0 +1,4 @@
+interface:
+  display_name: "Copywriting"
+  short_description: "Draft persuasive marketing copy that drives action."
+  default_prompt: "Use $copywriting to draft landing page copy for my offer."

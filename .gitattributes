@@ -1,0 +1,9 @@
+/.gitattributes text eol=lf
+
+skills/**/*.md text eol=lf
+skills/**/*.py text eol=lf
+skills/**/*.json text eol=lf
+skills/**/*.yaml text eol=lf
+skills/**/*.yml text eol=lf
+skills/**/*.csv text eol=lf
+skills/**/*.txt text eol=lf

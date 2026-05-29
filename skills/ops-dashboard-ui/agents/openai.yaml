@@ -1,0 +1,8 @@
+interface:
+  display_name: "Ops Dashboard UI"
+  short_description: "Redesign operations dashboards with safe, visual, data-first UI."
+  brand_color: "#0ECB81"
+  default_prompt: "Use $ops-dashboard-ui to redesign this operations dashboard while preserving existing functionality."
+
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,3 @@
+display_name: Scene Login UI
+short_description: Minimal scene-aware login screens that match destination workspaces.
+default_prompt: Use this skill to redesign a scene-based login page while preserving authentication behavior, matching the selected workspace style, and verifying live deployment assets.
