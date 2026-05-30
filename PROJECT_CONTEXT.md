@@ -2,7 +2,7 @@
 
 This is the stable startup context for AI agents working on this project. Read this file first, then open only the specific plan, file, or skill needed for the current task. Do not use the full chat history as the project database.
 
-Last updated: 2026-05-24
+Last updated: 2026-05-30
 
 ## Why This File Exists
 
@@ -15,21 +15,22 @@ The project has a long history and repeated context compression lowers cache hit
 
 For a new task, load this file plus at most 1 to 3 directly relevant files. Avoid rereading old reports unless the task specifically asks for them.
 
-Current deployment-flow reconciliation note:
+Current workflow reconciliation note:
 
-- `task-reports/frontend-build-git-first-retrospective-20260521.md`
+- `task-reports/2026-05-30-new-media-workflow-realignment.md`
 
 ## Source Of Truth
 
-- Current git repo is the directory returned by `git rev-parse --show-toplevel`; in this workspace it is `E:\npm-global\neirong-yunying`.
+- Current git repo is the directory returned by `git rev-parse --show-toplevel`; in this workspace it is `E:\npm-global\neirong-yunying-sync`.
 - Remote: `git@github.com:yangyang12120/neirong-yunying.git`
 - Branch: `master`
 - Frontend source: `<repo>\wechat-mp-rpa-ui`
 - Backend source mirror: `<repo>\backend`
-- Frontend build artifact source of truth: generate `<repo>\wechat-mp-rpa-ui\dist` with `npm run build` and keep it visible to git.
-- Shared/public frontend deployment mirror: `\\192.168.0.26\www\wechat-mp-rpa\frontend\dist`.
+- Frontend source of truth: commit source under `<repo>\wechat-mp-rpa-ui`; `wechat-mp-rpa-ui\dist` is ignored and not committed.
+- Frontend build verification: run `npm run build` from `<repo>\wechat-mp-rpa-ui`; treat the generated `dist` as disposable local output.
+- Shared/public frontend deployment mirror, only when explicitly needed: `\\192.168.0.26\www\wechat-mp-rpa\frontend\dist`.
 - Current local server frontend runtime mirror on this machine: `D:\www\wechat-mp-rpa\frontend\dist`.
-- Active long-term frontend deployment may be Cloudflare Pages from GitHub `master`, root directory `wechat-mp-rpa-ui`, but current local delivery still keeps the built `dist` in git and mirrors that same build to the shared/public directory.
+- Active long-term frontend deployment is Cloudflare Pages from GitHub `master`, root directory `wechat-mp-rpa-ui`; do not commit generated frontend `dist`.
 - Backend runtime is server-side and must be synced/restarted separately when backend code changes.
 - AI calls must stay backend-only: configure `OPENAI_BASE_URL`, `OPENAI_API_KEY`, and model values in the server runtime `.env`; do not commit keys or let frontend request bodies override AI endpoint/key settings.
 - New server quick start: `task-reports/new-server-quick-start-20260514.md`.
@@ -41,8 +42,8 @@ Current deployment-flow reconciliation note:
 Generated output policy:
 
 - Do not hand-edit `dist/`.
-- Do generate `wechat-mp-rpa-ui\dist` from source with `npm run build` after frontend changes.
-- Do include the generated `wechat-mp-rpa-ui\dist` in git status/commit when delivering frontend changes, unless the user explicitly asks for source-only work.
+- Do generate `wechat-mp-rpa-ui\dist` from source with `npm run build` after frontend changes for verification.
+- Do not include generated `wechat-mp-rpa-ui\dist` in git status/commit; it is ignored by `.gitignore` and Cloudflare builds from source.
 - Do not commit `node_modules/`.
 - Do not commit historical noise files: `commit-msg.txt`, `git-err.txt`, `git-out.txt`, `cloudflare/neirong-yunying-dist.zip`.
 
@@ -119,14 +120,14 @@ For frontend bundle marker checks in PowerShell, prefer `Select-String` or Node 
 
 Current frontend delivery rule:
 
-- Build from `<repo>\wechat-mp-rpa-ui`.
-- Ensure `<repo>\wechat-mp-rpa-ui\dist` is not ignored and is visible in `git status`.
-- Mirror that exact repository `dist` to `\\192.168.0.26\www\wechat-mp-rpa\frontend\dist` when shared/public deployment should stay current.
+- Build from `<repo>\wechat-mp-rpa-ui` for verification.
+- Commit source/config/doc changes only; do not commit `wechat-mp-rpa-ui\dist`.
+- Cloudflare Pages builds the frontend from GitHub `master`.
+- Mirror `dist` to `\\192.168.0.26\www\wechat-mp-rpa\frontend\dist` only when the user explicitly asks for a local/shared runtime refresh.
 - When mirroring to a live `dist`, clear the target `assets` directory after verifying the resolved absolute path, then copy the new build. Vite hashed JS files are immutable-looking; leaving old hashes in the live directory can keep stale browser sessions loading fixed-but-obsolete chunks.
-- Commit source changes and generated `wechat-mp-rpa-ui\dist` together when the user expects the latest build in the git repository.
 - Do not hand-edit or manually patch deployed JS/CSS in shared/public `dist`.
 
-Long-term Cloudflare Pages notes in `task-reports/` are historical background unless they match the current repo-first build rule above.
+Older `dist`-in-git notes in `task-reports/` are historical background. If they conflict with `project-scopes.json` or the board README files, follow the current scope config and README files.
 
 Backend deployment still needs server sync/restart according to `backend\README.md` and `task-reports/new-server-quick-start-20260514.md`.
 
@@ -135,6 +136,7 @@ Backend deployment still needs server sync/restart according to `backend\README.
 At task start:
 
 - Use `task-skill-reuse-loop`.
+- Read `PROJECT_CONTEXT.md`, then the active board README such as `projects/new-media/README.md` or `projects/pr-ops/README.md`.
 - Choose only 1 to 3 relevant skills.
 - Prefer project-specific skills such as `ops-dashboard-ui`, `scene-login-ui`, `new-media-ops-ui`, `operation-light-3d-ui`.
 - For login loops or Cloudflare Worker API proxy failures, use `xiaoyingying-cloudflare-api-proxy`.
@@ -143,6 +145,7 @@ At task end:
 
 - Update an existing skill only if the work fixes a recurring trap or creates a reusable pattern.
 - Do not create vague one-off skills.
+- Do not report completion until verification, scope check, commit, push, and reusable learning capture are complete, or clearly state which step is blocked.
 
 ## Context Compression Rule
 

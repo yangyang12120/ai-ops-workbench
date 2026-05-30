@@ -61,6 +61,8 @@ This repository keeps project-specific and project-adjacent agent skills under `
 ## Notes
 
 - Skills were copied from local Codex, agent, and WorkBuddy skill directories after a basic secret scan.
+- For this project, start development/design tasks with `task-skill-reuse-loop` when it is available locally, then load only the 1-3 project skills that match the task.
+- End significant tasks by deciding whether the completed work should update an existing project skill, a task report, or local self-improving memory.
 - AutoGLM skills call a local token broker at `127.0.0.1`; no live token is committed.
 - `huashu-design` was intentionally not copied because the local `SKILL.md` content is encoding-corrupted and overly broad for this project.
 - Real credentials, API keys, and private keys should never be committed into these skill files.

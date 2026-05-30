@@ -2,6 +2,8 @@
 
 Date: 2026-05-21
 
+Superseded note, 2026-05-30: this report is historical. The current rule is in `PROJECT_CONTEXT.md`, `project-scopes.json`, and `task-reports/2026-05-30-new-media-workflow-realignment.md`: Cloudflare Pages builds from GitHub `master`, `wechat-mp-rpa-ui/dist` is ignored, and generated `dist` should not be committed unless the repo policy changes again.
+
 ## Why This Exists
 
 This note resolves a workflow conflict that caused confusion during a frontend fix: the build was mirrored to the shared/public deployment directory, but the latest generated build artifacts were not initially placed inside the git repository.

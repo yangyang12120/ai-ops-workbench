@@ -21,6 +21,18 @@ Inspect source files before making changes. Do not patch built assets as source 
 - `backend/wechat-crawler.mjs`
 - `backend/wechat-publisher.mjs`
 
+## Mandatory Operating Loop
+
+Start every new-media task by reading `PROJECT_CONTEXT.md` and `projects/new-media/README.md`, then select only the 1-3 relevant skills for the task. Do not rely on chat history, stale paths, or previous summaries when the repository files can answer the question.
+
+Before saying the work is complete:
+
+- Run the relevant verification: `npm run build` for frontend changes, `node --check backend/server.mjs` or `npm.cmd run check` for backend changes, and crawler/API smoke tests when applicable.
+- Run `powershell -ExecutionPolicy Bypass -File scripts/check-project-scope.ps1 -Scope new-media`.
+- Commit and push to `origin/master`, unless explicitly blocked.
+- If the task revealed a recurring trap or reusable workflow, update this skill or a targeted project skill instead of leaving the lesson only in chat.
+- Add a concise task report when the work changes delivery rules, deployment assumptions, or cross-agent collaboration behavior.
+
 ## Product Intent
 
 The new-media scene should feel like a practical creator workbench: fast to scan, warm, energetic, and operational. The homepage should immediately answer what can be created, what assets are available, what needs work, and what publishing action should happen next.
@@ -118,7 +130,8 @@ Run verification from the repository clone whenever possible:
 - Backend: `npm.cmd run check` from `backend`.
 - Frontend: `npm.cmd install` if dependencies are missing, then `npm.cmd run build` from `wechat-mp-rpa-ui`.
 - For crawler changes, test the unauthenticated path at minimum. It should return a clear WeChat-session error after app auth succeeds.
-- Confirm `git status --short` contains only intended source changes before committing.
+- Confirm `git status --short` contains only intended source/config/doc changes before committing.
+- Do not commit `wechat-mp-rpa-ui/dist` under the current Cloudflare Pages flow.
 
 ## Anti-Patterns
 

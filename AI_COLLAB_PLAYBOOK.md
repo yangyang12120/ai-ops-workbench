@@ -10,6 +10,19 @@
 
 ---
 
+## 0. 当前覆盖规则（2026-05-30）
+
+如果本文旧路径或旧部署方式与当前仓库冲突，优先执行下面这组规则：
+
+- 仓库根目录一律用 `git rev-parse --show-toplevel` 确认；当前工作副本是 `E:\npm-global\neirong-yunying-sync`。
+- 远端是 `git@github.com:yangyang12120/neirong-yunying.git`，主分支是 `master`。
+- 新媒体和舆情公关按 `project-scopes.json`、`projects/new-media/README.md`、`projects/pr-ops/README.md` 分开检查、暂存、提交。
+- 前端由 Cloudflare Pages 从 GitHub `master` 构建，`wechat-mp-rpa-ui/dist` 不提交。
+- 每次任务开始先读 `PROJECT_CONTEXT.md` 和当前板块 README，再选择 1 到 3 个相关 skill。
+- 每次任务结束必须完成验证、scope check、commit、push，并判断是否需要更新 project skill 或复盘报告；如果任何一步没做，最终说明必须明确写出原因。
+
+---
+
 ## 1. 项目总原则
 
 ### 1.1 Git 是源码唯一真相
@@ -42,7 +55,8 @@
 
 ## 2.1 Git 仓库根目录
 
-- `D:\git\neirong-yunying`
+- 用 `git rev-parse --show-toplevel` 确认。
+- 当前工作副本：`E:\npm-global\neirong-yunying-sync`
 
 ## 2.2 前端
 
