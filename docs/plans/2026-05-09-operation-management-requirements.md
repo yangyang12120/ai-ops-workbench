@@ -15,7 +15,7 @@
 - Treat hard-coded historical paths such as `D:\git\neirong-yunying` as placeholders. Always resolve the current repo with `git rev-parse --show-toplevel` and substitute `<repo>` before running commands.
 - Do not start by redesigning everything. Preserve working product/customer/staff/schedule CRUD and extend data shapes carefully.
 - Do not remove old page keys immediately. Keep aliases so existing links still work: `monitoring`, `doc-editor`, `training-vault`, `sop-engine`.
-- Use `PROJECT_CONTEXT.md` as the current deployment rule. For frontend work, generate `wechat-mp-rpa-ui/dist` inside the git repo, keep it visible to git when the latest build must be committed, and mirror that same build to shared/public deployment when required.
+- Use `PROJECT_CONTEXT.md` as the current deployment rule. Under the current Cloudflare Pages flow, run `npm run build` for frontend verification but do not commit `wechat-mp-rpa-ui/dist`; mirror built output only when a local/shared runtime refresh is explicitly required.
 - Do not touch unrelated historical noise files: `commit-msg.txt`, `git-err.txt`, `git-out.txt`, `cloudflare/neirong-yunying-dist.zip`.
 - Use small commits by phase/task. Each commit should be reversible.
 - After every frontend task, run `npm run build` from `<repo>\wechat-mp-rpa-ui`, where `<repo>` is `git rev-parse --show-toplevel`.
