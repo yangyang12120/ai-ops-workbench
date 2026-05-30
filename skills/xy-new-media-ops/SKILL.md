@@ -30,6 +30,7 @@ Before saying the work is complete:
 - Run the relevant verification: `npm run build` for frontend changes, `node --check backend/server.mjs` or `npm.cmd run check` for backend changes, and crawler/API smoke tests when applicable.
 - Run `powershell -ExecutionPolicy Bypass -File scripts/check-project-scope.ps1 -Scope new-media`.
 - Commit and push to `origin/master`, unless explicitly blocked.
+- For backend changes, remember the real backend runtime is server-side. Local sync/restart is only a fallback smoke check; do not report server deployment as complete unless the server has pulled, synced, and restarted.
 - If the task revealed a recurring trap or reusable workflow, update this skill or a targeted project skill instead of leaving the lesson only in chat.
 - Add a concise task report when the work changes delivery rules, deployment assumptions, or cross-agent collaboration behavior.
 

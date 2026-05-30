@@ -40,3 +40,20 @@ Additional smoke test:
 ## Follow-Up
 
 Users still need a valid WeChat official-account session before article crawling can succeed. If WeChat changes `searchbiz` or `appmsg` response formats, debug the browser-side JSON response in `backend/wechat-crawler.mjs` rather than replacing the feature with a third-party iframe.
+
+## Deployment Status
+
+The fix was pushed to GitHub, but the real backend runtime is on the server. Restarting or syncing `D:\www\wechat-mp-rpa\backend` on this workstation is only a local fallback check and does not deploy the production/server backend.
+
+Server-side deployment still needs to be completed on the server:
+
+```powershell
+git -C D:\www\shared pull --ff-only origin master
+powershell -ExecutionPolicy Bypass -File D:\www\shared\backend\sync-backend-to-runtime.ps1 `
+  -RuntimeBackendDir D:\www\wechat-mp-rpa\backend
+cd D:\www\wechat-mp-rpa
+npm install --omit=dev
+pm2 restart xiaoyingying-api
+```
+
+If the server uses a different process manager, restart the existing backend service after the sync script succeeds.
