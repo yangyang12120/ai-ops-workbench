@@ -32,6 +32,7 @@ Current workflow reconciliation note:
 - Current local server frontend runtime mirror on this machine: `D:\www\wechat-mp-rpa\frontend\dist`.
 - Active long-term frontend deployment is Cloudflare Pages from GitHub `master`, root directory `wechat-mp-rpa-ui`; do not commit generated frontend `dist`.
 - Backend runtime is server-side and must be synced/restarted separately when backend code changes.
+- For new-media backend changes, Codex owns the server-side deployment/restart because the new-media side cannot connect to the server directly. Do not stop after pushing code when backend runtime changes are needed.
 - AI calls must stay backend-only: configure `OPENAI_BASE_URL`, `OPENAI_API_KEY`, and model values in the server runtime `.env`; do not commit keys or let frontend request bodies override AI endpoint/key settings.
 - New server quick start: `task-reports/new-server-quick-start-20260514.md`.
 - Backend dependency manifest: `backend\package.json`. Server runtime root should install these dependencies before starting `backend\server.mjs`.

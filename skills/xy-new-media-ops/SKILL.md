@@ -136,6 +136,14 @@ Run verification from the repository clone whenever possible:
 - Confirm `git status --short` contains only intended source/config/doc changes before committing.
 - Do not commit `wechat-mp-rpa-ui/dist` under the current Cloudflare Pages flow.
 
+## Backend Deployment Ownership
+
+For new-media backend changes, Codex owns the server-side sync, restart, and deployment verification because the new-media side cannot connect to the server directly.
+
+- If only frontend, docs, skills, or templates change, do not restart the backend.
+- If `backend/server.mjs`, backend dependencies, crawler, publisher, article generation, media transcription, or backend API behavior changes, run backend checks, push the commit, then perform the server deployment/restart flow.
+- Do not report the task complete after push alone when backend runtime changes must be activated on the server.
+
 ## Anti-Patterns
 
 - Do not sync local runtime output, generated frontend dist assets, logs, sessions, or temporary curl/build files.

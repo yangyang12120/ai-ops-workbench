@@ -132,6 +132,7 @@ git push origin master
 - 改 `backend/server.mjs` 或后端依赖时，需要部署后端。
 - 只改前端、文档、skill、模板资料时，不需要重启后端。
 - 部署后端前先运行 `node --check backend/server.mjs`。
+- 新媒体端无法直接连接服务器时，后端代码同步、服务器重启和部署检查默认由 Codex 执行；不要只提交/推送代码后就结束。
 
 ## 验证清单
 
