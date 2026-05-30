@@ -1269,6 +1269,8 @@ async function createRuntimeInfo(token) {
         startedAt: state.activeTask.startedAt,
         finishedAt: state.activeTask.finishedAt ?? null,
         error: state.activeTask.error ?? null,
+        previewUrl: state.activeTask.previewUrl ?? null,
+        readyPreviewUrl: state.activeTask.readyPreviewUrl ?? null,
       }
     : null;
 
@@ -1737,7 +1739,7 @@ app.get("/api/history", async (req, res) => {
 
 async function handleWechatLoginRequest(req, res) {
   try {
-    const task = await runAutomation("login", async (runDir) => {
+    const task = await startAutomation("login", async (runDir) => {
       const { context, page, userDataDir, channel, headless } = await launchWechatContext({
         userDataDir: sessionDir,
         headless: false,
@@ -1750,6 +1752,8 @@ async function handleWechatLoginRequest(req, res) {
         channel,
         headless,
         ok: false,
+        previewUrl: buildRunLogFileUrl(runDir, "login-page.png"),
+        readyPreviewUrl: buildRunLogFileUrl(runDir, "login-success.png"),
       };
 
       try {
@@ -1763,6 +1767,7 @@ async function handleWechatLoginRequest(req, res) {
           message: error instanceof Error ? error.message : String(error),
           stack: error instanceof Error ? error.stack : null,
         };
+        await page.screenshot({ path: path.join(runDir, "login-timeout.png"), fullPage: true }).catch(() => {});
         await writeRunMeta(runDir, result);
         throw error;
       } finally {
@@ -1770,7 +1775,15 @@ async function handleWechatLoginRequest(req, res) {
       }
     });
 
-    res.json({ ok: true, task });
+    task.previewUrl = buildRunLogFileUrl(task.id, "login-page.png");
+    task.readyPreviewUrl = buildRunLogFileUrl(task.id, "login-success.png");
+    res.status(202).json({
+      ok: true,
+      task,
+      previewUrl: task.previewUrl,
+      readyPreviewUrl: task.readyPreviewUrl,
+      message: "WeChat login task started. Scan the QR code in the opened browser or preview image.",
+    });
   } catch (error) {
     res.status(error.statusCode ?? 500).json({ ok: false, error: error.message });
   }

@@ -17,6 +17,7 @@ import { useAppStore } from '../stores/app.js'
 import { useWorkspaceStore } from '../stores/workspace.js'
 import { useCountUp } from '../composables/useCountUp.js'
 import { useToast } from '../composables/useToast.js'
+import { authorizedFetch } from '../services/http.js'
 
 const store = useAppStore()
 const ws = useWorkspaceStore()
@@ -29,6 +30,9 @@ const crawlerArticleLimit = ref(10)
 const crawlerIncludeContent = ref(false)
 const crawlerLoading = ref(false)
 const crawlerLoginLoading = ref(false)
+const crawlerLoginTask = ref(null)
+const crawlerLoginPreviewVersion = ref(0)
+const crawlerLoginImageError = ref(false)
 const crawlerResult = ref(null)
 const crawlerError = ref('')
 
@@ -53,6 +57,25 @@ const crawlerSelectedAccount = computed(() => crawlerResult.value?.selectedAccou
 const crawlerExport = computed(() => crawlerResult.value?.export ?? null)
 const crawlerHasResult = computed(() => crawlerAccounts.value.length > 0 || crawlerArticles.value.length > 0)
 const wechatSessionReady = computed(() => store.serverState?.wechatProfileReady === true || store.sessionStatus === '已就绪')
+const activeWechatLoginTask = computed(() => {
+  const task = store.activeTask
+  return task?.kind === 'login' && task?.status === 'running' ? task : null
+})
+const crawlerLoginInProgress = computed(() => crawlerLoginLoading.value || Boolean(activeWechatLoginTask.value))
+const crawlerLoginTaskId = computed(() => crawlerLoginTask.value?.id || activeWechatLoginTask.value?.id || '')
+const crawlerLoginPreviewUrl = computed(() => {
+  const taskId = crawlerLoginTaskId.value
+  const rawUrl = crawlerLoginTask.value?.previewUrl || activeWechatLoginTask.value?.previewUrl || (taskId ? `/logs/${encodeURIComponent(taskId)}/login-page.png` : '')
+  if (!rawUrl) return ''
+  const separator = rawUrl.includes('?') ? '&' : '?'
+  return `${rawUrl}${separator}v=${crawlerLoginPreviewVersion.value}`
+})
+const crawlerLoginStatusText = computed(() => {
+  if (wechatSessionReady.value) return '公众号会话已就绪，可以开始抓取。'
+  if (activeWechatLoginTask.value) return '扫码登录任务进行中，扫码后状态会自动刷新。'
+  if (crawlerLoginTask.value?.id) return '登录任务已启动，如二维码未显示请刷新预览。'
+  return '首次使用请先启动公众号登录。'
+})
 
 function openCreationTemplate(item) {
   if (item.prompt) {
@@ -67,19 +90,40 @@ async function refreshRuntimeState() {
 
 async function startWechatLogin() {
   crawlerLoginLoading.value = true
+  crawlerLoginImageError.value = false
   try {
-    const res = await fetch('/api/login', { method: 'POST' })
+    const res = await authorizedFetch('/api/login', { method: 'POST' })
     const json = await res.json().catch(() => ({}))
     if (!res.ok || json.ok === false) {
       throw new Error(json.error || `HTTP ${res.status}`)
     }
-    toast.info('公众号登录窗口已打开，请完成扫码登录。', { duration: 4500 })
+    crawlerLoginTask.value = {
+      ...(json.task || {}),
+      previewUrl: json.previewUrl || json.task?.previewUrl || '',
+      readyPreviewUrl: json.readyPreviewUrl || json.task?.readyPreviewUrl || '',
+    }
+    crawlerLoginPreviewVersion.value += 1
+    toast.info('公众号登录任务已启动，请扫描二维码完成登录。', { duration: 5500 })
+    setTimeout(() => {
+      crawlerLoginPreviewVersion.value += 1
+      refreshRuntimeState()
+    }, 1400)
   } catch (error) {
     toast.error(`无法打开公众号登录：${error.message || error}`)
   } finally {
     crawlerLoginLoading.value = false
     await refreshRuntimeState()
   }
+}
+
+function refreshCrawlerLoginPreview() {
+  crawlerLoginImageError.value = false
+  crawlerLoginPreviewVersion.value += 1
+  refreshRuntimeState()
+}
+
+function handleCrawlerLoginImageError() {
+  crawlerLoginImageError.value = true
 }
 
 async function runCrawler(selectedFakeid = crawlerSelectedFakeid.value) {
@@ -93,7 +137,7 @@ async function runCrawler(selectedFakeid = crawlerSelectedFakeid.value) {
   crawlerError.value = ''
 
   try {
-    const res = await fetch('/api/v1/wechat/crawl', {
+    const res = await authorizedFetch('/api/v1/wechat/crawl', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -518,11 +562,11 @@ const successRate = computed(() => {
           <h2>公众号文章抓取</h2>
         </div>
         <div class="dashboard__crawler-actions">
-          <button class="btn-ghost-sm" :disabled="crawlerLoginLoading" @click="startWechatLogin">
-            {{ crawlerLoginLoading ? '打开中...' : '公众号登录' }}
+          <button class="btn-ghost-sm" :disabled="crawlerLoginInProgress" @click="startWechatLogin">
+            {{ crawlerLoginInProgress ? '登录中...' : '公众号登录' }}
           </button>
-          <button class="btn-primary" :disabled="crawlerLoading" @click="runCrawler()">
-            {{ crawlerLoading ? '抓取中...' : '开始抓取' }}
+          <button class="btn-primary" :disabled="crawlerLoading || Boolean(activeWechatLoginTask)" @click="runCrawler()">
+            {{ activeWechatLoginTask ? '等待登录' : crawlerLoading ? '抓取中...' : '开始抓取' }}
           </button>
         </div>
       </div>
@@ -532,8 +576,32 @@ const successRate = computed(() => {
           <div class="dashboard__crawler-status">
             <span class="dashboard__crawler-dot" :class="{ 'is-ready': wechatSessionReady }" />
             <div>
-              <strong>{{ wechatSessionReady ? '公众号会话已就绪' : '公众号未登录' }}</strong>
-              <span>{{ wechatSessionReady ? '可以直接搜索并抓取最近文章' : '首次使用请先完成扫码登录' }}</span>
+              <strong>{{ wechatSessionReady ? '公众号会话已就绪' : activeWechatLoginTask ? '等待扫码登录' : '公众号未登录' }}</strong>
+              <span>{{ crawlerLoginStatusText }}</span>
+            </div>
+          </div>
+
+          <div v-if="crawlerLoginTaskId && !wechatSessionReady" class="dashboard__crawler-login-card">
+            <div class="dashboard__crawler-login-head">
+              <div>
+                <strong>扫码登录任务</strong>
+                <span>{{ crawlerLoginTaskId }}</span>
+              </div>
+              <button class="btn-ghost-sm" type="button" @click="refreshCrawlerLoginPreview">
+                刷新状态
+              </button>
+            </div>
+            <div class="dashboard__crawler-login-preview">
+              <img
+                v-if="crawlerLoginPreviewUrl && !crawlerLoginImageError"
+                :src="crawlerLoginPreviewUrl"
+                alt="公众号登录二维码预览"
+                @error="handleCrawlerLoginImageError"
+              />
+              <div v-else>
+                <strong>二维码截图生成中</strong>
+                <span>稍等 1-2 秒后点击“刷新状态”，或查看后端打开的 Chrome 登录窗口。</span>
+              </div>
             </div>
           </div>
 
@@ -1372,6 +1440,73 @@ const successRate = computed(() => {
   color: rgba(71, 85, 105, 0.72);
   font-size: 12px;
   font-weight: 760;
+}
+.dashboard__crawler-login-card {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 20px;
+  background:
+    linear-gradient(135deg, rgba(240, 253, 250, 0.92), rgba(255, 251, 235, 0.78)),
+    rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(20, 184, 166, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.52);
+}
+.dashboard__crawler-login-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.dashboard__crawler-login-head strong,
+.dashboard__crawler-login-head span {
+  display: block;
+}
+.dashboard__crawler-login-head strong {
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 950;
+}
+.dashboard__crawler-login-head span {
+  margin-top: 3px;
+  color: rgba(71, 85, 105, 0.66);
+  font-size: 11px;
+  font-weight: 760;
+  word-break: break-all;
+}
+.dashboard__crawler-login-preview {
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  min-height: 180px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px dashed rgba(20, 184, 166, 0.26);
+}
+.dashboard__crawler-login-preview img {
+  display: block;
+  width: 100%;
+  max-height: 260px;
+  object-fit: contain;
+}
+.dashboard__crawler-login-preview div {
+  padding: 18px;
+  text-align: center;
+}
+.dashboard__crawler-login-preview strong,
+.dashboard__crawler-login-preview span {
+  display: block;
+}
+.dashboard__crawler-login-preview strong {
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 950;
+}
+.dashboard__crawler-login-preview span {
+  margin-top: 8px;
+  color: rgba(71, 85, 105, 0.70);
+  font-size: 12px;
+  line-height: 1.6;
 }
 .dashboard__crawler-field,
 .dashboard__crawler-options label {

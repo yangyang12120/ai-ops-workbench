@@ -61,7 +61,7 @@ The crawler must be a first-party feature, not an embedded third-party website.
 
 Current backend contract:
 
-- `POST /api/login`: starts WeChat public-account login using the persistent browser profile.
+- `POST /api/login`: starts WeChat public-account login using the persistent browser profile and must return immediately with a task id plus QR preview URLs.
 - `POST /api/wechat-login`: compatibility alias for old frontend callers.
 - `GET /api/state`: returns `wechatSession` and `wechatProfileReady`.
 - `POST /api/v1/wechat/crawl`: searches official accounts and pulls recent article metadata.
@@ -97,6 +97,7 @@ Implementation notes:
 
 - Reuse `launchWechatContext` and the existing profile directory from `backend/browser.mjs` and `backend/server.mjs`.
 - Reuse login validation from `ensureLoggedIn` in `backend/wechat-publisher.mjs`.
+- Keep the login action asynchronous with `startAutomation`, not blocking `runAutomation`; users need the task id and `/logs/<task>/login-page.png` preview while they scan.
 - Use the WeChat backend endpoints through the logged-in browser session, not a public scraping endpoint.
 - Export JSON under the generated workspace so it is available via `/generated/...`.
 - Treat `includeContent` as optional and slower. Metadata list retrieval should stay usable without body extraction.
@@ -107,6 +108,7 @@ Implementation notes:
 Place the crawler inside `DashboardView.vue` as a real tool panel:
 
 - Login button.
+- Visible login task state and QR preview image.
 - Keyword input.
 - Account limit and article limit controls.
 - Optional body-text extraction checkbox.
@@ -140,3 +142,4 @@ Run verification from the repository clone whenever possible:
 - Do not mix PR/public-opinion green command-center patterns into the new-media creator dashboard.
 - Do not add fake crawler results just to make the UI look populated.
 - Do not hide the required WeChat login state from the user.
+- Do not make `/api/login` wait until QR login finishes before responding; that makes the UI look stuck and prevents users from seeing the QR preview.

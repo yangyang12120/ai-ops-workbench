@@ -9,6 +9,7 @@ git-err.txt
 node_modules/
 dist/
 wechat-mp-rpa-ui/dist/
+wechat-mp-rpa-ui/vite.config.js.timestamp-*.mjs
 logs/
 workspace/
 sessions/
