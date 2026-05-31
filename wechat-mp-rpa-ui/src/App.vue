@@ -85,6 +85,7 @@ const SopKanban = defineAsyncPage(() => import('./components/scene-operation/Sop
 const DashboardOperation = defineAsyncPage(() => import('./components/scene-operation/DashboardOperation.vue'))
 const MediaTranscriber = defineAsyncPage(() => import('./components/scene-operation/MediaTranscriber.vue'))
 const WechatPublishView = defineAsyncPage(() => import('./components/WechatPublishView.vue'))
+const WechatCaptureView = defineAsyncPage(() => import('./components/WechatCaptureView.vue'))
 
 const pageRegistry = {
   DashboardView,
@@ -97,6 +98,7 @@ const pageRegistry = {
   DashboardOperation,
   MediaTranscriber,
   WechatPublishView,
+  WechatCaptureView,
 }
 
 const store = useAppStore()
@@ -108,7 +110,11 @@ const aiPanelOpen = ref(false)
 
 /** 移动端侧边栏打开状态 */
 const mobileSidebarOpen = ref(false)
-const activeWorkspaceComponent = computed(() => pageRegistry[ws.activePageConfig?.component] ?? DashboardView)
+function resolveWorkspaceComponent(pageConfig) {
+  return pageRegistry[pageConfig?.component] ?? DashboardView
+}
+
+const activeWorkspaceComponent = computed(() => resolveWorkspaceComponent(ws.activePageConfig))
 const activeWorkspaceProps = computed(() => ws.activePageConfig?.componentProps ?? {})
 
 // main.js 保证未认证时不会挂载此组件，此处为安全兜底

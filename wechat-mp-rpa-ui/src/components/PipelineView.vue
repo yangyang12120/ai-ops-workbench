@@ -22,12 +22,7 @@
           <StatusBadge label="服务端配置" :value="store.serverConfigStatus" sub="Key 仅保存在后端" :status="store.serverConfigStatus === '已就绪' ? 'ok' : 'idle'" />
         </div>
 
-        <div class="flex gap-2">
-          <button class="btn-ghost flex-1 text-xs py-2" :disabled="loginLoading" @click="doLogin">
-            {{ loginLoading ? '连接中…' : '平台登录' }}
-          </button>
-        </div>
-        <p v-if="loginError" class="pipeline-login-error">{{ loginError }}</p>
+        <WechatSessionPanel compact />
       </GlassCard>
 
       <!-- 通道说明 -->
@@ -397,47 +392,16 @@
           <p class="text-xs text-tertiary">{{ store.activeTask.message ?? '' }}</p>
         </div>
 
-        <div v-if="loginTaskId && !wechatSessionReady" class="pipeline-login-card">
-          <div class="pipeline-login-card__head">
-            <div>
-              <strong>扫码登录公众号</strong>
-              <span>{{ loginStatusText }}</span>
-            </div>
-            <button class="btn-ghost-sm" type="button" @click="refreshLoginPreview">刷新</button>
-          </div>
-          <div class="pipeline-login-card__preview">
-            <img
-              v-if="loginPreviewUrl && !loginImageError"
-              :src="loginPreviewUrl"
-              alt="公众号登录二维码预览"
-              @error="handleLoginImageError"
-            />
-            <div v-else>
-              <strong>二维码截图生成中</strong>
-              <span>稍等 1-2 秒后点击刷新；如果仍未出现，请重新点左侧“平台登录”。</span>
-            </div>
-          </div>
-          <a
-            v-if="loginPreviewUrl"
-            class="pipeline-login-card__link"
-            :href="loginPreviewUrl"
-            target="_blank"
-            rel="noreferrer"
-          >
-            新窗口打开登录截图
-          </a>
-        </div>
-
         <div class="space-y-2 max-h-96 overflow-y-auto pr-1">
           <article v-for="run in store.history" :key="run.id" class="glass-inset p-2.5 rounded-xl text-xs">
             <div class="flex items-start justify-between gap-2 mb-0.5">
               <div>
-                <p class="capitalize text-tertiary">{{ run.kind }}</p>
-                <p class="font-semibold text-white">{{ run.title || run.theme || '-' }}</p>
+                <p class="capitalize text-tertiary">{{ run.kind || run.command || '任务' }}</p>
+                <p class="font-semibold text-white">{{ run.title || run.theme || run.command || '-' }}</p>
               </div>
-              <span class="px-2 py-0.5 rounded-full flex-shrink-0 font-semibold text-[11px]" :class="run.status === 'completed' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'">{{ run.status === 'completed' ? '成功' : '失败' }}</span>
+              <span class="px-2 py-0.5 rounded-full flex-shrink-0 font-semibold text-[11px]" :class="isRunSuccess(run) ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'">{{ isRunSuccess(run) ? '成功' : '失败' }}</span>
             </div>
-            <p class="text-tertiary">{{ formatTime(run.createdAt) }}</p>
+            <p class="text-tertiary">{{ formatTime(run.createdAt || run.startedAt || run.id) }}</p>
             <p v-if="run.error" class="text-rose-400 mt-0.5 line-clamp-1">{{ run.error }}</p>
             <a v-if="run.screenshotPath" :href="run.screenshotPath" target="_blank" rel="noreferrer" class="text-yellow-400 mt-0.5 inline-block hover:underline">查看截图</a>
           </article>
@@ -460,16 +424,12 @@ import { ref, computed } from 'vue'
 import GlassCard from './ui/GlassCard.vue'
 import EmptyState from './ui/EmptyState.vue'
 import StatusBadge from './ui/StatusBadge.vue'
+import WechatSessionPanel from './WechatSessionPanel.vue'
 import { useAppStore } from '../stores/app.js'
 
 const store = useAppStore()
 const composeBusy = ref(false)
 const publishBusy = ref(false)
-const loginLoading = ref(false)
-const loginTask = ref(null)
-const loginPreviewVersion = ref(0)
-const loginImageError = ref(false)
-const loginError = ref('')
 const batchThemesText = ref('')
 const composeMessage = ref('')
 const composeError = ref(false)
@@ -591,28 +551,6 @@ const batchStats = computed(() => [
   { label: '已完成', value: store.batchDoneCount },
 ])
 
-const activeWechatLoginTask = computed(() => {
-  const task = store.activeTask
-  return ['login', 'wechat-login'].includes(task?.kind) && task?.status === 'running' ? task : null
-})
-const wechatSessionReady = computed(() =>
-  store.sessionStatus === '已就绪' && !activeWechatLoginTask.value
-)
-const loginTaskId = computed(() => loginTask.value?.id || activeWechatLoginTask.value?.id || '')
-const loginPreviewUrl = computed(() => {
-  const taskId = loginTaskId.value
-  const rawUrl = loginTask.value?.previewUrl || activeWechatLoginTask.value?.previewUrl || (taskId ? `/logs/${encodeURIComponent(taskId)}/login-page.png` : '')
-  if (!rawUrl) return ''
-  const separator = rawUrl.includes('?') ? '&' : '?'
-  return `${rawUrl}${separator}v=${loginPreviewVersion.value}`
-})
-const loginStatusText = computed(() => {
-  if (wechatSessionReady.value) return '公众号会话已就绪。'
-  if (activeWechatLoginTask.value) return '登录任务进行中，请用微信扫码确认。'
-  if (loginTask.value?.id) return '登录任务已启动，如二维码未显示请刷新。'
-  return '点击平台登录后，会在这里显示二维码截图。'
-})
-
 function selectContentType(type) {
   if (!type) return
   store.composeForm.contentType = type.id
@@ -663,40 +601,6 @@ function onContentFile(e) {
   reader.readAsText(file)
 }
 
-async function doLogin() {
-  loginLoading.value = true
-  loginImageError.value = false
-  loginError.value = ''
-  try {
-    const res = await fetch('/api/wechat-login', { method: 'POST' })
-    const json = await res.json().catch(() => ({}))
-    if (!res.ok || json.ok === false) {
-      throw new Error(json.error || `HTTP ${res.status}`)
-    }
-    loginTask.value = {
-      ...(json.task || {}),
-      previewUrl: json.previewUrl || json.task?.previewUrl || '',
-      readyPreviewUrl: json.readyPreviewUrl || json.task?.readyPreviewUrl || '',
-    }
-    loginPreviewVersion.value += 1
-    setTimeout(refreshLoginPreview, 1400)
-  } catch (error) {
-    loginError.value = `无法打开公众号登录：${error.message || error}`
-  } finally {
-    loginLoading.value = false
-    await Promise.allSettled([store.fetchState(), store.fetchHistory()])
-  }
-}
-
-function refreshLoginPreview() {
-  loginImageError.value = false
-  loginPreviewVersion.value += 1
-  Promise.allSettled([store.fetchState(), store.fetchHistory()])
-}
-
-function handleLoginImageError() {
-  loginImageError.value = true
-}
 async function doCompose() {
   composeMessage.value = ''
   composeError.value = false
@@ -812,10 +716,23 @@ function applyTemplate(tpl) {
   if (tpl.notes) store.composeForm.notes = tpl.notes
 }
 
+function normalizeTimestamp(ts) {
+  const text = String(ts || '').trim()
+  const pathSafeMatch = text.match(/^(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z$/)
+  return pathSafeMatch
+    ? `${pathSafeMatch[1]}T${pathSafeMatch[2]}:${pathSafeMatch[3]}:${pathSafeMatch[4]}.${pathSafeMatch[5]}Z`
+    : text
+}
+
 function formatTime(ts) {
   if (!ts) return '-'
-  try { return new Date(ts).toLocaleString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) }
-  catch { return ts }
+  const date = new Date(normalizeTimestamp(ts))
+  if (Number.isNaN(date.getTime())) return '-'
+  return date.toLocaleString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
+function isRunSuccess(run) {
+  return run?.status === 'completed' || run?.ok === true
 }
 </script>
 
@@ -829,102 +746,6 @@ function formatTime(ts) {
 .pipeline__sidebar { display: flex; flex-direction: column; gap: 16px; }
 .pipeline__main   { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .pipeline__right  { display: flex; flex-direction: column; gap: 16px; }
-
-.pipeline-login-error {
-  margin-top: 8px;
-  color: #be123c;
-  font-size: 12px;
-  font-weight: 800;
-  line-height: 1.5;
-}
-
-.pipeline-login-card {
-  display: grid;
-  gap: 12px;
-  margin-bottom: 12px;
-  padding: 12px;
-  border: 1px solid rgba(20, 184, 166, 0.18);
-  border-radius: 18px;
-  background:
-    linear-gradient(135deg, rgba(240, 253, 250, 0.92), rgba(255, 251, 235, 0.74)),
-    rgba(255, 255, 255, 0.82);
-}
-
-.pipeline-login-card__head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.pipeline-login-card__head strong,
-.pipeline-login-card__head span {
-  display: block;
-}
-
-.pipeline-login-card__head strong {
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 950;
-}
-
-.pipeline-login-card__head span {
-  margin-top: 3px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.pipeline-login-card__preview {
-  overflow: hidden;
-  display: grid;
-  place-items: center;
-  min-height: 180px;
-  border: 1px dashed rgba(20, 184, 166, 0.28);
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.74);
-}
-
-.pipeline-login-card__preview img {
-  display: block;
-  width: 100%;
-  max-height: 260px;
-  object-fit: contain;
-}
-
-.pipeline-login-card__preview div {
-  padding: 18px;
-  text-align: center;
-}
-
-.pipeline-login-card__preview strong,
-.pipeline-login-card__preview span {
-  display: block;
-}
-
-.pipeline-login-card__preview strong {
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 950;
-}
-
-.pipeline-login-card__preview span {
-  margin-top: 8px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-.pipeline-login-card__link {
-  color: #0f766e;
-  font-size: 12px;
-  font-weight: 850;
-  text-decoration: none;
-}
-
-.pipeline-login-card__link:hover {
-  text-decoration: underline;
-}
 
 .content-type-grid,
 .research-options-grid {
