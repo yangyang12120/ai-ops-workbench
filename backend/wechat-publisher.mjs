@@ -127,13 +127,41 @@ async function getToken(page) {
   });
 }
 
-async function waitUntilLoggedIn(page, timeoutMs = 10 * 60 * 1000) {
+function isPageClosedError(error) {
+  return /Target page, context or browser has been closed|Page closed|Context closed/i.test(String(error?.message || error || ""));
+}
+
+async function refreshLoginPreview(page, runDir) {
+  if (!runDir) return;
+  try {
+    await saveScreenshot(page, runDir, "login-page");
+  } catch {
+    // Preview refresh is best-effort; the login loop handles fatal page errors.
+  }
+}
+
+async function waitUntilLoggedIn(page, timeoutMs = 10 * 60 * 1000, options = {}) {
   const start = Date.now();
+  let lastPreviewAt = 0;
 
   while (Date.now() - start < timeoutMs) {
-    const token = await getToken(page);
+    let token = "";
+    try {
+      token = await getToken(page);
+    } catch (error) {
+      if (isPageClosedError(error)) {
+        throw new Error("公众号登录浏览器窗口已关闭，请重新点击“公众号登录”并扫码。");
+      }
+      throw error;
+    }
+
     if (token) {
       return token;
+    }
+
+    if (options.runDir && Date.now() - lastPreviewAt > 3000) {
+      await refreshLoginPreview(page, options.runDir);
+      lastPreviewAt = Date.now();
     }
 
     await sleep(1500);
@@ -153,8 +181,10 @@ function createWechatSessionExpiredError() {
 
 export async function initLogin(page, runDir, timeoutMs) {
   await page.goto(MP_HOME_URL, { waitUntil: "domcontentloaded" });
+  await page.waitForLoadState("networkidle", { timeout: 10000 }).catch(() => {});
+  await sleep(1800);
   await saveScreenshot(page, runDir, "login-page");
-  const token = await waitUntilLoggedIn(page, timeoutMs);
+  const token = await waitUntilLoggedIn(page, timeoutMs, { runDir });
   await saveScreenshot(page, runDir, "login-success");
   return { token };
 }

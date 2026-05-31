@@ -112,6 +112,7 @@ Place the crawler inside `DashboardView.vue` as a real tool panel:
 
 - Login button.
 - Visible login task state and QR preview image.
+- If WeChat login can be started outside the dashboard, such as `PipelineView.vue`, show the same QR preview flow there instead of only writing the task to the run history.
 - Keyword input.
 - Account limit and article limit controls.
 - Optional body-text extraction checkbox.

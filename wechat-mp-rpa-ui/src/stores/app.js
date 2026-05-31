@@ -118,6 +118,7 @@ export const useAppStore = defineStore('app', () => {
     const map = {
       compose: `生成文章：${task.theme ?? ''}`,
       'generate-image': '生成封面图',
+      login: '公众号登录',
       'wechat-login': '公众号登录',
       'gemini-web-login': '旧图像通道（已停用）',
       publish: `发布文章：${task.title ?? ''}`,

@@ -57,11 +57,11 @@ const crawlerArticles = computed(() => crawlerResult.value?.articles ?? [])
 const crawlerSelectedAccount = computed(() => crawlerResult.value?.selectedAccount ?? null)
 const crawlerExport = computed(() => crawlerResult.value?.export ?? null)
 const crawlerHasResult = computed(() => crawlerAccounts.value.length > 0 || crawlerArticles.value.length > 0)
-const wechatSessionReady = computed(() => store.serverState?.wechatProfileReady === true || store.sessionStatus === '已就绪')
 const activeWechatLoginTask = computed(() => {
   const task = store.activeTask
-  return task?.kind === 'login' && task?.status === 'running' ? task : null
+  return ['login', 'wechat-login'].includes(task?.kind) && task?.status === 'running' ? task : null
 })
+const wechatSessionReady = computed(() => store.sessionStatus === '已就绪' && !activeWechatLoginTask.value)
 const crawlerLoginInProgress = computed(() => crawlerLoginLoading.value || Boolean(activeWechatLoginTask.value))
 const crawlerLoginTaskId = computed(() => crawlerLoginTask.value?.id || activeWechatLoginTask.value?.id || '')
 const crawlerLoginPreviewUrl = computed(() => {
@@ -105,10 +105,7 @@ async function startWechatLogin() {
     }
     crawlerLoginPreviewVersion.value += 1
     toast.info('公众号登录任务已启动，请扫描二维码完成登录。', { duration: 5500 })
-    setTimeout(() => {
-      crawlerLoginPreviewVersion.value += 1
-      refreshRuntimeState()
-    }, 1400)
+    setTimeout(refreshCrawlerLoginPreview, 1400)
   } catch (error) {
     toast.error(`无法打开公众号登录：${error.message || error}`)
   } finally {
