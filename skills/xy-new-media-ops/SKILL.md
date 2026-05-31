@@ -127,6 +127,15 @@ Do not use an iframe for this workflow. Do not link users to third-party authori
 - Do not claim model-backed AI detection unless a real API endpoint is wired.
 - Avoid turning advisory text into blocking warnings unless the data is authoritative.
 
+## Reference Article Structure
+
+When adding article-structure, reference-article, or "爆文拆解" workflows:
+
+- Borrow only the structure: opening hook, problem chain, argument order, evidence slots, transitions, and CTA rhythm.
+- Do not copy source wording, title phrasing, golden sentences, examples, or consecutive sentence patterns.
+- Convert the reference into an original topic, outline, and material checklist before drafting.
+- Keep copyright and fact-check reminders visible near the workflow or AI preset.
+
 ## Verification
 
 Run verification from the repository clone whenever possible:

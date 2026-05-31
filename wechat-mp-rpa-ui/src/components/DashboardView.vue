@@ -38,6 +38,7 @@ const crawlerError = ref('')
 
 const creationTemplates = [
   { key: 'hot-topic', title: '热点选题', desc: '把当天趋势拆成 3 个可发布角度', color: 'peach', page: 'pipeline', prompt: '围绕今日热点，生成一组选题标题和内容角度。' },
+  { key: 'structure-remix', title: '结构拆解', desc: '参考爆文节奏，改写成原创大纲', color: 'violet', page: 'pipeline', prompt: '请拆解参考文章的结构节奏，只借鉴框架与段落功能，不复制原文，并生成一版原创公众号大纲。' },
   { key: 'short-video', title: '短视频脚本', desc: '开场钩子、分镜、口播稿一键起草', color: 'aqua', page: 'pipeline', prompt: '生成一条 60 秒短视频脚本，包含钩子、分镜和口播。' },
   { key: 'calendar', title: '发布节奏', desc: '把选题排进今日 / 本周 / 长尾池', color: 'sun', page: 'pipeline', prompt: '请把当前内容主题整理成一份本周发布节奏，包含每日主题、平台和复盘指标。' },
   { key: 'subtitle', title: '字幕转写', desc: '音视频批量生成 LRC / SRT / VTT', color: 'lime', page: 'media-transcribe', prompt: '' },
@@ -254,6 +255,7 @@ const contentPillars = computed(() => [
 
 const titlePatterns = [
   { key: 'why-now', label: '为什么现在', pattern: '为什么「{topic}」正在成为新机会？', tone: '解释型' },
+  { key: 'structure-map', label: '结构拆解', pattern: '拆解「{topic}」：从问题到行动的 4 段式', tone: '结构型' },
   { key: 'three-angles', label: '三个角度', pattern: '看懂「{topic}」：这 3 个角度最关键', tone: '清单型' },
   { key: 'avoid-mistake', label: '避坑提醒', pattern: '做「{topic}」前，先避开这几个误区', tone: '实用型' },
   { key: 'quick-guide', label: '快速上手', pattern: '一篇讲清「{topic}」的执行流程', tone: '教程型' },
@@ -434,7 +436,7 @@ const successRate = computed(() => {
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M21 21l-4.35-4.35m1.35-5.65a7 7 0 11-14 0 7 7 0 0114 0z"/>
           </svg>
-          <input v-model="creativeSearch" placeholder="搜索：热点选题、短视频脚本、字幕转写..." />
+          <input v-model="creativeSearch" placeholder="搜索：热点选题、结构拆解、短视频脚本、字幕转写..." />
           <button @click="ws.setPage('pipeline')">开始创作</button>
         </div>
       </div>
