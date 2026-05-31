@@ -28,6 +28,25 @@ const navItems = computed(() =>
   }))
 )
 
+const navGroups = computed(() => {
+  const groups = []
+  const groupMap = new Map()
+  for (const item of navItems.value) {
+    const key = item.navGroup || 'default'
+    if (!groupMap.has(key)) {
+      const group = {
+        key,
+        label: item.navGroupLabel || '',
+        items: [],
+      }
+      groupMap.set(key, group)
+      groups.push(group)
+    }
+    groupMap.get(key).items.push(item)
+  }
+  return groups
+})
+
 /** 平板端 hover 展开状态 */
 const tabletExpanded = ref(false)
 
@@ -69,6 +88,10 @@ function onNavClick(key) {
   }
 }
 
+function navItemTitle(item, group) {
+  return group.label ? `${group.label} / ${item.label}` : item.label
+}
+
 // ── ESC 键关闭移动端抽屉 ──
 function onKeydown(e) {
   if (e.key === 'Escape' && props.mobileOpen) {
@@ -98,6 +121,7 @@ watch(() => ws.activeScene, () => {
   if (isMobile.value && props.mobileOpen) {
     closeMobileDrawer()
   }
+  updateIndicator()
 })
 
 // ── 平板端 hover 展开控制 ──
@@ -132,15 +156,21 @@ function onTabletMouseLeave() {
           class="app-sidebar__indicator"
           :style="{ transform: `translateY(${indicatorTop}px)`, height: indicatorHeight + 'px' }"
         />
-        <button
-        v-for="item in navItems"
-        :key="item.key"
-        v-ripple
-        class="app-sidebar__item list-item-hover state-layer state-layer--brand"
-        :class="{ 'app-sidebar__item--active': item.active }"
-        :title="item.label"
-        @click="onNavClick(item.key)"
-      >
+        <div
+          v-for="group in navGroups"
+          :key="group.key"
+          class="app-sidebar__group"
+        >
+          <div v-if="group.label" class="app-sidebar__group-label">{{ group.label }}</div>
+          <button
+            v-for="item in group.items"
+            :key="item.key"
+            v-ripple
+            class="app-sidebar__item list-item-hover state-layer state-layer--brand"
+            :class="{ 'app-sidebar__item--active': item.active }"
+            :title="navItemTitle(item, group)"
+            @click="onNavClick(item.key)"
+          >
           <!-- 危机雷达 -->
           <svg v-if="item.icon === 'crisis-radar'" class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/>
@@ -190,8 +220,9 @@ function onTabletMouseLeave() {
           <svg v-else class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9"/>
           </svg>
-          <span class="app-sidebar__label">{{ item.label }}</span>
-        </button>
+            <span class="app-sidebar__label">{{ item.label }}</span>
+          </button>
+        </div>
       </nav>
 
     <!-- 底部：AI 助理 + 系统状态 -->
@@ -274,6 +305,31 @@ body.scene-investment .app-sidebar {
   width: 100%;
   user-select: none;
   white-space: nowrap;
+}
+.app-sidebar__group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.app-sidebar__group + .app-sidebar__group {
+  margin-top: 10px;
+}
+.app-sidebar__group-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 14px 2px;
+  color: rgba(120, 113, 108, 0.66);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+.app-sidebar__group-label::after {
+  content: '';
+  height: 1px;
+  flex: 1;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(217, 119, 6, 0.24), transparent);
 }
 .app-sidebar__item:hover {
   color: rgba(28, 25, 23, 0.9);
@@ -420,6 +476,7 @@ body.scene-investment .app-sidebar {
 
   /* 平板端图标模式隐藏文字 */
   .app-sidebar--tablet .app-sidebar__label,
+  .app-sidebar--tablet .app-sidebar__group-label,
   .app-sidebar--tablet .app-sidebar__ai-label,
   .app-sidebar--tablet .app-sidebar__ai-arrow,
   .app-sidebar--tablet .app-sidebar__status-text,
@@ -434,6 +491,9 @@ body.scene-investment .app-sidebar {
     padding: 10px 0;
     gap: 0;
   }
+  .app-sidebar--tablet .app-sidebar__group + .app-sidebar__group {
+    margin-top: 4px;
+  }
 
   /* 平板端 hover 展开 */
   .app-sidebar--tablet-expanded {
@@ -445,6 +505,7 @@ body.scene-investment .app-sidebar {
 
   /* hover 展开时恢复文字 */
   .app-sidebar--tablet-expanded .app-sidebar__label,
+  .app-sidebar--tablet-expanded .app-sidebar__group-label,
   .app-sidebar--tablet-expanded .app-sidebar__ai-label,
   .app-sidebar--tablet-expanded .app-sidebar__ai-arrow,
   .app-sidebar--tablet-expanded .app-sidebar__status-text,
@@ -457,6 +518,9 @@ body.scene-investment .app-sidebar {
     justify-content: flex-start;
     padding: 10px 14px;
     gap: 10px;
+  }
+  .app-sidebar--tablet-expanded .app-sidebar__group + .app-sidebar__group {
+    margin-top: 10px;
   }
 
 }
@@ -485,6 +549,12 @@ body.scene-operation .app-sidebar {
 
 body.scene-operation .app-sidebar__item {
   color: var(--text-secondary);
+}
+body.scene-operation .app-sidebar__group-label {
+  color: rgba(71, 85, 105, 0.58);
+}
+body.scene-operation .app-sidebar__group-label::after {
+  background: linear-gradient(90deg, rgba(14, 203, 129, 0.22), transparent);
 }
 body.scene-operation .app-sidebar__item:hover {
   color: var(--text-primary);

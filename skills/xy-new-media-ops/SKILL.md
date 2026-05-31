@@ -46,6 +46,7 @@ Do not turn it into a marketing landing page. The first screen is a tool surface
 - Do not add sidebar entries unless the route/component is already wired in `App.vue` and `workspace.js`.
 - Prefer enhancing existing pages before creating new pages.
 - Keep cross-scene behavior separate from PR/public-opinion operation components.
+- When the left navigation feels mixed, group existing entries with `navGroup` and `navGroupLabel` in `workspaceRegistry.js` before adding new pages. Keep the mobile bottom nav flat.
 
 ## Dashboard Rules
 
