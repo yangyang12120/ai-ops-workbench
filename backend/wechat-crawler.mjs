@@ -2,6 +2,7 @@ import { ensureLoggedIn } from "./wechat-publisher.mjs";
 
 const MP_HOME_URL = "https://mp.weixin.qq.com/";
 const SEARCH_BIZ_URL = "https://mp.weixin.qq.com/cgi-bin/searchbiz";
+const APPMSG_PUBLISH_URL = "https://mp.weixin.qq.com/cgi-bin/appmsgpublish";
 const LIST_APPMSG_URL = "https://mp.weixin.qq.com/cgi-bin/appmsg";
 
 function clampNumber(value, min, max, fallback) {
@@ -50,6 +51,18 @@ function stripHtml(html) {
   );
 }
 
+function safeParseJson(value) {
+  if (value == null || value === "") return null;
+  if (typeof value === "object") return value;
+  if (typeof value !== "string") return null;
+
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+}
+
 function extractArticleBody(html) {
   const bodyMatch = String(html ?? "").match(/<div[^>]+id="js_content"[^>]*>([\s\S]*?)<\/div>/i);
   return bodyMatch ? stripHtml(bodyMatch[1]) : "";
@@ -59,7 +72,10 @@ async function fetchWechatJson(page, url) {
   const response = await page.evaluate(async (requestUrl) => {
     const res = await fetch(requestUrl, {
       credentials: "include",
-      headers: { "X-Requested-With": "XMLHttpRequest" },
+      headers: {
+        "Accept": "application/json, text/javascript, */*; q=0.01",
+        "X-Requested-With": "XMLHttpRequest",
+      },
     });
     return { ok: res.ok, status: res.status, text: await res.text() };
   }, url);
@@ -76,7 +92,7 @@ async function fetchWechatJson(page, url) {
   }
 
   if (parsed?.base_resp?.ret && parsed.base_resp.ret !== 0) {
-    throw new Error(parsed.base_resp.err_msg || "WeChat request was rejected");
+    throw new Error(parsed.base_resp.err_msg || parsed.base_resp.errmsg || "WeChat request was rejected");
   }
 
   return parsed;
@@ -93,15 +109,24 @@ function normalizeAccount(item = {}) {
 }
 
 function normalizeArticle(item = {}, includeContent = false) {
-  const publishTime = normalizeTimestamp(item.update_time ?? item.create_time ?? item.datetime);
+  const publishTime = normalizeTimestamp(
+    item.update_time ??
+    item.create_time ??
+    item.datetime ??
+    item.sent_time ??
+    item.publish_time,
+  );
   const article = {
+    id: String(item.appmsgid ?? item.app_msg_id ?? item.msgid ?? item.id ?? "").trim(),
+    itemIndex: Number(item.itemidx ?? item.item_idx ?? item.idx ?? 0) || 0,
     title: decodeHtmlEntities(item.title ?? ""),
     digest: decodeHtmlEntities(item.digest ?? item.summary ?? ""),
-    cover: normalizeArticleUrl(item.cover ?? item.cover_url ?? item.cover_img ?? ""),
-    url: normalizeArticleUrl(item.link ?? item.url ?? item.content_url ?? ""),
+    cover: normalizeArticleUrl(item.cover ?? item.cover_url ?? item.cover_img ?? item.image_url ?? ""),
+    url: normalizeArticleUrl(item.link ?? item.url ?? item.content_url ?? item.content_url_html ?? ""),
     publishTime,
     publishTimeIso: publishTime ? new Date(publishTime).toISOString() : "",
     author: decodeHtmlEntities(item.author ?? ""),
+    sourceUrl: normalizeArticleUrl(item.source_url ?? ""),
   };
 
   if (includeContent) {
@@ -110,6 +135,48 @@ function normalizeArticle(item = {}, includeContent = false) {
   }
 
   return article;
+}
+
+function normalizePublishedArticleCandidates(data, includeContent) {
+  const publishPage = safeParseJson(data?.publish_page) ?? data?.publish_page ?? data;
+  const listCandidates = [
+    publishPage?.publish_list,
+    publishPage?.list,
+    data?.publish_list,
+    data?.app_msg_list,
+    data?.list,
+  ];
+  const publishList = listCandidates.find((candidate) => Array.isArray(candidate)) ?? [];
+  const articles = [];
+
+  for (const item of publishList) {
+    const publishInfo = safeParseJson(item?.publish_info) ?? item?.publish_info ?? {};
+    const sentInfo = publishInfo?.sent_info ?? item?.sent_info ?? {};
+    const appmsgListCandidates = [
+      publishInfo?.appmsg_info,
+      publishInfo?.app_msg_list,
+      publishInfo?.appmsg_list,
+      item?.appmsg_info,
+      item?.app_msg_list,
+    ];
+    const appmsgList = appmsgListCandidates.find((candidate) => Array.isArray(candidate));
+    const sourceItems = appmsgList?.length ? appmsgList : [item];
+
+    for (const sourceItem of sourceItems) {
+      const merged = {
+        ...(typeof publishInfo === "object" ? publishInfo : {}),
+        ...(typeof item === "object" ? item : {}),
+        ...(typeof sourceItem === "object" ? sourceItem : {}),
+        sent_time: sentInfo?.time ?? sentInfo?.sent_time,
+      };
+      const article = normalizeArticle(merged, includeContent);
+      if (article.title && article.url) {
+        articles.push(article);
+      }
+    }
+  }
+
+  return articles;
 }
 
 async function searchOfficialAccounts(page, token, keyword, accountLimit) {
@@ -135,6 +202,39 @@ async function searchOfficialAccounts(page, token, keyword, accountLimit) {
 }
 
 async function listOfficialAccountArticles(page, token, fakeid, articleLimit, includeContent) {
+  const modernArticles = await listOfficialAccountArticlesByPublishApi(page, token, fakeid, articleLimit, includeContent)
+    .catch(() => null);
+  if (modernArticles?.length) {
+    return modernArticles;
+  }
+
+  return listOfficialAccountArticlesByLegacyApi(page, token, fakeid, articleLimit, includeContent);
+}
+
+async function listOfficialAccountArticlesByPublishApi(page, token, fakeid, articleLimit, includeContent) {
+  const url = new URL(APPMSG_PUBLISH_URL);
+  url.searchParams.set("sub", "list");
+  url.searchParams.set("search_field", "null");
+  url.searchParams.set("begin", "0");
+  url.searchParams.set("count", String(articleLimit));
+  url.searchParams.set("query", "");
+  url.searchParams.set("fakeid", fakeid);
+  url.searchParams.set("type", "101_1");
+  url.searchParams.set("free_publish_type", "1");
+  url.searchParams.set("sub_action", "list_ex");
+  url.searchParams.set("token", token);
+  url.searchParams.set("lang", "zh_CN");
+  url.searchParams.set("f", "json");
+  url.searchParams.set("ajax", "1");
+
+  const data = await fetchWechatJson(page, url.toString());
+  const articles = normalizePublishedArticleCandidates(data, includeContent).slice(0, articleLimit);
+  if (!includeContent || !articles.length) return articles;
+
+  return hydrateArticleBodies(articles);
+}
+
+async function listOfficialAccountArticlesByLegacyApi(page, token, fakeid, articleLimit, includeContent) {
   const url = new URL(LIST_APPMSG_URL);
   url.searchParams.set("action", "list_ex");
   url.searchParams.set("token", token);
@@ -158,6 +258,10 @@ async function listOfficialAccountArticles(page, token, fakeid, articleLimit, in
   const articles = list.map((item) => normalizeArticle(item, includeContent)).filter((item) => item.title && item.url);
   if (!includeContent || !articles.length) return articles;
 
+  return hydrateArticleBodies(articles);
+}
+
+async function hydrateArticleBodies(articles) {
   const limit = Math.min(articles.length, 5);
   for (let index = 0; index < limit; index += 1) {
     const article = articles[index];

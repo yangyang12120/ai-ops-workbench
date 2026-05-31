@@ -145,6 +145,12 @@ async function waitUntilLoggedIn(page, timeoutMs = 10 * 60 * 1000) {
   throw new Error("Login not completed within timeout");
 }
 
+function createWechatSessionExpiredError() {
+  const error = new Error("公众号登录已过期，请先点击“公众号登录”并扫码完成登录。");
+  error.statusCode = 428;
+  return error;
+}
+
 export async function initLogin(page, runDir, timeoutMs) {
   await page.goto(MP_HOME_URL, { waitUntil: "domcontentloaded" });
   await saveScreenshot(page, runDir, "login-page");
@@ -161,7 +167,7 @@ export async function ensureLoggedIn(page, runDir) {
   }
 
   await saveScreenshot(page, runDir, "login-required");
-  throw new Error("WeChat session expired. Run `npm run init-login` first.");
+  throw createWechatSessionExpiredError();
 }
 
 async function openEditor(page, token) {

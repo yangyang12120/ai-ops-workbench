@@ -100,9 +100,10 @@ Implementation notes:
 - Reuse login validation from `ensureLoggedIn` in `backend/wechat-publisher.mjs`.
 - Keep the login action asynchronous with `startAutomation`, not blocking `runAutomation`; users need the task id and `/logs/<task>/login-page.png` preview while they scan.
 - Use the WeChat backend endpoints through the logged-in browser session, not a public scraping endpoint.
+- Search accounts with `cgi-bin/searchbiz?action=search_biz`; fetch recent articles with `cgi-bin/appmsgpublish?sub=list&type=101_1&free_publish_type=1&sub_action=list_ex`, parsing nested/stringified `publish_page` and `publish_info`. Keep the older `cgi-bin/appmsg?action=list_ex&type=9` path only as a fallback.
 - Export JSON under the generated workspace so it is available via `/generated/...`.
 - Treat `includeContent` as optional and slower. Metadata list retrieval should stay usable without body extraction.
-- If the user is not logged into WeChat, return a clear error and let the UI offer the login action.
+- If the user is not logged into WeChat, return a clear 428-style error and let the UI offer the login action.
 
 ## UI Pattern For Article Capture
 

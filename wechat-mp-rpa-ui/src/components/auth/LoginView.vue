@@ -160,7 +160,7 @@
           </button>
         </form>
 
-        <p class="lv__footer">XY Workspace · 舆情公关运营</p>
+        <p class="lv__footer">XY Workspace · {{ selectedScene === 'operation' ? '舆情公关运营' : '新媒体运营' }}</p>
       </div>
     </div>
   </div>
@@ -253,9 +253,11 @@ async function handleLogin() {
 /* ── 根布局 ─────────────────────────────────────────── */
 .lv {
   min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(420px, 1fr);
   font-family: -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  overflow-x: hidden;
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -380,6 +382,8 @@ async function handleLogin() {
   display: flex;
   align-items: center;
   justify-content: center;
+  min-height: 100vh;
+  min-height: 100dvh;
   padding: 48px 56px;
   transition: background 0.6s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -472,11 +476,17 @@ async function handleLogin() {
 /* ── 右侧登录区 ──────────────────────────────────────── */
 .lv__panel {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   justify-content: center;
-  padding: 48px 40px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  max-height: 100vh;
+  max-height: 100dvh;
+  padding: clamp(24px, 5vh, 48px) clamp(20px, 4vw, 40px);
   position: relative;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   transition: background 0.6s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .lv__panel::before, .lv__panel::after {
@@ -493,8 +503,10 @@ async function handleLogin() {
 .lv__form-wrap {
   position: relative;
   z-index: 1;
+  align-self: center;
   width: 100%;
   max-width: 390px;
+  margin-block: auto;
   background:
     linear-gradient(180deg, rgba(255,255,255,0.98), rgba(255,255,255,0.86)),
     radial-gradient(circle at 20% 0%, rgba(14,203,129,0.1), transparent 32%);
@@ -760,13 +772,34 @@ async function handleLogin() {
   .lv { grid-template-columns: 1fr; }
   .lv__hero { padding: 36px 24px; min-height: auto; }
   .lv__hero-text h1 { font-size: 30px; }
-  .lv__panel { padding: 32px 20px; }
+  .lv__panel {
+    min-height: auto;
+    max-height: none;
+    padding: 32px 20px max(32px, env(safe-area-inset-bottom));
+    overflow: visible;
+  }
+  .lv__form-wrap {
+    align-self: center;
+    margin-block: 0;
+  }
   .lv__anim { animation-name: fadeInUp; }
 }
 @media (max-width: 767px) {
   .lv__hero { padding: 28px 20px; }
-  .lv__form-wrap { padding: 24px 18px; }
+  .lv__panel { padding: 24px 16px max(28px, env(safe-area-inset-bottom)); }
+  .lv__form-wrap { padding: 24px 18px; border-radius: 26px; }
+  .lv__scene-tab { padding: 9px 4px; font-size: 12px; }
+  .lv__form-head h2 { font-size: 22px; }
   .lv__hero-text h1 { font-size: 26px; }
   .lv__hero-inner { gap: 20px; }
+}
+@media (max-height: 680px) and (min-width: 1024px) {
+  .lv__hero { padding: 28px 44px; }
+  .lv__hero-inner { gap: 22px; }
+  .lv__hero-text h1 { font-size: clamp(32px, 3.8vw, 46px); }
+  .lv__scene-tabs { margin-bottom: 20px; }
+  .lv__form-head { margin-bottom: 18px; }
+  .lv__form-wrap { padding: 24px; }
+  .lv__footer { margin-top: 14px; }
 }
 </style>

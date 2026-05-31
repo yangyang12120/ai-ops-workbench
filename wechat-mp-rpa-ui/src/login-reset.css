@@ -1,27 +1,31 @@
-/* ── Login page reset + required CSS variables ────────────
-   LoginView.vue depends on these CSS variables for the green
-   theme.  They mirror the :root definitions in style.css.
-   ─────────────────────────────────────────────────────── */
+/* Login page reset + required CSS variables. */
 *,
 *::before,
 *::after {
   box-sizing: border-box;
 }
 
+html {
+  min-height: 100%;
+}
+
 body {
   margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
   font-family: -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
 }
 
 #app {
   width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
 }
 
-/* ── CSS 变量（登录页专用，与 style.css :root 同步） ───── */
 :root {
-  /* 品牌色 */
   --brand:             #0ECB81;
   --brand-hover:       #0AB874;
   --brand-dim:         rgba(14, 203, 129, 0.12);
@@ -30,13 +34,11 @@ body {
   --brand-text:        #0ECB81;
   --brand-soft:        #0ECB81;
 
-  /* 文字色 */
   --text-primary:      #1E2329;
   --text-secondary:    #5E6673;
   --text-tertiary:     #848E9C;
   --text-disabled:     #B7BDC6;
 
-  /* 状态色 */
   --color-success:     #0ECB81;
   --color-success-dim: rgba(14, 203, 129, 0.12);
   --color-danger:      #F6465D;
@@ -45,9 +47,8 @@ body {
   --color-warning-dim: rgba(240, 185, 11, 0.12);
   --color-info:        #60A5FA;
   --color-info-dim:    rgba(96, 165, 250, 0.12);
-  --color-error:       var(--color-danger);       /* 别名：error = danger */
+  --color-error:       var(--color-danger);
 
-  /* 边框 */
   --border-subtle:     rgba(0, 0, 0, 0.06);
   --border-default:    rgba(0, 0, 0, 0.08);
   --border-hover:      rgba(0, 0, 0, 0.15);
