@@ -199,6 +199,33 @@
         </form>
       </GlassCard>
 
+      <!-- 创作增强器 -->
+      <GlassCard class="!p-5 hover-lift creator-enhancer card-accent-top">
+        <div class="creator-enhancer__head">
+          <div>
+            <p class="kicker">Creator Skills</p>
+            <h2 class="section-title text-base">创作增强器</h2>
+            <p class="section-copy">先把外部 Codex Skills 变成平台内的安全工作流：不安装第三方代码，只投喂自有策略。</p>
+          </div>
+          <span class="meta-pill">第一批 6 个</span>
+        </div>
+
+        <div class="creator-enhancer__grid">
+          <button
+            v-for="tool in creatorEnhancers"
+            :key="tool.id"
+            type="button"
+            class="creator-enhancer-card"
+            @click="runCreatorEnhancer(tool)"
+          >
+            <span class="creator-enhancer-card__icon">{{ tool.icon }}</span>
+            <strong>{{ tool.label }}</strong>
+            <small>{{ tool.desc }}</small>
+            <em>{{ tool.hint }}</em>
+          </button>
+        </div>
+      </GlassCard>
+
       <!-- 模板库 + 生成摘要 -->
       <div class="grid grid-cols-2 gap-4">
         <GlassCard class="!p-5 hover-lift" id="templateSection">
@@ -426,6 +453,7 @@ import EmptyState from './ui/EmptyState.vue'
 import StatusBadge from './ui/StatusBadge.vue'
 import WechatSessionPanel from './WechatSessionPanel.vue'
 import { useAppStore } from '../stores/app.js'
+import { findStrategyPreset } from '../services/aiStrategies.js'
 
 const store = useAppStore()
 const composeBusy = ref(false)
@@ -435,6 +463,22 @@ const composeMessage = ref('')
 const composeError = ref(false)
 
 const statusMap = { pending: '待处理', running: '进行中', done: '已完成', failed: '失败' }
+const creatorEnhancerIds = [
+  'creator-topic-diagnostic',
+  'creator-research-draft',
+  'creator-humanizer-polish',
+  'creator-hook-title-lab',
+  'creator-illustration-brief',
+  'creator-social-card-pack',
+]
+const creatorEnhancerHints = {
+  'creator-topic-diagnostic': '借鉴 dbskill 的诊断思路',
+  'creator-research-draft': '借鉴 content-research-writer',
+  'creator-humanizer-polish': '借鉴 Humanizer-zh',
+  'creator-hook-title-lab': '标题、开头、金句一起跑',
+  'creator-illustration-brief': '借鉴小黑插图工作流',
+  'creator-social-card-pack': '借鉴社交卡片拆稿',
+}
 
 const contentTypes = [
   {
@@ -550,6 +594,15 @@ const batchStats = computed(() => [
   { label: '进行中', value: store.batchRunningCount },
   { label: '已完成', value: store.batchDoneCount },
 ])
+const creatorEnhancers = computed(() =>
+  creatorEnhancerIds
+    .map(id => findStrategyPreset(id))
+    .filter(Boolean)
+    .map(strategy => ({
+      ...strategy,
+      hint: creatorEnhancerHints[strategy.id] || '投喂 AI 助手继续处理',
+    }))
+)
 
 function selectContentType(type) {
   if (!type) return
@@ -650,6 +703,35 @@ function fillPublishFromPackage() {
   if (!store.publishForm.content) return
   store.publishForm.contentType = 'markdown'
   composeMessage.value = '已作为 Markdown 草稿保留，可继续排版或提交'
+  composeError.value = false
+}
+
+function buildCreatorEnhancerContext() {
+  const draft = store.publishForm.content?.trim()
+  const excerpt = draft?.slice(0, 1800)
+  return [
+    `内容类型：${selectedContentType.value?.title || store.composeForm.contentType}`,
+    `主题：${store.composeForm.theme || store.packageResult.theme || '未填写'}`,
+    `期货品种：${store.composeForm.commodity || '无'}`,
+    `受众：${store.composeForm.audience || '未填写'}`,
+    `语气：${store.composeForm.tone || '未填写'}`,
+    `切入角度：${store.composeForm.angle || '未填写'}`,
+    `补充备注：${store.composeForm.notes || '无'}`,
+    `当前标题：${store.publishForm.title || '无'}`,
+    `当前摘要：${store.publishForm.digest || '无'}`,
+    `当前草稿片段：${excerpt || '暂无正文，请基于主题和备注先给工作流建议。'}`,
+  ].join('\n')
+}
+
+function runCreatorEnhancer(tool) {
+  if (typeof window === 'undefined') return
+  window.dispatchEvent(new CustomEvent('copilot:feed-strategy', {
+    detail: {
+      strategyId: tool.id,
+      contextText: buildCreatorEnhancerContext(),
+    },
+  }))
+  composeMessage.value = `已打开 AI 助手：${tool.label}`
   composeError.value = false
 }
 
@@ -818,6 +900,83 @@ function isRunSuccess(run) {
   color: #be123c;
 }
 
+.creator-enhancer {
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 12% 0%, rgba(245, 158, 11, 0.16), transparent 34%),
+    radial-gradient(circle at 82% 24%, rgba(6, 182, 212, 0.16), transparent 30%),
+    rgba(255, 255, 255, 0.88);
+}
+
+.creator-enhancer__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.creator-enhancer__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.creator-enhancer-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  min-height: 128px;
+  padding: 14px;
+  text-align: left;
+  border: 1px solid rgba(245, 158, 11, 0.22);
+  border-radius: 20px;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.9), rgba(255, 247, 237, 0.74));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.68);
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.creator-enhancer-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(6, 182, 212, 0.42);
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.1), 0 10px 28px rgba(245, 158, 11, 0.12);
+}
+
+.creator-enhancer-card__icon {
+  display: inline-grid;
+  place-items: center;
+  grid-row: span 2;
+  width: 38px;
+  height: 38px;
+  border-radius: 14px;
+  background: rgba(6, 182, 212, 0.11);
+  color: #0e7490;
+  font-size: 11px;
+  font-weight: 950;
+  letter-spacing: 0.04em;
+}
+
+.creator-enhancer-card strong {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 950;
+}
+
+.creator-enhancer-card small {
+  grid-column: 1 / -1;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.creator-enhancer-card em {
+  grid-column: 1 / -1;
+  color: #b45309;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 850;
+}
+
 .research-brief-box {
   margin-top: 14px;
   padding-top: 12px;
@@ -898,7 +1057,8 @@ function isRunSuccess(run) {
     gap: 16px;
   }
   .content-type-grid,
-  .research-options-grid {
+  .research-options-grid,
+  .creator-enhancer__grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   /* 侧栏内的 GlassCard 横排展示 */
@@ -931,8 +1091,12 @@ function isRunSuccess(run) {
     grid-template-columns: 1fr;
   }
   .content-type-grid,
-  .research-options-grid {
+  .research-options-grid,
+  .creator-enhancer__grid {
     grid-template-columns: 1fr;
+  }
+  .creator-enhancer__head {
+    flex-direction: column;
   }
   /* 按钮组换行 */
   .pipeline__main .flex.gap-2.flex-wrap {

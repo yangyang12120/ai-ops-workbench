@@ -11,7 +11,7 @@
  *  - 样式全面使用 design tokens 变量
  *  - 快速切换场景自动取消当前流式请求
  */
-import { ref, computed, nextTick, watch, onBeforeUnmount } from 'vue'
+import { ref, computed, nextTick, watch, onMounted, onBeforeUnmount } from 'vue'
 import { marked } from 'marked'
 import { useWorkspaceStore } from '../../stores/workspace.js'
 import { openAiExtractStream } from '../../services/aiStream.js'
@@ -219,17 +219,31 @@ function switchMode(m) {
 }
 
 function feedStrategy(strategy) {
+  feedStrategyWithContext(strategy)
+}
+
+function feedStrategyWithContext(strategy, extraContext = '') {
   activeStrategy.value = strategy.id
   const fileCtx = ws.selectedFiles.length
     ? `\n\n【已选文件】${ws.selectedFiles.map(f => f.name).join('、')}`
+    : ''
+  const draftCtx = extraContext
+    ? `\n\n【当前草稿上下文】\n${extraContext}`
     : ''
   const context = buildStrategyContext(strategy, {
     scene: ws.activeScene,
     page: ws.activePage,
     selectedFiles: ws.selectedFiles,
   })
-  doSend(strategy.prompt + fileCtx, strategy.id, context)
+  doSend(strategy.prompt + fileCtx + draftCtx, strategy.id, context)
   mode.value = 'chat'
+}
+
+function onExternalFeedStrategy(event) {
+  const strategyId = event?.detail?.strategyId
+  const strategy = strategyId ? findStrategyById(strategyId) : null
+  if (!strategy) return
+  feedStrategyWithContext(strategy, event.detail?.contextText || '')
 }
 
 // ══════════════════════════════════════════════════════════
@@ -448,9 +462,15 @@ function closePanel() {
 function onKeydown(e) {
   if (e.key === 'Escape' && panelOpen.value) closePanel()
 }
-if (typeof window !== 'undefined') window.addEventListener('keydown', onKeydown)
+onMounted(() => {
+  if (typeof window === 'undefined') return
+  window.addEventListener('keydown', onKeydown)
+  window.addEventListener('copilot:feed-strategy', onExternalFeedStrategy)
+})
 onBeforeUnmount(() => {
-  if (typeof window !== 'undefined') window.removeEventListener('keydown', onKeydown)
+  if (typeof window === 'undefined') return
+  window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('copilot:feed-strategy', onExternalFeedStrategy)
 })
 </script>
 
