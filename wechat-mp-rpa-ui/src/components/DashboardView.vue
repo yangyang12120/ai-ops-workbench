@@ -34,6 +34,75 @@ const runningCount = useCountUp(computed(() => taskStats.value.running))
 const pendingCount = useCountUp(computed(() => taskStats.value.pending))
 const historyCount = useCountUp(computed(() => taskStats.value.history))
 const fileCount = useCountUp(computed(() => ws.files.length))
+const imageFiles = computed(() => (ws.files || []).filter((file) => {
+  const name = String(file?.name || '').toLowerCase()
+  const type = String(file?.type || '').toLowerCase()
+  return type.includes('image') || /\.(png|jpe?g|gif|webp|svg)$/.test(name)
+}))
+
+const visualReadinessScore = computed(() => {
+  const draftLength = store.publishForm.content?.trim().length || 0
+  const hasCover = Boolean(store.publishForm.generatedCoverPath || store.coverPreviewSrc)
+  let score = 0
+  if (store.publishForm.title?.trim()) score += 15
+  if (store.publishForm.digest?.trim()) score += 10
+  if (draftLength >= 900) score += 25
+  else if (draftLength >= 300) score += 14
+  if (hasCover) score += 22
+  else if (store.gptImagePrompt?.trim()) score += 12
+  if (imageFiles.value.length >= 3) score += 16
+  else if (imageFiles.value.length > 0) score += 8
+  if (store.packageResult.keywords?.length) score += 7
+  if (store.publishForm.contentType === 'markdown') score += 5
+  return Math.min(score, 100)
+})
+const visualReadinessLabel = computed(() => {
+  if (visualReadinessScore.value >= 78) return '可分发'
+  if (visualReadinessScore.value >= 48) return '待补视觉'
+  return '待成稿'
+})
+const visualDistributionSlots = computed(() => {
+  const draftLength = store.publishForm.content?.trim().length || 0
+  const hasCover = Boolean(store.publishForm.generatedCoverPath || store.coverPreviewSrc)
+  return [
+    {
+      key: 'cover',
+      label: '公众号封面',
+      state: hasCover ? '已绑定' : store.gptImagePrompt ? '可生成' : '待提示词',
+      detail: hasCover ? '封面图已经进入发布表单' : '先生成或补一版封面提示词',
+      ready: hasCover,
+      page: 'pipeline',
+      actionLabel: '去生成',
+    },
+    {
+      key: 'body',
+      label: '正文配图',
+      state: draftLength >= 600 ? '可拆解' : '等草稿',
+      detail: draftLength >= 600 ? '适合拆 3-5 张正文插图' : '正文达到 600 字后更稳',
+      ready: draftLength >= 600,
+      strategyId: 'creator-illustration-brief',
+      actionLabel: '拆 brief',
+    },
+    {
+      key: 'cards',
+      label: '社交卡片',
+      state: draftLength >= 900 ? '可分发' : '等长文',
+      detail: '小红书轮播、朋友圈分享图、封面标题可一起拆',
+      ready: draftLength >= 900,
+      strategyId: 'creator-social-card-pack',
+      actionLabel: '拆卡片',
+    },
+    {
+      key: 'assets',
+      label: '图片素材',
+      state: `${imageFiles.value.length} 张`,
+      detail: imageFiles.value.length ? '素材库已有可复用图片' : '素材库还缺图片底稿',
+      ready: imageFiles.value.length > 0,
+      page: 'files',
+      actionLabel: '看素材',
+    },
+  ]
+})
 
 const materialStats = computed(() => {
   const stats = { doc: 0, image: 0, audio: 0, video: 0, other: 0 }
@@ -81,6 +150,31 @@ function formatSize(bytes) {
   if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / 1048576).toFixed(1)} MB`
 }
+
+function buildVisualStrategyContext() {
+  const draft = store.publishForm.content?.trim()
+  return [
+    `当前标题：${store.publishForm.title || '无'}`,
+    `当前摘要：${store.publishForm.digest || '无'}`,
+    `当前主题：${store.composeForm.theme || store.packageResult.theme || '无'}`,
+    `封面提示词：${store.gptImagePrompt || '无'}`,
+    `素材库图片数：${imageFiles.value.length}`,
+    `草稿片段：${draft?.slice(0, 1600) || '暂无正文，请先基于主题规划视觉分发。'}`,
+  ].join('\n')
+}
+
+function handleVisualSlot(slot) {
+  if (slot.strategyId && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('copilot:feed-strategy', {
+      detail: {
+        strategyId: slot.strategyId,
+        contextText: buildVisualStrategyContext(),
+      },
+    }))
+    return
+  }
+  if (slot.page) ws.setPage(slot.page)
+}
 </script>
 
 <template>
@@ -112,6 +206,33 @@ function formatSize(bytes) {
         <strong>{{ fileCount.displayValue }}</strong>
       </article>
     </section>
+
+    <GlassCard class="!p-6 hover-lift dashboard__visual-card">
+      <div class="dashboard__visual-head">
+        <div>
+          <p class="kicker">Visual Ops</p>
+          <h2 class="section-title">视觉分发准备度</h2>
+          <p class="dashboard__copy">把公众号封面、正文配图、社交卡片和素材库图片放在发布前一起检查。</p>
+        </div>
+        <div class="dashboard__visual-score">
+          <strong>{{ visualReadinessScore }}</strong>
+          <span>{{ visualReadinessLabel }}</span>
+        </div>
+      </div>
+      <div class="dashboard__visual-progress">
+        <span :style="{ width: `${visualReadinessScore}%` }" />
+      </div>
+      <div class="dashboard__visual-grid">
+        <article v-for="slot in visualDistributionSlots" :key="slot.key" :class="{ 'is-ready': slot.ready }">
+          <div>
+            <span>{{ slot.label }}</span>
+            <strong>{{ slot.state }}</strong>
+            <p>{{ slot.detail }}</p>
+          </div>
+          <button type="button" @click="handleVisualSlot(slot)">{{ slot.actionLabel }}</button>
+        </article>
+      </div>
+    </GlassCard>
 
     <section class="dashboard__layout">
       <GlassCard class="!p-6 hover-lift card-accent-top card-accent-success">
@@ -301,6 +422,120 @@ function formatSize(bytes) {
   letter-spacing: -0.05em;
 }
 
+.dashboard__visual-card {
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 0% 0%, rgba(6, 182, 212, 0.16), transparent 32%),
+    radial-gradient(circle at 88% 12%, rgba(245, 158, 11, 0.22), transparent 30%),
+    rgba(255, 255, 255, 0.9);
+}
+
+.dashboard__visual-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.dashboard__visual-score {
+  display: grid;
+  place-items: center;
+  min-width: 104px;
+  min-height: 104px;
+  border: 1px solid rgba(245, 158, 11, 0.20);
+  border-radius: 30px;
+  background: linear-gradient(145deg, rgba(255, 247, 237, 0.94), rgba(236, 254, 255, 0.76));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+.dashboard__visual-score strong {
+  color: #111827;
+  font-size: 38px;
+  font-weight: 950;
+  letter-spacing: -0.06em;
+  line-height: 1;
+}
+
+.dashboard__visual-score span {
+  color: #b45309;
+  font-size: 12px;
+  font-weight: 950;
+}
+
+.dashboard__visual-progress {
+  height: 10px;
+  overflow: hidden;
+  margin-top: 16px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+}
+
+.dashboard__visual-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #f59e0b, #06b6d4);
+  box-shadow: 0 8px 20px rgba(6, 182, 212, 0.22);
+  transition: width 0.32s ease;
+}
+
+.dashboard__visual-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.dashboard__visual-grid article {
+  display: grid;
+  gap: 12px;
+  align-content: space-between;
+  min-height: 152px;
+  padding: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.76);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.64);
+}
+
+.dashboard__visual-grid article.is-ready {
+  border-color: rgba(16, 185, 129, 0.22);
+  background: rgba(236, 253, 245, 0.82);
+}
+
+.dashboard__visual-grid span {
+  display: block;
+  color: rgba(71, 85, 105, 0.66);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.dashboard__visual-grid strong {
+  display: block;
+  margin-top: 5px;
+  color: #111827;
+  font-size: 18px;
+  font-weight: 950;
+}
+
+.dashboard__visual-grid p {
+  margin-top: 6px;
+  color: rgba(71, 85, 105, 0.76);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.dashboard__visual-grid button {
+  width: max-content;
+  padding: 6px 10px;
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  border-radius: 999px;
+  background: rgba(255, 247, 237, 0.92);
+  color: #b45309;
+  font-size: 12px;
+  font-weight: 900;
+}
+
 .dashboard__layout {
   display: grid;
   grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
@@ -429,7 +664,8 @@ function formatSize(bytes) {
 @media (max-width: 1023px) {
   .dashboard__layout,
   .dashboard__layout--wide,
-  .dashboard__metrics {
+  .dashboard__metrics,
+  .dashboard__visual-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -437,14 +673,16 @@ function formatSize(bytes) {
 @media (max-width: 767px) {
   .dashboard__hero,
   .dashboard__section-head,
-  .dashboard__runs article {
+  .dashboard__runs article,
+  .dashboard__visual-head {
     display: grid;
   }
 
   .dashboard__layout,
   .dashboard__layout--wide,
   .dashboard__metrics,
-  .dashboard__material-grid {
+  .dashboard__material-grid,
+  .dashboard__visual-grid {
     grid-template-columns: 1fr;
   }
 }

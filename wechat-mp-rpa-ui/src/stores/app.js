@@ -83,6 +83,7 @@ export const useAppStore = defineStore('app', () => {
     content: '',
     contentType: 'markdown',
     publishImmediately: false,
+    generatedCoverPath: '',
   })
 
   const gptImagePrompt = ref('')

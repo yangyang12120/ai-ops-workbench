@@ -401,6 +401,61 @@
 
     <!-- ═══ 右栏：运行追踪 ═══ -->
     <aside class="pipeline__right anim-stagger">
+      <GlassCard class="!p-5 hover-lift card-accent-top visual-distribution-card" id="visualStudio">
+        <div class="visual-distribution-card__head">
+          <div>
+            <p class="kicker">Visual Distribution</p>
+            <h2 class="section-title text-base">视觉分发工作台</h2>
+            <p class="section-copy">把封面、正文配图和社交卡片放到发布前同一条链路里处理。</p>
+          </div>
+          <span class="meta-pill">{{ store.publishForm.generatedCoverPath ? '封面已绑定' : '待绑定封面' }}</span>
+        </div>
+
+        <div class="cover-preview-box" :class="{ 'cover-preview-box--ready': store.coverPreviewSrc }">
+          <img v-if="store.coverPreviewSrc" :src="store.coverPreviewSrc" alt="封面预览" />
+          <div v-else>
+            <span>9:16</span>
+            <strong>封面预览位</strong>
+            <small>生成后会自动绑定到发布表单</small>
+          </div>
+        </div>
+
+        <label class="visual-prompt-field">
+          <span class="field-label">封面提示词</span>
+          <textarea
+            v-model="store.gptImagePrompt"
+            class="glass-input resize-none h-24 text-xs"
+            placeholder="生成文章后会自动回填，也可以手动写封面视觉方向。"
+          />
+        </label>
+
+        <div class="visual-actions-row">
+          <label>
+            <span>比例</span>
+            <select v-model="store.settings.gptImageAspectRatio" class="glass-input" @change="store.saveSettings()">
+              <option v-for="item in visualAspectOptions" :key="item.value" :value="item.value">{{ item.label }}</option>
+            </select>
+          </label>
+          <button type="button" class="btn-primary" :disabled="coverBusy" @click="generateCover">
+            {{ coverBusy ? '生成中…' : '生成封面' }}
+          </button>
+        </div>
+
+        <p v-if="coverMessage" class="visual-feedback" :class="{ 'visual-feedback--error': coverError }">{{ coverMessage }}</p>
+
+        <div class="visual-channel-list">
+          <article v-for="item in visualChannelPlan" :key="item.key" :class="{ 'is-ready': item.ready }">
+            <div>
+              <strong>{{ item.label }}</strong>
+              <span>{{ item.detail }}</span>
+            </div>
+            <button type="button" @click="item.strategyId ? runVisualStrategy(item.strategyId) : generateCover()">
+              {{ item.actionLabel }}
+            </button>
+          </article>
+        </div>
+      </GlassCard>
+
       <GlassCard class="!p-5 hover-lift card-accent-top card-accent-info" id="opsStudio">
         <div class="flex items-center justify-between mb-3">
           <div>
@@ -461,8 +516,17 @@ const publishBusy = ref(false)
 const batchThemesText = ref('')
 const composeMessage = ref('')
 const composeError = ref(false)
+const coverBusy = ref(false)
+const coverMessage = ref('')
+const coverError = ref(false)
 
 const statusMap = { pending: '待处理', running: '进行中', done: '已完成', failed: '失败' }
+const visualAspectOptions = [
+  { value: '9:16', label: '9:16 公众号封面' },
+  { value: '1:1', label: '1:1 社交卡片' },
+  { value: '4:3', label: '4:3 正文插图' },
+  { value: '16:9', label: '16:9 视频封面' },
+]
 const creatorEnhancerIds = [
   'creator-topic-diagnostic',
   'creator-research-draft',
@@ -603,6 +667,36 @@ const creatorEnhancers = computed(() =>
       hint: creatorEnhancerHints[strategy.id] || '投喂 AI 助手继续处理',
     }))
 )
+const visualChannelPlan = computed(() => {
+  const draftLength = store.publishForm.content?.trim().length || 0
+  const hasCover = Boolean(store.publishForm.generatedCoverPath || store.coverPreviewSrc)
+  const hasPrompt = Boolean(store.gptImagePrompt?.trim())
+  return [
+    {
+      key: 'cover',
+      label: '公众号封面',
+      detail: hasCover ? '已生成并绑定到发布表单' : hasPrompt ? '提示词已准备，可直接生成' : '等待文章或手写提示词',
+      ready: hasCover,
+      actionLabel: hasCover ? '重新生成' : '生成',
+    },
+    {
+      key: 'illustration',
+      label: '正文配图',
+      detail: draftLength >= 600 ? '草稿足够拆 3-5 张正文图' : '先补足正文，再拆配图 brief',
+      ready: draftLength >= 600,
+      actionLabel: '拆配图',
+      strategyId: 'creator-illustration-brief',
+    },
+    {
+      key: 'cards',
+      label: '小红书轮播',
+      detail: draftLength >= 900 ? '可拆 6-8 张分发卡片' : '长文成型后再拆卡片',
+      ready: draftLength >= 900,
+      actionLabel: '拆卡片',
+      strategyId: 'creator-social-card-pack',
+    },
+  ]
+})
 
 function selectContentType(type) {
   if (!type) return
@@ -671,6 +765,7 @@ async function doCompose() {
     if (article.markdown || data.content) store.publishForm.content = article.markdown || data.content
     if (article.digest || data.digest) store.publishForm.digest = article.digest || data.digest
     if (article.coverPrompt || data.geminiPrompt) store.gptImagePrompt = article.coverPrompt || data.geminiPrompt
+    if (data.image) applyGeneratedCover(data.image)
     store.packageResult.theme = article.sourceTheme || data.theme || body.theme
     store.packageResult.model = article.model || data.model || ''
     store.packageResult.keywords = article.keywords || data.keywords || []
@@ -679,6 +774,8 @@ async function doCompose() {
     composeMessage.value = store.packageResult.researchBrief?.sources?.length
       ? `已生成，并带入 ${store.packageResult.researchBrief.sources.length} 条最新资料`
       : '已生成草稿并回填到发布区'
+    if (data.image) composeMessage.value += '，封面已绑定'
+    else if (data.imageError) composeMessage.value += `，封面待重试：${data.imageError}`
   } catch (err) {
     composeError.value = true
     composeMessage.value = err.message || '生成失败'
@@ -704,6 +801,60 @@ function fillPublishFromPackage() {
   store.publishForm.contentType = 'markdown'
   composeMessage.value = '已作为 Markdown 草稿保留，可继续排版或提交'
   composeError.value = false
+}
+
+function buildFallbackCoverPrompt() {
+  const title = store.publishForm.title || store.composeForm.theme || store.packageResult.theme
+  if (!title?.trim()) return ''
+  return [
+    `为中文新媒体文章生成一张 ${store.settings.gptImageAspectRatio || '9:16'} 封面图。`,
+    `文章标题或主题：${title}`,
+    `受众：${store.composeForm.audience || '公众号读者、内容运营用户'}`,
+    '画面风格：明亮、克制、有知识感，暖黄色与青绿色点缀，适合财经/AI/运营内容。',
+    '不要在图片里生成可读文字，给标题排版留出干净留白。',
+  ].join('\n')
+}
+
+function applyGeneratedCover(image) {
+  if (!image) return
+  store.coverPreviewSrc = image.url || ''
+  store.publishForm.generatedCoverPath = image.path || ''
+  if (image.prompt && !store.gptImagePrompt) store.gptImagePrompt = image.prompt
+}
+
+async function generateCover() {
+  const prompt = store.gptImagePrompt?.trim() || buildFallbackCoverPrompt()
+  coverMessage.value = ''
+  coverError.value = false
+  if (!prompt) {
+    coverMessage.value = '请先填写主题、标题或封面提示词'
+    coverError.value = true
+    return
+  }
+  store.gptImagePrompt = prompt
+  coverBusy.value = true
+  try {
+    const res = await fetch('/api/gpt-image', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        prompt,
+        aspectRatio: store.settings.gptImageAspectRatio || '9:16',
+        quality: 'high',
+      }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data.ok || !data.image?.url) {
+      throw new Error(data.error || '封面生成失败')
+    }
+    applyGeneratedCover(data.image)
+    coverMessage.value = '封面已生成，并自动绑定到发布表单'
+  } catch (err) {
+    coverError.value = true
+    coverMessage.value = err.message || '封面生成失败'
+  } finally {
+    coverBusy.value = false
+  }
 }
 
 function buildCreatorEnhancerContext() {
@@ -733,6 +884,12 @@ function runCreatorEnhancer(tool) {
   }))
   composeMessage.value = `已打开 AI 助手：${tool.label}`
   composeError.value = false
+}
+
+function runVisualStrategy(strategyId) {
+  const strategy = findStrategyPreset(strategyId)
+  if (!strategy) return
+  runCreatorEnhancer(strategy)
 }
 
 async function doPublish() {
@@ -1045,6 +1202,152 @@ function isRunSuccess(run) {
   font-size: 12px;
 }
 
+.visual-distribution-card {
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 12% 0%, rgba(6, 182, 212, 0.18), transparent 32%),
+    radial-gradient(circle at 100% 18%, rgba(245, 158, 11, 0.20), transparent 34%),
+    rgba(255, 255, 255, 0.9);
+}
+
+.visual-distribution-card__head {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.cover-preview-box {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 280px;
+  overflow: hidden;
+  border: 1px solid rgba(245, 158, 11, 0.24);
+  border-radius: 24px;
+  background:
+    linear-gradient(145deg, rgba(255, 247, 237, 0.92), rgba(236, 254, 255, 0.8)),
+    repeating-linear-gradient(135deg, rgba(245, 158, 11, 0.08) 0 10px, transparent 10px 20px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.cover-preview-box img {
+  width: 100%;
+  height: 100%;
+  max-height: 360px;
+  object-fit: cover;
+}
+
+.cover-preview-box div {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  padding: 26px;
+  text-align: center;
+}
+
+.cover-preview-box span {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(6, 182, 212, 0.12);
+  color: #0e7490;
+  font-size: 11px;
+  font-weight: 950;
+}
+
+.cover-preview-box strong {
+  color: var(--text-primary);
+  font-size: 18px;
+  font-weight: 950;
+}
+
+.cover-preview-box small {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.visual-prompt-field {
+  display: grid;
+  gap: 7px;
+  margin-top: 12px;
+}
+
+.visual-actions-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+  margin-top: 10px;
+}
+
+.visual-actions-row label {
+  display: grid;
+  gap: 6px;
+}
+
+.visual-actions-row label span {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.visual-feedback {
+  margin-top: 10px;
+  color: #047857;
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.visual-feedback--error {
+  color: #be123c;
+}
+
+.visual-channel-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.visual-channel-list article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 11px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.74);
+}
+
+.visual-channel-list article.is-ready {
+  border-color: rgba(16, 185, 129, 0.22);
+  background: rgba(236, 253, 245, 0.78);
+}
+
+.visual-channel-list strong {
+  display: block;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 950;
+}
+
+.visual-channel-list span {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.visual-channel-list button {
+  padding: 5px 9px;
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  border-radius: 999px;
+  background: rgba(255, 247, 237, 0.9);
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 900;
+}
+
 /* ── 平板端 (768-1023px) ── */
 @media (max-width: 1023px) {
   .pipeline {
@@ -1093,6 +1396,10 @@ function isRunSuccess(run) {
   .content-type-grid,
   .research-options-grid,
   .creator-enhancer__grid {
+    grid-template-columns: 1fr;
+  }
+  .visual-actions-row,
+  .visual-channel-list article {
     grid-template-columns: 1fr;
   }
   .creator-enhancer__head {
