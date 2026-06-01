@@ -1,7 +1,9 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { useAppStore } from '../stores/app.js'
 import { authorizedFetch } from '../services/http.js'
+
+const WECHAT_MP_HOME_URL = 'https://mp.weixin.qq.com/'
 
 const props = defineProps({
   compact: { type: Boolean, default: false },
@@ -12,7 +14,9 @@ const loginLoading = ref(false)
 const loginTask = ref(null)
 const loginPreviewVersion = ref(0)
 const loginImageError = ref(false)
+const useFullPreviewFallback = ref(false)
 const loginError = ref('')
+let previewPollTimer = null
 
 const activeWechatLoginTask = computed(() => {
   const task = store.activeTask
@@ -21,9 +25,18 @@ const activeWechatLoginTask = computed(() => {
 
 const sessionReady = computed(() => store.sessionStatus === '已就绪' && !activeWechatLoginTask.value)
 const loginTaskId = computed(() => loginTask.value?.id || activeWechatLoginTask.value?.id || '')
+const qrcodePreviewRawUrl = computed(() =>
+  loginTask.value?.qrcodePreviewUrl ||
+  activeWechatLoginTask.value?.qrcodePreviewUrl ||
+  (loginTaskId.value ? `/logs/${encodeURIComponent(loginTaskId.value)}/login-qrcode.png` : '')
+)
+const fullPreviewRawUrl = computed(() =>
+  loginTask.value?.previewUrl ||
+  activeWechatLoginTask.value?.previewUrl ||
+  (loginTaskId.value ? `/logs/${encodeURIComponent(loginTaskId.value)}/login-page.png` : '')
+)
 const loginPreviewUrl = computed(() => {
-  const taskId = loginTaskId.value
-  const rawUrl = loginTask.value?.previewUrl || activeWechatLoginTask.value?.previewUrl || (taskId ? `/logs/${encodeURIComponent(taskId)}/login-page.png` : '')
+  const rawUrl = useFullPreviewFallback.value ? fullPreviewRawUrl.value : qrcodePreviewRawUrl.value
   if (!rawUrl) return ''
   const separator = rawUrl.includes('?') ? '&' : '?'
   return `${rawUrl}${separator}v=${loginPreviewVersion.value}`
@@ -39,13 +52,28 @@ const statusClass = computed(() => ({
 }))
 const helperText = computed(() => {
   if (sessionReady.value) return '一次登录会复用于公众号抓取、发布流水线和排版交付。'
-  if (activeWechatLoginTask.value) return '登录任务正在运行，请用微信扫码确认。'
-  if (loginTask.value?.id) return '登录任务已启动，如二维码未显示请刷新。'
+  if (activeWechatLoginTask.value) return '登录任务正在运行，二维码会自动刷新；请用微信扫码确认。'
+  if (loginTask.value?.id) return '登录任务已启动，二维码截图会自动刷新。'
   return '点击登录后扫描二维码，后续功能共享同一公众号会话。'
 })
+const previewPolling = computed(() => Boolean(loginTaskId.value && !sessionReady.value))
 
 async function refreshRuntimeState() {
   await Promise.allSettled([store.fetchState(), store.fetchHistory()])
+}
+
+function stopPreviewPolling() {
+  if (previewPollTimer) {
+    clearInterval(previewPollTimer)
+    previewPollTimer = null
+  }
+}
+
+function bumpLoginPreview() {
+  loginImageError.value = false
+  useFullPreviewFallback.value = false
+  loginPreviewVersion.value += 1
+  refreshRuntimeState()
 }
 
 async function startLogin() {
@@ -61,10 +89,10 @@ async function startLogin() {
     loginTask.value = {
       ...(json.task || {}),
       previewUrl: json.previewUrl || json.task?.previewUrl || '',
+      qrcodePreviewUrl: json.qrcodePreviewUrl || json.task?.qrcodePreviewUrl || '',
       readyPreviewUrl: json.readyPreviewUrl || json.task?.readyPreviewUrl || '',
     }
-    loginPreviewVersion.value += 1
-    setTimeout(refreshLoginPreview, 1400)
+    bumpLoginPreview()
   } catch (error) {
     loginError.value = `无法打开公众号登录：${error.message || error}`
   } finally {
@@ -74,14 +102,25 @@ async function startLogin() {
 }
 
 function refreshLoginPreview() {
-  loginImageError.value = false
-  loginPreviewVersion.value += 1
-  refreshRuntimeState()
+  bumpLoginPreview()
 }
 
 function handleLoginImageError() {
+  if (!useFullPreviewFallback.value && fullPreviewRawUrl.value) {
+    useFullPreviewFallback.value = true
+    loginImageError.value = false
+    return
+  }
   loginImageError.value = true
 }
+
+watch(previewPolling, (shouldPoll) => {
+  stopPreviewPolling()
+  if (!shouldPoll) return
+  previewPollTimer = setInterval(bumpLoginPreview, 2500)
+}, { immediate: true })
+
+onUnmounted(stopPreviewPolling)
 </script>
 
 <template>
@@ -101,13 +140,22 @@ function handleLoginImageError() {
         {{ loginLoading || activeWechatLoginTask ? '等待扫码' : sessionReady ? '重新登录' : '公众号登录' }}
       </button>
       <button class="btn-ghost-sm" type="button" @click="refreshLoginPreview">刷新状态</button>
+      <a
+        class="wechat-session__official-link"
+        :href="WECHAT_MP_HOME_URL"
+        target="_blank"
+        rel="noreferrer"
+        title="辅助打开公众号官网；后端抓取仍以本卡片的服务端登录态为准。"
+      >
+        打开官网
+      </a>
     </div>
 
     <p v-if="loginError" class="wechat-session__error">{{ loginError }}</p>
 
     <div v-if="loginTaskId && !sessionReady" class="wechat-session__preview-card">
       <div class="wechat-session__preview-head">
-        <strong>扫码二维码</strong>
+        <strong>扫码登录截图</strong>
         <span>{{ loginTaskId }}</span>
       </div>
       <div class="wechat-session__preview">
@@ -119,7 +167,7 @@ function handleLoginImageError() {
         />
         <div v-else>
           <strong>二维码截图生成中</strong>
-          <span>稍等 1-2 秒后点“刷新状态”。</span>
+          <span>保持本页打开，系统会自动刷新；也可以点“刷新状态”。</span>
         </div>
       </div>
       <a v-if="loginPreviewUrl" :href="loginPreviewUrl" target="_blank" rel="noreferrer">
@@ -200,9 +248,30 @@ function handleLoginImageError() {
 }
 
 .wechat-session__actions .btn-primary,
-.wechat-session__actions .btn-ghost-sm {
+.wechat-session__actions .btn-ghost-sm,
+.wechat-session__official-link {
   flex: 1;
   min-width: 104px;
+}
+
+.wechat-session__official-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 7px 11px;
+  border: 1px solid rgba(15, 118, 110, 0.18);
+  border-radius: 999px;
+  background: rgba(240, 253, 250, 0.72);
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 900;
+  text-decoration: none;
+}
+
+.wechat-session__official-link:hover {
+  border-color: rgba(15, 118, 110, 0.32);
+  background: rgba(204, 251, 241, 0.72);
 }
 
 .wechat-session__error {

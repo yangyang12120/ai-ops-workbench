@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 const MP_HOME_URL = "https://mp.weixin.qq.com/";
+const LOGIN_QR_SELECTOR = ".login__type__container__scan__qrcode";
 const EDITOR_READY_SELECTORS = ["#title", "#author", "#js_submit", '[contenteditable="true"]'];
 const TITLE_SELECTORS = [
   "#title",
@@ -45,6 +46,55 @@ export async function createRunDir(root = "logs") {
 export async function saveScreenshot(page, runDir, name) {
   const filePath = path.join(runDir, `${name}.png`);
   await page.screenshot({ path: filePath, fullPage: true });
+  return filePath;
+}
+
+async function waitForLoginPreviewReady(page, timeoutMs = 15000) {
+  await page.waitForFunction(
+    (qrSelector) => {
+      const token = (
+        window.wx?.commonData?.data?.t ??
+        window.commonData?.data?.t ??
+        new URLSearchParams(location.search).get("token")
+      );
+      if (token) return true;
+
+      const img = document.querySelector(qrSelector);
+      if (!img) return false;
+      const rect = img.getBoundingClientRect();
+      return (
+        img.complete === true &&
+        img.naturalWidth > 20 &&
+        img.naturalHeight > 20 &&
+        rect.width > 20 &&
+        rect.height > 20
+      );
+    },
+    LOGIN_QR_SELECTOR,
+    { timeout: timeoutMs },
+  ).catch(() => {});
+}
+
+async function saveLoginQrScreenshot(page, runDir) {
+  const filePath = path.join(runDir, "login-qrcode.png");
+  const locator = page.locator(LOGIN_QR_SELECTOR).first();
+  if ((await locator.count()) === 0) {
+    return "";
+  }
+
+  try {
+    await locator.screenshot({ path: filePath });
+    return filePath;
+  } catch {
+    return "";
+  }
+}
+
+async function saveLoginPreview(page, runDir) {
+  if (!runDir) return "";
+  await waitForLoginPreviewReady(page, 4000);
+  const filePath = await saveScreenshot(page, runDir, "login-page");
+  await saveLoginQrScreenshot(page, runDir);
   return filePath;
 }
 
@@ -134,7 +184,7 @@ function isPageClosedError(error) {
 async function refreshLoginPreview(page, runDir) {
   if (!runDir) return;
   try {
-    await saveScreenshot(page, runDir, "login-page");
+    await saveLoginPreview(page, runDir);
   } catch {
     // Preview refresh is best-effort; the login loop handles fatal page errors.
   }
@@ -182,8 +232,8 @@ function createWechatSessionExpiredError() {
 export async function initLogin(page, runDir, timeoutMs) {
   await page.goto(MP_HOME_URL, { waitUntil: "domcontentloaded" });
   await page.waitForLoadState("networkidle", { timeout: 10000 }).catch(() => {});
-  await sleep(1800);
-  await saveScreenshot(page, runDir, "login-page");
+  await waitForLoginPreviewReady(page, 15000);
+  await saveLoginPreview(page, runDir);
   const token = await waitUntilLoggedIn(page, timeoutMs, { runDir });
   await saveScreenshot(page, runDir, "login-success");
   return { token };
