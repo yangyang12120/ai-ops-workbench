@@ -1,5 +1,5 @@
 ﻿<template>
-  <div class="lv" :class="`lv--${selectedScene}`" @keydown.esc="showSceneMenu = false">
+  <div class="lv" :class="`lv--${selectedScene}`">
     <!-- 左侧品牌区（随场景切换） -->
     <div class="lv__hero">
       <div class="lv__orb lv__orb--1" />
@@ -37,47 +37,17 @@
         </div>
       </div>
 
-      <div ref="sceneSwitcherRef" class="lv__scene-switcher lv__anim lv__anim--4">
+      <div class="lv__scene-switcher lv__anim lv__anim--4">
         <button
           type="button"
           class="lv__scene-switch-button"
-          aria-haspopup="menu"
-          :aria-expanded="showSceneMenu"
-          @click="showSceneMenu = !showSceneMenu"
+          :aria-label="`切换到${alternateSceneLabel}`"
+          @click="toggleScene"
         >
-          <span class="lv__scene-switch-copy">
-            <span>当前工作台</span>
-            <strong>{{ currentSceneLabel }}</strong>
-          </span>
-          <span class="lv__scene-switch-action">切换</span>
-          <svg class="lv__scene-chevron" :class="{ 'lv__scene-chevron--open': showSceneMenu }" viewBox="0 0 16 16" fill="none">
-            <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
+          <span>当前：{{ currentSceneLabel }}</span>
+          <i />
+          <strong>切到{{ alternateSceneShortLabel }}</strong>
         </button>
-
-        <Transition name="lv-switch-menu">
-          <div v-if="showSceneMenu" class="lv__scene-menu" role="menu" aria-label="选择登录工作台">
-            <button
-              v-for="scene in sceneOptions"
-              :key="scene.key"
-              type="button"
-              class="lv__scene-option"
-              :class="{ 'lv__scene-option--active': selectedScene === scene.key }"
-              role="menuitemradio"
-              :aria-checked="selectedScene === scene.key"
-              @click="chooseScene(scene.key)"
-            >
-              <span class="lv__scene-option-dot" />
-              <span class="lv__scene-option-copy">
-                <strong>{{ scene.label }}</strong>
-                <small>{{ scene.description }}</small>
-              </span>
-              <svg v-if="selectedScene === scene.key" class="lv__scene-option-check" viewBox="0 0 16 16" fill="none">
-                <path d="M3.5 8.2L6.6 11.2L12.5 4.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </button>
-          </div>
-        </Transition>
       </div>
     </div>
 
@@ -188,7 +158,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 
 const STORAGE_KEY = 'xy_login_remember'
 const SCENE_KEY = 'xy_login_scene'
@@ -201,32 +171,30 @@ const showRecoveryHint = ref(false)
 const loading = ref(false)
 const errorMsg = ref('')
 const selectedScene = ref('operation')
-const showSceneMenu = ref(false)
-const sceneSwitcherRef = ref(null)
 
 const sceneOptions = [
-  { key: 'operation', label: '舆情公关运营', description: '客户跟进、监测排班与资料闭环' },
-  { key: 'investment', label: '新媒体运营', description: '选题、素材与发布节奏' },
+  { key: 'operation', label: '舆情公关运营', shortLabel: '舆情' },
+  { key: 'investment', label: '新媒体运营', shortLabel: '新媒体' },
 ]
 
 const currentSceneLabel = computed(() => {
   return sceneOptions.find((scene) => scene.key === selectedScene.value)?.label || '舆情公关运营'
 })
 
+const alternateScene = computed(() => {
+  return selectedScene.value === 'operation' ? sceneOptions[1] : sceneOptions[0]
+})
+
+const alternateSceneLabel = computed(() => alternateScene.value.label)
+const alternateSceneShortLabel = computed(() => alternateScene.value.shortLabel)
+
 function switchScene(key) {
   if (selectedScene.value === key) return
   selectedScene.value = key
 }
 
-function chooseScene(key) {
-  switchScene(key)
-  showSceneMenu.value = false
-}
-
-function handleDocumentClick(event) {
-  if (!showSceneMenu.value) return
-  if (sceneSwitcherRef.value?.contains(event.target)) return
-  showSceneMenu.value = false
+function toggleScene() {
+  switchScene(alternateScene.value.key)
 }
 
 onMounted(() => {
@@ -243,11 +211,6 @@ onMounted(() => {
       selectedScene.value = savedScene
     }
   } catch {}
-  document.addEventListener('click', handleDocumentClick)
-})
-
-onUnmounted(() => {
-  document.removeEventListener('click', handleDocumentClick)
 })
 
 async function handleLogin() {
@@ -518,175 +481,52 @@ async function handleLogin() {
 }
 @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 
-/* ── 左下角场景切换器 ───────────────────────────────── */
+/* ── 左下角极简场景切换 ─────────────────────────────── */
 .lv__scene-switcher {
   position: absolute;
   left: clamp(24px, 4vw, 56px);
   bottom: clamp(24px, 4vw, 48px);
   z-index: 2;
-  width: min(320px, calc(100% - 48px));
 }
 .lv__scene-switch-button {
-  width: 100%;
-  min-height: 46px;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 10px 8px 14px;
-  border: 1px solid rgba(255,255,255,0.16);
-  border-radius: 999px;
-  background: rgba(255,255,255,0.08);
-  color: rgba(255,255,255,0.78);
+  gap: 7px;
+  padding: 4px 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  color: rgba(255,255,255,0.42);
   cursor: pointer;
   font-family: inherit;
-  box-shadow: 0 12px 28px rgba(0,0,0,0.12);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+  font-size: 12px;
+  letter-spacing: 0.01em;
+  transition: color 0.18s ease, border-color 0.18s ease;
 }
 .lv__scene-switch-button:hover,
 .lv__scene-switch-button:focus-visible {
-  color: #fff;
-  border-color: rgba(255,255,255,0.28);
-  background: rgba(255,255,255,0.13);
-  outline: none;
-  transform: translateY(-1px);
-}
-.lv__scene-switch-copy {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-}
-.lv__scene-switch-copy span {
-  font-size: 10px;
-  line-height: 1.2;
-  color: rgba(255,255,255,0.45);
-  letter-spacing: 0.12em;
-}
-.lv__scene-switch-copy strong {
-  max-width: 100%;
-  overflow: hidden;
-  color: rgba(255,255,255,0.88);
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.35;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.lv__scene-switch-action {
-  flex-shrink: 0;
-  padding: 5px 8px;
-  border-radius: 999px;
-  background: rgba(255,255,255,0.09);
-  color: rgba(255,255,255,0.64);
-  font-size: 11px;
-  font-weight: 700;
-}
-.lv__scene-chevron {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-  color: rgba(255,255,255,0.55);
-  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
-}
-.lv__scene-chevron--open {
-  transform: rotate(180deg);
-}
-.lv__scene-menu {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(100% + 10px);
-  padding: 8px;
-  border: 1px solid rgba(255,255,255,0.14);
-  border-radius: 22px;
-  background: rgba(5, 21, 16, 0.78);
-  box-shadow: 0 22px 50px rgba(0,0,0,0.24);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-}
-.lv__scene-option {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 11px;
-  border: 0;
-  border-radius: 16px;
-  background: transparent;
-  color: rgba(255,255,255,0.76);
-  cursor: pointer;
-  font-family: inherit;
-  text-align: left;
-  transition: color 0.18s ease, background 0.18s ease;
-}
-.lv__scene-option:hover,
-.lv__scene-option:focus-visible {
-  color: #fff;
-  background: rgba(255,255,255,0.09);
+  color: rgba(255,255,255,0.72);
+  border-bottom-color: rgba(255,255,255,0.24);
   outline: none;
 }
-.lv__scene-option--active {
-  color: #fff;
-  background: rgba(14,203,129,0.13);
+.lv__scene-switch-button span,
+.lv__scene-switch-button strong {
+  font-size: inherit;
+  font-weight: 500;
 }
-.lv__scene-option-dot {
-  width: 8px;
-  height: 8px;
-  flex-shrink: 0;
+.lv__scene-switch-button strong {
+  color: rgba(255,255,255,0.56);
+}
+.lv__scene-switch-button:hover strong,
+.lv__scene-switch-button:focus-visible strong {
+  color: rgba(255,255,255,0.82);
+}
+.lv__scene-switch-button i {
+  width: 3px;
+  height: 3px;
   border-radius: 999px;
-  background: rgba(255,255,255,0.25);
-}
-.lv__scene-option--active .lv__scene-option-dot {
-  background: #0ECB81;
-  box-shadow: 0 0 0 4px rgba(14,203,129,0.14);
-}
-.lv--investment .lv__scene-option--active {
-  background: rgba(245,158,11,0.15);
-}
-.lv--investment .lv__scene-option--active .lv__scene-option-dot {
-  background: #F59E0B;
-  box-shadow: 0 0 0 4px rgba(245,158,11,0.14);
-}
-.lv__scene-option-copy {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.lv__scene-option-copy strong {
-  font-size: 13px;
-  line-height: 1.3;
-}
-.lv__scene-option-copy small {
-  overflow: hidden;
-  color: rgba(255,255,255,0.48);
-  font-size: 11px;
-  line-height: 1.35;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.lv__scene-option-check {
-  width: 16px;
-  height: 16px;
-  flex-shrink: 0;
-  color: #0ECB81;
-}
-.lv--investment .lv__scene-option-check {
-  color: #F59E0B;
-}
-.lv-switch-menu-enter-active,
-.lv-switch-menu-leave-active {
-  transition: opacity 0.18s ease, transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
-}
-.lv-switch-menu-enter-from,
-.lv-switch-menu-leave-to {
-  opacity: 0;
-  transform: translateY(8px) scale(0.98);
+  background: currentColor;
+  opacity: 0.55;
 }
 
 /* ── 右侧登录区 ──────────────────────────────────────── */
@@ -948,12 +788,7 @@ async function handleLogin() {
     position: relative;
     left: auto;
     bottom: auto;
-    width: min(360px, 100%);
-    margin-top: 28px;
-  }
-  .lv__scene-menu {
-    top: calc(100% + 10px);
-    bottom: auto;
+    margin-top: 22px;
   }
   .lv__panel {
     min-height: auto;
@@ -971,8 +806,7 @@ async function handleLogin() {
   .lv__hero { padding: 28px 20px; }
   .lv__panel { padding: 24px 16px max(28px, env(safe-area-inset-bottom)); }
   .lv__form-wrap { padding: 24px 18px; border-radius: 26px; }
-  .lv__scene-switch-button { min-height: 44px; }
-  .lv__scene-option-copy small { white-space: normal; }
+  .lv__scene-switch-button { font-size: 11px; }
   .lv__form-head h2 { font-size: 22px; }
   .lv__hero-text h1 { font-size: 26px; }
   .lv__hero-inner { gap: 20px; }
