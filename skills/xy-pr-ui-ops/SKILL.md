@@ -89,6 +89,7 @@ When the shared login page is optimized for the PR/public-opinion entry, keep PR
 - Preserve existing auth behavior: `selectedScene`, local scene persistence, remember-me storage, login payload `sceneId`, redirects, and UI preference sync.
 - Keep the switch visible enough to recover from the wrong scene, but visually below the username/password form and primary login action.
 - On mobile, move the switcher into normal flow under the hero copy instead of using a fixed corner that can cover the form.
+- Never gate login page mounting on `/api/state`; mount the form first, then run the session probe in the background with a short abort timeout. If the API proxy hangs, users must still see the login form.
 
 ## ScheduleBoard view-switch pattern (added 2026-05-21)
 
