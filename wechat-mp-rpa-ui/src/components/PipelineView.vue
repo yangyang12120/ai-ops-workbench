@@ -461,10 +461,30 @@
           <div>
             <p class="kicker">Follow-up</p>
             <h2 class="section-title text-base">后续增强</h2>
-            <p class="section-copy">把长文继续拆成分享稿、海报 brief、深稿路径和热点框架。</p>
+            <p class="section-copy">先导出可交付文件，再用 AI 策略继续拆分享稿、海报 brief 和深稿路径。</p>
           </div>
-          <span class="meta-pill">第三批 4 个</span>
+          <span class="meta-pill">产物 + 策略</span>
         </div>
+
+        <div class="followup-product-list">
+          <article v-for="workflow in followupProductWorkflows" :key="workflow.key" :class="{ 'is-ready': workflow.ready }">
+            <div>
+              <strong>{{ workflow.label }}</strong>
+              <span>{{ workflow.detail }}</span>
+            </div>
+            <button
+              type="button"
+              :disabled="!workflow.ready"
+              @click="runFollowupProductWorkflow(workflow.key)"
+            >
+              {{ workflow.actionLabel }}
+            </button>
+          </article>
+        </div>
+
+        <p v-if="followupMessage" class="followup-feedback" :class="{ 'followup-feedback--error': followupError }">{{ followupMessage }}</p>
+
+        <div class="followup-enhancer-divider">AI 策略继续加工</div>
 
         <div class="followup-enhancer-list">
           <button
@@ -543,6 +563,8 @@ const composeError = ref(false)
 const coverBusy = ref(false)
 const coverMessage = ref('')
 const coverError = ref(false)
+const followupMessage = ref('')
+const followupError = ref(false)
 
 const statusMap = { pending: '待处理', running: '进行中', done: '已完成', failed: '失败' }
 const visualAspectOptions = [
@@ -702,6 +724,45 @@ const followupEnhancers = computed(() =>
     .map(id => findStrategyPreset(id))
     .filter(Boolean)
 )
+const followupDraftState = computed(() => {
+  const content = store.publishForm.content?.trim() || ''
+  const paragraphs = splitDraftParagraphs(content)
+  const title = (store.publishForm.title || store.composeForm.theme || store.packageResult.theme || '').trim()
+  const digest = (store.publishForm.digest || paragraphs[0] || '').trim()
+  const keywordList = normalizeKeywords(store.packageResult.keywords)
+  return {
+    title,
+    content,
+    digest,
+    paragraphs,
+    keywordList,
+    ready: Boolean(title || content),
+    hasCover: Boolean(getExportCoverSrc(store.coverPreviewSrc)),
+  }
+})
+const followupProductWorkflows = computed(() => {
+  const draft = followupDraftState.value
+  return [
+    {
+      key: 'html-card',
+      label: '导出 HTML 卡片页',
+      detail: draft.ready
+        ? `${draft.hasCover ? '已识别封面' : '用内置视觉占位'}，可生成单页分享卡片`
+        : '先生成草稿或填写标题后再导出',
+      ready: draft.ready,
+      actionLabel: '下载 HTML',
+    },
+    {
+      key: 'presentation-outline',
+      label: '导出演示大纲',
+      detail: draft.ready
+        ? `已提取 ${Math.max(draft.paragraphs.length, 1)} 段内容，可生成 PPT 结构和口播稿`
+        : '先生成正文，再导出演示结构',
+      ready: draft.ready,
+      actionLabel: '下载大纲',
+    },
+  ]
+})
 const visualChannelPlan = computed(() => {
   const draftLength = store.publishForm.content?.trim().length || 0
   const hasCover = Boolean(store.publishForm.generatedCoverPath || store.coverPreviewSrc)
@@ -732,6 +793,432 @@ const visualChannelPlan = computed(() => {
     },
   ]
 })
+
+function normalizeKeywords(keywords) {
+  if (Array.isArray(keywords)) {
+    return keywords.map(item => String(item || '').trim()).filter(Boolean)
+  }
+  if (typeof keywords === 'string') {
+    return keywords.split(/[,，、\s]+/).map(item => item.trim()).filter(Boolean)
+  }
+  return []
+}
+
+function stripMarkdown(value = '') {
+  return String(value)
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^[\s>*-]+/gm, '')
+    .replace(/[*_`~|]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function splitDraftParagraphs(value = '') {
+  return String(value)
+    .split(/\n{2,}|\r?\n(?=#{1,6}\s)|\r?\n(?=[-*]\s)|\r?\n(?=\d+\.)/)
+    .map(stripMarkdown)
+    .filter(Boolean)
+}
+
+function escapeHtml(value = '') {
+  const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
+  return String(value).replace(/[&<>"']/g, char => entities[char])
+}
+
+function uniqueLines(lines) {
+  const seen = new Set()
+  return lines.filter(line => {
+    const key = line.slice(0, 80)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+function pickInsightLines(content, limit = 5) {
+  const paragraphs = splitDraftParagraphs(content)
+  const sentences = stripMarkdown(content)
+    .split(/[。！？!?；;]\s*/)
+    .map(item => item.trim())
+    .filter(item => item.length >= 10)
+  return uniqueLines([...paragraphs, ...sentences])
+    .map(item => item.length > 110 ? `${item.slice(0, 108)}…` : item)
+    .slice(0, limit)
+}
+
+function makeExportFilename(title, suffix) {
+  const base = String(title || '')
+    .normalize('NFKD')
+    .replace(/[^\w\s-]/g, '')
+    .trim()
+    .replace(/\s+/g, '-')
+    .slice(0, 42)
+    .toLowerCase()
+  return `${base || `content-${new Date().toISOString().slice(0, 10)}`}-${suffix}`
+}
+
+function getExportCoverSrc(src = '') {
+  const value = String(src || '').trim()
+  if (!value || value.startsWith('blob:')) return ''
+  if (value.startsWith('data:image/') || /^https?:\/\//i.test(value)) return value
+  if (typeof window !== 'undefined' && value.startsWith('/')) {
+    return `${window.location.origin}${value}`
+  }
+  return value
+}
+
+function downloadBlob(filename, content, type) {
+  if (typeof document === 'undefined') return
+  const blob = new Blob([content], { type })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 0)
+}
+
+function buildFollowupExportSource() {
+  const draft = followupDraftState.value
+  const title = draft.title || '未命名内容'
+  const fallbackContent = [store.publishForm.digest, store.composeForm.notes, store.composeForm.angle]
+    .filter(Boolean)
+    .join('\n')
+  const content = draft.content || fallbackContent || title
+  const paragraphs = splitDraftParagraphs(content)
+  const keywords = draft.keywordList.length
+    ? draft.keywordList
+    : normalizeKeywords([store.composeForm.commodity, store.composeForm.angle, selectedContentType.value?.title, store.composeForm.audience])
+  const insights = pickInsightLines(content, 6)
+  return {
+    ready: draft.ready,
+    title,
+    digest: draft.digest || insights[0] || '这是一份由当前发布草稿生成的二次分发产物。',
+    author: store.publishForm.author?.trim() || '内容运营团队',
+    content,
+    paragraphs: paragraphs.length ? paragraphs : [content],
+    insights: insights.length ? insights : [title],
+    keywords: keywords.slice(0, 6),
+    coverSrc: getExportCoverSrc(store.coverPreviewSrc),
+    contentType: selectedContentType.value?.title || packageContentTypeLabel.value || '内容草稿',
+    audience: store.composeForm.audience || '公众号读者',
+    angle: store.composeForm.angle || '核心观点拆解',
+    generatedAt: new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date()),
+  }
+}
+
+function buildHtmlCardPage(source) {
+  const keywords = source.keywords.length ? source.keywords : ['内容分发', '观点卡片', '公众号']
+  const coverMarkup = source.coverSrc
+    ? `<figure class="cover"><img src="${escapeHtml(source.coverSrc)}" alt="${escapeHtml(source.title)} 封面"></figure>`
+    : `<div class="cover cover--placeholder"><span>${escapeHtml(source.contentType)}</span><strong>${escapeHtml(source.angle)}</strong><small>可直接作为分享卡片页打开</small></div>`
+  const insightItems = source.insights.slice(0, 4).map(item => `<li>${escapeHtml(item)}</li>`).join('')
+  const bodyParagraphs = source.paragraphs.slice(0, 6).map(item => `<p>${escapeHtml(item)}</p>`).join('')
+  const keywordTags = keywords.map(item => `<span>${escapeHtml(item)}</span>`).join('')
+
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${escapeHtml(source.title)} | 分享卡片</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #152032;
+      --muted: #64748b;
+      --line: rgba(15, 23, 42, 0.12);
+      --teal: #0f766e;
+      --gold: #d97706;
+      --paper: #fffaf0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 12% 8%, rgba(20, 184, 166, 0.26), transparent 28%),
+        radial-gradient(circle at 86% 0%, rgba(245, 158, 11, 0.28), transparent 28%),
+        linear-gradient(145deg, #f8fafc, #fff7ed 54%, #ecfeff);
+      color: var(--ink);
+      font-family: "Noto Serif SC", "Source Han Serif SC", "Microsoft YaHei", serif;
+    }
+    .page {
+      width: min(920px, calc(100vw - 28px));
+      margin: 26px auto;
+      padding: clamp(22px, 4vw, 42px);
+      border: 1px solid rgba(255, 255, 255, 0.74);
+      border-radius: 34px;
+      background: rgba(255, 255, 255, 0.88);
+      box-shadow: 0 30px 80px rgba(15, 23, 42, 0.16);
+    }
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(220px, 0.95fr);
+      gap: clamp(18px, 4vw, 34px);
+      align-items: stretch;
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 18px;
+      padding: 6px 12px;
+      border: 1px solid rgba(15, 118, 110, 0.16);
+      border-radius: 999px;
+      background: rgba(240, 253, 250, 0.9);
+      color: var(--teal);
+      font-size: 12px;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    h1 {
+      margin: 0;
+      font-size: clamp(34px, 6vw, 62px);
+      line-height: 1.03;
+      letter-spacing: -0.06em;
+    }
+    .digest {
+      margin: 20px 0 0;
+      color: #334155;
+      font-size: clamp(16px, 2.2vw, 20px);
+      line-height: 1.72;
+    }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 22px;
+    }
+    .meta span,
+    .tags span {
+      display: inline-flex;
+      padding: 6px 10px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.72);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 800;
+    }
+    .cover {
+      min-height: 320px;
+      overflow: hidden;
+      border: 1px solid rgba(217, 119, 6, 0.2);
+      border-radius: 28px;
+      background:
+        linear-gradient(145deg, rgba(255, 247, 237, 0.96), rgba(204, 251, 241, 0.68)),
+        repeating-linear-gradient(135deg, rgba(217, 119, 6, 0.10) 0 10px, transparent 10px 20px);
+    }
+    .cover img {
+      width: 100%;
+      height: 100%;
+      min-height: 320px;
+      object-fit: cover;
+      display: block;
+    }
+    .cover--placeholder {
+      display: grid;
+      place-content: center;
+      gap: 12px;
+      padding: 28px;
+      text-align: center;
+    }
+    .cover--placeholder span {
+      justify-self: center;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(20, 184, 166, 0.13);
+      color: var(--teal);
+      font-size: 12px;
+      font-weight: 950;
+    }
+    .cover--placeholder strong {
+      font-size: clamp(26px, 4vw, 38px);
+      line-height: 1.12;
+    }
+    .cover--placeholder small {
+      color: var(--muted);
+      font-weight: 800;
+    }
+    .section {
+      margin-top: 30px;
+      padding: 24px;
+      border: 1px solid var(--line);
+      border-radius: 26px;
+      background: rgba(255, 255, 255, 0.66);
+    }
+    .section h2 {
+      margin: 0 0 14px;
+      color: var(--teal);
+      font-size: 18px;
+      letter-spacing: 0.08em;
+    }
+    .insights {
+      margin: 0;
+      padding-left: 20px;
+    }
+    .insights li {
+      margin: 10px 0;
+      line-height: 1.66;
+      font-weight: 760;
+    }
+    .body-copy p {
+      margin: 0 0 14px;
+      color: #334155;
+      font-size: 15px;
+      line-height: 1.82;
+    }
+    .tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 18px;
+    }
+    .footer {
+      margin-top: 22px;
+      color: var(--muted);
+      font-size: 12px;
+      text-align: right;
+    }
+    @media (max-width: 720px) {
+      .hero { grid-template-columns: 1fr; }
+      .cover { min-height: 240px; }
+      .page { border-radius: 24px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <section class="hero">
+      <div>
+        <div class="eyebrow">Creator Card</div>
+        <h1>${escapeHtml(source.title)}</h1>
+        <p class="digest">${escapeHtml(source.digest)}</p>
+        <div class="meta">
+          <span>${escapeHtml(source.contentType)}</span>
+          <span>${escapeHtml(source.audience)}</span>
+          <span>${escapeHtml(source.author)}</span>
+        </div>
+      </div>
+      ${coverMarkup}
+    </section>
+    <section class="section">
+      <h2>核心看点</h2>
+      <ol class="insights">${insightItems}</ol>
+      <div class="tags">${keywordTags}</div>
+    </section>
+    <section class="section body-copy">
+      <h2>长文摘录</h2>
+      ${bodyParagraphs}
+    </section>
+    <footer class="footer">Generated by 内容运营工作台 · ${escapeHtml(source.generatedAt)}</footer>
+  </main>
+</body>
+</html>`
+}
+
+function buildPresentationOutline(source) {
+  const insights = source.insights.slice(0, 5)
+  const paragraphOne = source.paragraphs[0] || source.digest
+  const paragraphTwo = source.paragraphs[1] || insights[1] || source.digest
+  const keywords = source.keywords.length ? source.keywords.join('、') : '内容运营、公众号、二次分发'
+  const slideSections = [
+    ['01 封面', [`标题：${source.title}`, `副标题：${source.digest}`]],
+    ['02 一句话结论', [insights[0] || source.digest, `受众：${source.audience}`]],
+    ['03 背景和问题', [paragraphOne, '说明这个议题为什么现在值得被讨论。']],
+    ['04 关键变化', [paragraphTwo, '把事实、判断和推断分开放置，避免混在一起。']],
+    ['05 影响拆解', [insights[2] || '从用户、平台、行业或交易链路三个角度拆影响。']],
+    ['06 可执行建议', [insights[3] || '给出 2-3 个马上可以执行的动作。']],
+    ['07 风险和边界', ['标明数据时点、资料来源、观点前提和不确定性。']],
+    ['08 收束页', [`用 ${keywords} 做标签，回到开头结论。`]],
+  ]
+  const slideMarkdown = slideSections
+    .map(([title, points]) => `### ${title}\n${points.map(point => `- ${point}`).join('\n')}`)
+    .join('\n\n')
+  const talkTrack = insights
+    .slice(0, 4)
+    .map((item, index) => `${index + 1}. ${item}`)
+    .join('\n')
+
+  return `# ${source.title}｜分享/PPT 大纲
+
+生成时间：${source.generatedAt}
+内容类型：${source.contentType}
+目标受众：${source.audience}
+建议标签：${keywords}
+
+## 核心主张
+
+${source.digest}
+
+## 8 页结构
+
+${slideMarkdown}
+
+## 3-5 分钟口播稿
+
+${talkTrack}
+
+## 视觉建议
+
+- 封面：保留大标题和一个强视觉锚点，避免在图片里塞正文。
+- 正文页：每页只放一个观点，配 1 个数据、流程或对比关系。
+- 收束页：放行动清单、风险提示和关注引导。
+
+## 发布前检查
+
+- 事实、推断、观点是否分开。
+- 涉及财经、交易或政策内容时，是否补充风险提示。
+- 标题、摘要、封面和正文主张是否一致。
+- 是否可以继续拆成小红书轮播、朋友圈短卡或公众号封面 brief。
+`
+}
+
+function exportHtmlCardPage() {
+  const source = buildFollowupExportSource()
+  if (!source.ready) {
+    followupMessage.value = '先生成草稿或填写标题，再导出 HTML 卡片页'
+    followupError.value = true
+    return
+  }
+  const html = buildHtmlCardPage(source)
+  downloadBlob(makeExportFilename(source.title, 'share-card.html'), html, 'text/html;charset=utf-8')
+  followupMessage.value = '已生成 HTML 卡片页，可直接打开预览或转发给同事'
+  followupError.value = false
+}
+
+function exportPresentationOutline() {
+  const source = buildFollowupExportSource()
+  if (!source.ready) {
+    followupMessage.value = '先生成正文，再导出演示大纲'
+    followupError.value = true
+    return
+  }
+  const markdown = buildPresentationOutline(source)
+  downloadBlob(makeExportFilename(source.title, 'presentation-outline.md'), markdown, 'text/markdown;charset=utf-8')
+  followupMessage.value = '已生成演示大纲 Markdown，包含 8 页结构和口播稿'
+  followupError.value = false
+}
+
+function runFollowupProductWorkflow(key) {
+  if (key === 'html-card') {
+    exportHtmlCardPage()
+    return
+  }
+  if (key === 'presentation-outline') {
+    exportPresentationOutline()
+    return
+  }
+  followupMessage.value = '未知产物工作流'
+  followupError.value = true
+}
 
 function selectContentType(type) {
   if (!type) return
@@ -1397,6 +1884,112 @@ function isRunSuccess(run) {
   margin-bottom: 12px;
 }
 
+.followup-product-list {
+  display: grid;
+  gap: 9px;
+  margin-bottom: 10px;
+}
+
+.followup-product-list article {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  overflow: hidden;
+  padding: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 18px;
+  background:
+    linear-gradient(135deg, rgba(255, 251, 235, 0.92), rgba(236, 254, 255, 0.72)),
+    rgba(255, 255, 255, 0.78);
+}
+
+.followup-product-list article::before {
+  content: '';
+  position: absolute;
+  inset: auto auto 0 0;
+  width: 72px;
+  height: 72px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.12);
+  transform: translate(-32px, 34px);
+}
+
+.followup-product-list article.is-ready {
+  border-color: rgba(20, 184, 166, 0.24);
+  box-shadow: 0 14px 30px rgba(15, 118, 110, 0.08);
+}
+
+.followup-product-list strong {
+  position: relative;
+  display: block;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 950;
+}
+
+.followup-product-list span {
+  position: relative;
+  display: block;
+  margin-top: 3px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.followup-product-list button {
+  position: relative;
+  padding: 6px 11px;
+  border: 1px solid rgba(15, 118, 110, 0.22);
+  border-radius: 999px;
+  background: rgba(240, 253, 250, 0.94);
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 950;
+  transition: transform 0.16s ease, opacity 0.16s ease, box-shadow 0.16s ease;
+}
+
+.followup-product-list button:not(:disabled):hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 20px rgba(15, 118, 110, 0.12);
+}
+
+.followup-product-list button:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.followup-feedback {
+  margin: 8px 0 10px;
+  color: #047857;
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.followup-feedback--error {
+  color: #be123c;
+}
+
+.followup-enhancer-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 9px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 950;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.followup-enhancer-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: rgba(15, 118, 110, 0.14);
+}
+
 .followup-enhancer-list {
   display: grid;
   gap: 8px;
@@ -1498,7 +2091,8 @@ function isRunSuccess(run) {
     grid-template-columns: 1fr;
   }
   .visual-actions-row,
-  .visual-channel-list article {
+  .visual-channel-list article,
+  .followup-product-list article {
     grid-template-columns: 1fr;
   }
   .creator-enhancer__head {
