@@ -1,0 +1,4 @@
+interface:
+  display_name: "Agent Behavior Guidelines"
+  short_description: "Concise rules for grounded agent behavior"
+  default_prompt: "Use $agent-behavior-guidelines to rewrite this agent prompt into concise, outcome-first behavior instructions."
