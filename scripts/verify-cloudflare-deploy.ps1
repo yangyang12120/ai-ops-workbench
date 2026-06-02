@@ -45,8 +45,8 @@ $checks += Invoke-Check -Name "Files proxy route" -Uri "$frontend/files/" -Metho
 
 $checks | Select-Object Name, Status, Ok, Uri | Format-Table -AutoSize
 
-$home = $checks | Where-Object Name -eq "Frontend homepage" | Select-Object -First 1
-if (-not $home.Ok -or $home.Body -notmatch "assets/main-[^`"']+\.js") {
+$homepageCheck = $checks | Where-Object Name -eq "Frontend homepage" | Select-Object -First 1
+if (-not $homepageCheck.Ok -or $homepageCheck.Body -notmatch "assets/main-[^`"']+\.js") {
   throw "Frontend homepage did not expose a Vite main asset. Check Cloudflare Pages build output and custom domain binding."
 }
 
