@@ -80,6 +80,16 @@ For PR/public-opinion operations work, "done" means the loop is closed, not only
 5. Commit and push to `origin master` if the user expects deployment.
 6. If the task exposed a repeatable mistake or workflow gap, update this skill or a project memory before the final response.
 
+## Shared Login Scene Switcher Pattern
+
+When the shared login page is optimized for the PR/public-opinion entry, keep PR as the calm default and demote cross-scene switching:
+
+- Do not place a large scene segmented control at the top of the login card when the user asked for a quieter switcher.
+- Prefer a low-emphasis corner control in the left brand area: current workspace label, small "switch" action, and a compact two-option menu.
+- Preserve existing auth behavior: `selectedScene`, local scene persistence, remember-me storage, login payload `sceneId`, redirects, and UI preference sync.
+- Keep the switch visible enough to recover from the wrong scene, but visually below the username/password form and primary login action.
+- On mobile, move the switcher into normal flow under the hero copy instead of using a fixed corner that can cover the form.
+
 ## ScheduleBoard view-switch pattern (added 2026-05-21)
 
 监测排班和运营排班共用一个 `ScheduleBoard.vue`，**不要 fork 成两个组件**。用 `view` prop 区分：
