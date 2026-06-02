@@ -344,7 +344,7 @@
       <GlassCard class="!p-6 hover-lift card-accent-top card-accent-success" id="publishStudio">
         <p class="kicker">Publish</p>
         <h2 class="section-title mb-1">排版与发布</h2>
-        <p class="section-copy mb-4">标题、摘要、正文统一核对后提交。</p>
+        <p class="section-copy mb-4">标题、摘要、正文和封面统一核对后提交。</p>
 
         <form @submit.prevent="doPublish" class="space-y-3">
           <div class="grid grid-cols-2 gap-3">
@@ -387,7 +387,10 @@
           <div class="flex justify-end">
             <button type="button" class="btn-ghost px-4 mr-2" :disabled="!store.publishForm.content" @click="copyDraftToClipboard">复制 Markdown</button>
             <button type="button" class="btn-secondary px-4 mr-2" :disabled="!store.publishForm.content" @click="fillPublishFromPackage">标记为排版草稿</button>
-            <button type="submit" class="btn-primary px-5" :disabled="publishBusy">
+            <p v-if="publishMessage || !publishCoverReady" class="compose-feedback" :class="{ 'compose-feedback--error': publishError || !publishCoverReady }">
+              {{ publishMessage || '请先生成并绑定封面' }}
+            </p>
+            <button type="submit" class="btn-primary px-5" :disabled="publishBusy || !canPublish" :title="publishMissingReason || ''">
               <span v-if="publishBusy" class="flex items-center gap-2">
                 <svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
                 提交中…
@@ -563,6 +566,8 @@ const composeError = ref(false)
 const coverBusy = ref(false)
 const coverMessage = ref('')
 const coverError = ref(false)
+const publishMessage = ref('')
+const publishError = ref(false)
 const followupMessage = ref('')
 const followupError = ref(false)
 
@@ -811,6 +816,21 @@ const visualChannelPlan = computed(() => {
     },
   ]
 })
+const publishCoverPath = computed(() => {
+  const coverPath = String(store.publishForm.generatedCoverPath || '').trim()
+  if (coverPath) return coverPath
+  const previewSrc = String(store.coverPreviewSrc || '').trim()
+  if (!previewSrc || /^(blob|data):/i.test(previewSrc)) return ''
+  return previewSrc
+})
+const publishCoverReady = computed(() => Boolean(publishCoverPath.value))
+const publishMissingReason = computed(() => {
+  if (!store.publishForm.title.trim()) return '请先填写标题'
+  if (!store.publishForm.content.trim()) return '请先填写正文内容'
+  if (!publishCoverReady.value) return '请先生成并绑定封面'
+  return ''
+})
+const canPublish = computed(() => !publishMissingReason.value)
 
 function normalizeKeywords(keywords) {
   if (Array.isArray(keywords)) {
@@ -1471,6 +1491,10 @@ function onContentFile(e) {
 async function doCompose() {
   composeMessage.value = ''
   composeError.value = false
+  if (store.composeForm.autoGenerateCover) {
+    store.coverPreviewSrc = ''
+    store.publishForm.generatedCoverPath = ''
+  }
   composeBusy.value = true
   try {
     const body = buildComposeBody()
@@ -1538,7 +1562,7 @@ function buildFallbackCoverPrompt() {
 function applyGeneratedCover(image) {
   if (!image) return
   store.coverPreviewSrc = image.url || ''
-  store.publishForm.generatedCoverPath = image.path || ''
+  store.publishForm.generatedCoverPath = image.path || image.url || ''
   if (image.prompt && !store.gptImagePrompt) store.gptImagePrompt = image.prompt
 }
 
@@ -1613,11 +1637,31 @@ function runVisualStrategy(strategyId) {
 }
 
 async function doPublish() {
+  publishMessage.value = ''
+  publishError.value = false
+  if (publishMissingReason.value) {
+    publishMessage.value = publishMissingReason.value
+    publishError.value = true
+    return
+  }
+
   publishBusy.value = true
   try {
     const fd = new FormData()
-    Object.entries(store.publishForm).forEach(([k, v]) => fd.append(k, v))
-    await fetch('/api/publish', { method: 'POST', body: fd })
+    Object.entries(store.publishForm).forEach(([k, v]) => {
+      if (k !== 'generatedCoverPath') fd.append(k, v ?? '')
+    })
+    fd.append('generatedCoverPath', publishCoverPath.value)
+    const res = await fetch('/api/publish', { method: 'POST', body: fd })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || '发布任务启动失败')
+    }
+    publishMessage.value = '发布任务已启动，可在运行追踪中查看进度'
+    await Promise.allSettled([store.fetchState(), store.fetchHistory()])
+  } catch (err) {
+    publishMessage.value = err.message || '发布失败'
+    publishError.value = true
   } finally { publishBusy.value = false }
 }
 

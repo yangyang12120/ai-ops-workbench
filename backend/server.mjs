@@ -846,27 +846,38 @@ async function persistUploadedFile(file, label) {
   return destination;
 }
 
+function resolvePublishCoverPath(value) {
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+
+  const servedPath = resolveWorkspaceServedFilePath(raw);
+  if (servedPath) return servedPath;
+
+  const resolvedPath = path.resolve(raw);
+  return [generatedDir, uploadsDir].some((dir) => {
+    const root = path.resolve(dir);
+    return resolvedPath.startsWith(`${root}${path.sep}`);
+  })
+    ? resolvedPath
+    : "";
+}
+
 async function buildArticleFromRequest(req) {
   const coverUpload = req.files?.coverImage?.[0];
-  const generatedCoverPath = req.body.generatedCoverPath?.trim() || null;
+  const generatedCoverPath = String(req.body.generatedCoverPath ?? "").trim();
 
   if (!coverUpload && !generatedCoverPath) {
     throw new Error("Cover image is required");
   }
 
-  let coverImagePath = generatedCoverPath;
+  let coverImagePath = "";
   if (coverUpload) {
     coverImagePath = await persistUploadedFile(coverUpload, "cover");
-  }
-
-  if (generatedCoverPath) {
-    const resolvedCoverPath = path.resolve(generatedCoverPath);
-    const allowedRoots = [generatedDir, uploadsDir].map((dir) => path.resolve(dir) + path.sep);
-    const isAllowed = allowedRoots.some((root) => resolvedCoverPath.startsWith(root));
-    if (!isAllowed) {
-      throw new Error("Generated cover path is outside the workspace");
+  } else if (generatedCoverPath) {
+    coverImagePath = resolvePublishCoverPath(generatedCoverPath);
+    if (!coverImagePath) {
+      throw new Error("Selected cover image must be an uploaded or generated workspace file");
     }
-    coverImagePath = resolvedCoverPath;
   }
 
   if (!(await fileExists(coverImagePath))) {
