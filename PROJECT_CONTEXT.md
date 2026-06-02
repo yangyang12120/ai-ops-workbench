@@ -30,6 +30,7 @@ Current workflow reconciliation note:
 - Frontend build verification: run `npm run build` from `<repo>\wechat-mp-rpa-ui`; treat the generated `dist` as disposable local output.
 - Shared/public frontend deployment mirror, only when explicitly needed: `\\192.168.0.26\www\wechat-mp-rpa\frontend\dist`.
 - Current local server frontend runtime mirror on this machine: `D:\www\wechat-mp-rpa\frontend\dist`.
+- Production backend is not running on this workstation. As of 2026-06-02, direct `http://YOUR_SERVER_IP:3088/api/state` reports remote runtime paths under `C:\www\wechat-mp-rpa` such as `C:\www\wechat-mp-rpa\sessions\chrome-profile`. Do not treat this workstation's `D:\www\wechat-mp-rpa` directory as production.
 - Active long-term frontend deployment is Cloudflare Pages from GitHub `master`, root directory `wechat-mp-rpa-ui`; do not commit generated frontend `dist`.
 - Backend runtime is server-side and must be synced/restarted separately when backend code changes.
 - For new-media backend changes, Codex owns the server-side deployment/restart because the new-media side cannot connect to the server directly. Do not stop after pushing code when backend runtime changes are needed.
