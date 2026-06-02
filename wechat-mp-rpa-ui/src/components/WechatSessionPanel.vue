@@ -3,8 +3,6 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import { useAppStore } from '../stores/app.js'
 import { authorizedFetch } from '../services/http.js'
 
-const WECHAT_MP_HOME_URL = 'https://mp.weixin.qq.com/'
-
 const props = defineProps({
   compact: { type: Boolean, default: false },
 })
@@ -15,8 +13,10 @@ const loginTask = ref(null)
 const loginPreviewVersion = ref(0)
 const loginImageError = ref(false)
 const useFullPreviewFallback = ref(false)
+const stableLoginPreviewUrl = ref('')
 const loginError = ref('')
 let previewPollTimer = null
+let previewPollInFlight = false
 
 const activeWechatLoginTask = computed(() => {
   const task = store.activeTask
@@ -36,10 +36,12 @@ const fullPreviewRawUrl = computed(() =>
   (loginTaskId.value ? `/logs/${encodeURIComponent(loginTaskId.value)}/login-page.png` : '')
 )
 const loginPreviewUrl = computed(() => {
+  return stableLoginPreviewUrl.value
+})
+const loginPreviewOpenUrl = computed(() => {
+  if (stableLoginPreviewUrl.value) return stableLoginPreviewUrl.value
   const rawUrl = useFullPreviewFallback.value ? fullPreviewRawUrl.value : qrcodePreviewRawUrl.value
-  if (!rawUrl) return ''
-  const separator = rawUrl.includes('?') ? '&' : '?'
-  return `${rawUrl}${separator}v=${loginPreviewVersion.value}`
+  return rawUrl ? withPreviewVersion(rawUrl) : ''
 })
 const statusLabel = computed(() => {
   if (sessionReady.value) return '已就绪'
@@ -53,8 +55,8 @@ const statusClass = computed(() => ({
 const helperText = computed(() => {
   if (sessionReady.value) return '一次登录会复用于公众号抓取、发布流水线和排版交付。'
   if (activeWechatLoginTask.value) return '登录任务正在运行，二维码会自动刷新；请用微信扫码确认。'
-  if (loginTask.value?.id) return '登录任务已启动，二维码截图会自动刷新。'
-  return '点击登录后扫描二维码，后续功能共享同一公众号会话。'
+  if (loginTask.value?.id) return '登录任务已启动，二维码截图会稳定刷新；请在系统打开的同步登录窗口里完成扫码。'
+  return '点击登录后扫描二维码；必须使用本卡片打开的同步登录窗口，普通浏览器官网登录不会写入系统登录态。'
 })
 const previewPolling = computed(() => Boolean(loginTaskId.value && !sessionReady.value))
 
@@ -69,16 +71,60 @@ function stopPreviewPolling() {
   }
 }
 
+function withPreviewVersion(rawUrl) {
+  if (!rawUrl) return ''
+  const separator = rawUrl.includes('?') ? '&' : '?'
+  return `${rawUrl}${separator}v=${loginPreviewVersion.value}`
+}
+
+async function hasUsablePreviewImage(url) {
+  if (!url) return false
+  try {
+    const res = await fetch(url, { cache: 'no-store', credentials: 'include' })
+    if (!res.ok) return false
+    const blob = await res.blob()
+    return blob.type.startsWith('image/') && blob.size > 1024
+  } catch {
+    return false
+  }
+}
+
+async function loadStableLoginPreview() {
+  if (!loginTaskId.value || sessionReady.value || previewPollInFlight) return
+  previewPollInFlight = true
+  try {
+    const candidates = [
+      { url: qrcodePreviewRawUrl.value, full: false },
+      { url: fullPreviewRawUrl.value, full: true },
+    ].filter(item => item.url)
+
+    for (const item of candidates) {
+      const versionedUrl = withPreviewVersion(item.url)
+      if (await hasUsablePreviewImage(versionedUrl)) {
+        stableLoginPreviewUrl.value = versionedUrl
+        useFullPreviewFallback.value = item.full
+        loginImageError.value = false
+        return
+      }
+    }
+
+    loginImageError.value = !stableLoginPreviewUrl.value
+  } finally {
+    previewPollInFlight = false
+  }
+}
+
 function bumpLoginPreview() {
-  loginImageError.value = false
-  useFullPreviewFallback.value = false
   loginPreviewVersion.value += 1
   refreshRuntimeState()
+  loadStableLoginPreview()
 }
 
 async function startLogin() {
   loginLoading.value = true
   loginImageError.value = false
+  stableLoginPreviewUrl.value = ''
+  useFullPreviewFallback.value = false
   loginError.value = ''
   try {
     const res = await authorizedFetch('/api/login', { method: 'POST' })
@@ -106,19 +152,23 @@ function refreshLoginPreview() {
 }
 
 function handleLoginImageError() {
-  if (!useFullPreviewFallback.value && fullPreviewRawUrl.value) {
-    useFullPreviewFallback.value = true
-    loginImageError.value = false
-    return
-  }
+  stableLoginPreviewUrl.value = ''
   loginImageError.value = true
+  loadStableLoginPreview()
 }
 
 watch(previewPolling, (shouldPoll) => {
   stopPreviewPolling()
   if (!shouldPoll) return
+  bumpLoginPreview()
   previewPollTimer = setInterval(bumpLoginPreview, 2500)
 }, { immediate: true })
+
+watch(loginTaskId, () => {
+  stableLoginPreviewUrl.value = ''
+  loginImageError.value = false
+  useFullPreviewFallback.value = false
+})
 
 onUnmounted(stopPreviewPolling)
 </script>
@@ -140,15 +190,15 @@ onUnmounted(stopPreviewPolling)
         {{ loginLoading || activeWechatLoginTask ? '等待扫码' : sessionReady ? '重新登录' : '公众号登录' }}
       </button>
       <button class="btn-ghost-sm" type="button" @click="refreshLoginPreview">刷新状态</button>
-      <a
+      <button
         class="wechat-session__official-link"
-        :href="WECHAT_MP_HOME_URL"
-        target="_blank"
-        rel="noreferrer"
-        title="辅助打开公众号官网；后端抓取仍以本卡片的服务端登录态为准。"
+        type="button"
+        :disabled="loginLoading || Boolean(activeWechatLoginTask)"
+        title="打开后端 RPA 共用的公众号登录窗口；在普通浏览器官网登录不会同步到系统。"
+        @click="startLogin"
       >
-        打开官网
-      </a>
+        打开同步登录窗口
+      </button>
     </div>
 
     <p v-if="loginError" class="wechat-session__error">{{ loginError }}</p>
@@ -160,7 +210,7 @@ onUnmounted(stopPreviewPolling)
       </div>
       <div class="wechat-session__preview">
         <img
-          v-if="loginPreviewUrl && !loginImageError"
+          v-if="loginPreviewUrl"
           :src="loginPreviewUrl"
           alt="公众号登录二维码预览"
           @error="handleLoginImageError"
@@ -170,7 +220,7 @@ onUnmounted(stopPreviewPolling)
           <span>保持本页打开，系统会自动刷新；也可以点“刷新状态”。</span>
         </div>
       </div>
-      <a v-if="loginPreviewUrl" :href="loginPreviewUrl" target="_blank" rel="noreferrer">
+      <a v-if="loginPreviewOpenUrl" :href="loginPreviewOpenUrl" target="_blank" rel="noreferrer">
         新窗口打开登录截图
       </a>
     </div>
@@ -272,6 +322,11 @@ onUnmounted(stopPreviewPolling)
 .wechat-session__official-link:hover {
   border-color: rgba(15, 118, 110, 0.32);
   background: rgba(204, 251, 241, 0.72);
+}
+
+.wechat-session__official-link:disabled {
+  cursor: wait;
+  opacity: 0.66;
 }
 
 .wechat-session__error {
