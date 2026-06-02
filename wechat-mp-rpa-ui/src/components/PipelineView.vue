@@ -761,6 +761,24 @@ const followupProductWorkflows = computed(() => {
       ready: draft.ready,
       actionLabel: '下载大纲',
     },
+    {
+      key: 'deep-draft-pack',
+      label: '导出深稿资料包',
+      detail: draft.ready
+        ? `${getResearchSources().length || 0} 条已带入资料，整理采集缺口和证据矩阵`
+        : '先生成主题或正文，再整理深稿资料包',
+      ready: draft.ready,
+      actionLabel: '下载资料包',
+    },
+    {
+      key: 'trend-frame-pack',
+      label: '导出热点框架包',
+      detail: draft.ready
+        ? '生成五段热点分析、平台表达版本和风险提示区'
+        : '先生成主题或正文，再导出热点框架',
+      ready: draft.ready,
+      actionLabel: '下载框架',
+    },
   ]
 })
 const visualChannelPlan = computed(() => {
@@ -870,6 +888,19 @@ function getExportCoverSrc(src = '') {
   return value
 }
 
+function getResearchSources() {
+  const sources = store.packageResult.researchBrief?.sources
+  if (!Array.isArray(sources)) return []
+  return sources
+    .map((item, index) => ({
+      title: String(item?.title || `资料 ${index + 1}`).trim(),
+      url: String(item?.url || '').trim(),
+      provider: String(item?.provider || item?.source || 'news').trim(),
+      publishedAt: String(item?.publishedAt || item?.date || '').trim(),
+    }))
+    .filter(item => item.title || item.url)
+}
+
 function downloadBlob(filename, content, type) {
   if (typeof document === 'undefined') return
   const blob = new Blob([content], { type })
@@ -904,6 +935,7 @@ function buildFollowupExportSource() {
     paragraphs: paragraphs.length ? paragraphs : [content],
     insights: insights.length ? insights : [title],
     keywords: keywords.slice(0, 6),
+    researchSources: getResearchSources(),
     coverSrc: getExportCoverSrc(store.coverPreviewSrc),
     contentType: selectedContentType.value?.title || packageContentTypeLabel.value || '内容草稿',
     audience: store.composeForm.audience || '公众号读者',
@@ -1124,6 +1156,12 @@ function buildHtmlCardPage(source) {
 </html>`
 }
 
+function markdownList(items, fallback = '- 待补充') {
+  const list = items.filter(Boolean)
+  if (!list.length) return fallback
+  return list.map(item => `- ${item}`).join('\n')
+}
+
 function buildPresentationOutline(source) {
   const insights = source.insights.slice(0, 5)
   const paragraphOne = source.paragraphs[0] || source.digest
@@ -1181,6 +1219,132 @@ ${talkTrack}
 `
 }
 
+function buildDeepDraftPack(source) {
+  const insights = source.insights.slice(0, 5)
+  const sourceLines = source.researchSources.length
+    ? source.researchSources.map((item, index) => {
+      const provider = item.provider ? `｜${item.provider}` : ''
+      const date = item.publishedAt ? `｜${item.publishedAt}` : ''
+      const url = item.url ? `｜${item.url}` : ''
+      return `${index + 1}. ${item.title}${provider}${date}${url}`
+    }).join('\n')
+    : '暂无已带入来源。请优先补充原始报道、政策文件、数据表、访谈或行业报告。'
+  const evidenceRows = insights.map((item, index) => (
+    `| ${index + 1} | ${item} | 待绑定来源 | 待判断 | 需要人工核验 |`
+  )).join('\n')
+  const sectionPlan = [
+    ['开头：提出问题', source.digest],
+    ['背景：为什么现在讨论', source.paragraphs[0] || '补充事件背景、时间线和直接触发因素。'],
+    ['主体一：事实层', '只放已核验信息、来源链接和时间点。'],
+    ['主体二：判断层', insights[1] || '解释这些事实意味着什么，并写明判断前提。'],
+    ['主体三：反方视角', '补充不同观点、失败案例或数据反证。'],
+    ['结尾：可执行结论', insights[2] || '回到读者最关心的行动建议。'],
+  ].map(([title, detail]) => `### ${title}\n\n${detail}`).join('\n\n')
+
+  return `# ${source.title}｜深稿资料包
+
+生成时间：${source.generatedAt}
+内容类型：${source.contentType}
+目标受众：${source.audience}
+
+## 深稿要回答的核心问题
+
+${source.digest}
+
+## 已带入资料来源
+
+${sourceLines}
+
+## 资料库待补清单
+
+- 原始事实：事件时间线、官方公告、原始发布页、第一手报道。
+- 数据证据：关键指标、历史对比、样本范围、数据口径和更新时间。
+- 案例材料：至少 2 个正向案例、1 个反向案例或失败样本。
+- 专家/用户声音：访谈、评论、社区反馈或从业者观点。
+- 反方观点：可能推翻主判断的证据、限制条件和争议点。
+
+## 深稿结构建议
+
+${sectionPlan}
+
+## 证据矩阵
+
+| # | 观点/段落 | 需要绑定的证据 | 事实/推断/观点 | 核验状态 |
+|---|---|---|---|---|
+${evidenceRows || '| 1 | 待补观点 | 待绑定来源 | 待判断 | 需要人工核验 |'}
+
+## 采集优先级
+
+- P0：补齐直接影响主结论的事实来源，不足时不要写成确定结论。
+- P1：补齐数据口径、样本范围和反方材料，让深稿更抗质疑。
+- P2：补齐视觉素材、案例截图和可做卡片的金句。
+
+## 写作边界
+
+- 没有来源的内容只能写为“推测/可能/待观察”，不能写成事实。
+- 涉及财经、交易、政策或产品能力时，必须标注时间点和适用范围。
+- 如果资料不足，优先输出研究问题和采集路线，不要强行拉满结论。
+`
+}
+
+function buildTrendFramePack(source) {
+  const insights = source.insights.slice(0, 5)
+  const isAiTopic = /ai|人工智能|模型|工具|智能|大模型/i.test(`${source.title} ${source.contentType} ${source.keywords.join(' ')}`)
+  const topicType = isAiTopic ? 'AI/工具/模型热点' : `${source.contentType} 热点`
+  const platformVersions = [
+    ['公众号', `标题走信息增量：${source.title}。正文先解释发生了什么，再给出边界和行动建议。`],
+    ['小红书', `${source.title}：用 5 张卡讲清楚“变化、影响、怎么用、别踩坑、下一步”。`],
+    ['朋友圈', `${insights[0] || source.digest} 这类热点值得看，但更重要的是弄清事实边界和可执行动作。`],
+  ].map(([platform, copy]) => `- ${platform}：${copy}`).join('\n')
+  const fivePartFrame = [
+    ['发生了什么', source.paragraphs[0] || source.digest],
+    ['为什么重要', insights[1] || '说明它改变了成本、效率、风险、分发或用户行为中的哪一环。'],
+    ['影响谁', `主要影响：${source.audience}；次级影响需要继续用资料验证。`],
+    ['短期怎么用', insights[2] || '给出 2-3 个马上能尝试的使用场景或运营动作。'],
+    ['长期看什么', insights[3] || '观察产品迭代、商业模式、监管、数据质量和用户反馈。'],
+  ].map(([title, detail]) => `### ${title}\n\n${detail}`).join('\n\n')
+
+  return `# ${source.title}｜热点框架包
+
+生成时间：${source.generatedAt}
+热点类型：${topicType}
+目标受众：${source.audience}
+
+## 一句话判断
+
+${source.digest}
+
+## 五段分析框架
+
+${fivePartFrame}
+
+## 平台表达版本
+
+${platformVersions}
+
+## 标题方向
+
+${markdownList([
+    `${source.title}，真正值得关注的不是热闹，而是这几个变化`,
+    `这件事对${source.audience}有什么用？先看清 5 个边界`,
+    `别急着跟风：${source.title}的事实、推断和风险`,
+  ])}
+
+## 风险提示区
+
+- 事实滞后：热点变化很快，发布前需要确认最新时间点。
+- 样本不足：不要把个别案例写成普遍规律。
+- 商业宣传：区分官方宣传、媒体转述、用户实测和独立判断。
+- 政策不确定：涉及监管、财经或平台规则时，不做确定性承诺。
+
+## 下一步分发动作
+
+- 先用公众号长文承接完整逻辑。
+- 再拆一版小红书轮播，只保留关键判断和避坑提醒。
+- 最后用朋友圈短卡做一句话观点和链接引导。
+`
+}
+
 function exportHtmlCardPage() {
   const source = buildFollowupExportSource()
   if (!source.ready) {
@@ -1207,6 +1371,32 @@ function exportPresentationOutline() {
   followupError.value = false
 }
 
+function exportDeepDraftPack() {
+  const source = buildFollowupExportSource()
+  if (!source.ready) {
+    followupMessage.value = '先生成主题或正文，再导出深稿资料包'
+    followupError.value = true
+    return
+  }
+  const markdown = buildDeepDraftPack(source)
+  downloadBlob(makeExportFilename(source.title, 'deep-draft-pack.md'), markdown, 'text/markdown;charset=utf-8')
+  followupMessage.value = '已生成深稿资料包，包含来源、证据矩阵和采集优先级'
+  followupError.value = false
+}
+
+function exportTrendFramePack() {
+  const source = buildFollowupExportSource()
+  if (!source.ready) {
+    followupMessage.value = '先生成主题或正文，再导出热点框架包'
+    followupError.value = true
+    return
+  }
+  const markdown = buildTrendFramePack(source)
+  downloadBlob(makeExportFilename(source.title, 'trend-frame-pack.md'), markdown, 'text/markdown;charset=utf-8')
+  followupMessage.value = '已生成热点框架包，包含五段分析和三平台表达版本'
+  followupError.value = false
+}
+
 function runFollowupProductWorkflow(key) {
   if (key === 'html-card') {
     exportHtmlCardPage()
@@ -1214,6 +1404,14 @@ function runFollowupProductWorkflow(key) {
   }
   if (key === 'presentation-outline') {
     exportPresentationOutline()
+    return
+  }
+  if (key === 'deep-draft-pack') {
+    exportDeepDraftPack()
+    return
+  }
+  if (key === 'trend-frame-pack') {
+    exportTrendFramePack()
     return
   }
   followupMessage.value = '未知产物工作流'
