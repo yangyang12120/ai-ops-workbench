@@ -1,5 +1,5 @@
 ﻿<template>
-  <div class="lv" :class="`lv--${selectedScene}`">
+  <div class="lv" :class="`lv--${selectedScene}`" @keydown.esc="showSceneMenu = false">
     <!-- 左侧品牌区（随场景切换） -->
     <div class="lv__hero">
       <div class="lv__orb lv__orb--1" />
@@ -36,33 +36,54 @@
           系统运行正常
         </div>
       </div>
+
+      <div ref="sceneSwitcherRef" class="lv__scene-switcher lv__anim lv__anim--4">
+        <button
+          type="button"
+          class="lv__scene-switch-button"
+          aria-haspopup="menu"
+          :aria-expanded="showSceneMenu"
+          @click="showSceneMenu = !showSceneMenu"
+        >
+          <span class="lv__scene-switch-copy">
+            <span>当前工作台</span>
+            <strong>{{ currentSceneLabel }}</strong>
+          </span>
+          <span class="lv__scene-switch-action">切换</span>
+          <svg class="lv__scene-chevron" :class="{ 'lv__scene-chevron--open': showSceneMenu }" viewBox="0 0 16 16" fill="none">
+            <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+
+        <Transition name="lv-switch-menu">
+          <div v-if="showSceneMenu" class="lv__scene-menu" role="menu" aria-label="选择登录工作台">
+            <button
+              v-for="scene in sceneOptions"
+              :key="scene.key"
+              type="button"
+              class="lv__scene-option"
+              :class="{ 'lv__scene-option--active': selectedScene === scene.key }"
+              role="menuitemradio"
+              :aria-checked="selectedScene === scene.key"
+              @click="chooseScene(scene.key)"
+            >
+              <span class="lv__scene-option-dot" />
+              <span class="lv__scene-option-copy">
+                <strong>{{ scene.label }}</strong>
+                <small>{{ scene.description }}</small>
+              </span>
+              <svg v-if="selectedScene === scene.key" class="lv__scene-option-check" viewBox="0 0 16 16" fill="none">
+                <path d="M3.5 8.2L6.6 11.2L12.5 4.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+          </div>
+        </Transition>
+      </div>
     </div>
 
     <!-- 右侧登录区 -->
     <div class="lv__panel">
       <div class="lv__form-wrap lv__anim lv__anim--panel">
-        <div class="lv__scene-tabs">
-          <div class="lv__scene-tabs-inner">
-            <button
-              type="button"
-              class="lv__scene-tab"
-              :class="{ 'lv__scene-tab--active': selectedScene === 'operation' }"
-              @click="switchScene('operation')"
-            >
-              舆情公关运营
-            </button>
-            <button
-              type="button"
-              class="lv__scene-tab"
-              :class="{ 'lv__scene-tab--active': selectedScene === 'investment' }"
-              @click="switchScene('investment')"
-            >
-              新媒体运营
-            </button>
-            <div class="lv__scene-slider" :class="`lv__scene-slider--${selectedScene}`" />
-          </div>
-        </div>
-
         <div class="lv__form-head">
           <h2>{{ selectedScene === 'operation' ? '进入公关运营工作台' : '进入创作工作台' }}</h2>
           <Transition name="lv-head-desc" mode="out-in">
@@ -167,7 +188,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 const STORAGE_KEY = 'xy_login_remember'
 const SCENE_KEY = 'xy_login_scene'
@@ -180,10 +201,32 @@ const showRecoveryHint = ref(false)
 const loading = ref(false)
 const errorMsg = ref('')
 const selectedScene = ref('operation')
+const showSceneMenu = ref(false)
+const sceneSwitcherRef = ref(null)
+
+const sceneOptions = [
+  { key: 'operation', label: '舆情公关运营', description: '客户跟进、监测排班与资料闭环' },
+  { key: 'investment', label: '新媒体运营', description: '选题、素材与发布节奏' },
+]
+
+const currentSceneLabel = computed(() => {
+  return sceneOptions.find((scene) => scene.key === selectedScene.value)?.label || '舆情公关运营'
+})
 
 function switchScene(key) {
   if (selectedScene.value === key) return
   selectedScene.value = key
+}
+
+function chooseScene(key) {
+  switchScene(key)
+  showSceneMenu.value = false
+}
+
+function handleDocumentClick(event) {
+  if (!showSceneMenu.value) return
+  if (sceneSwitcherRef.value?.contains(event.target)) return
+  showSceneMenu.value = false
 }
 
 onMounted(() => {
@@ -200,6 +243,11 @@ onMounted(() => {
       selectedScene.value = savedScene
     }
   } catch {}
+  document.addEventListener('click', handleDocumentClick)
+})
+
+onUnmounted(() => {
+  document.removeEventListener('click', handleDocumentClick)
 })
 
 async function handleLogin() {
@@ -319,10 +367,6 @@ async function handleLogin() {
 .lv--investment .lv__submit { background: linear-gradient(135deg, #D97706 0%, #B45309 100%); color: #fff; box-shadow: 0 3px 12px rgba(217,119,6,0.20); }
 .lv--investment .lv__submit:hover:not(:disabled) { box-shadow: 0 6px 20px rgba(217,119,6,0.28); }
 
-/* ── 场景切换标签器（投资场景选中态琥珀） ── */
-.lv--investment .lv__scene-tab--active { color: #fff; }
-.lv--investment .lv__scene-slider { background: #D97706; box-shadow: 0 2px 8px rgba(217,119,6,0.25); }
-
 /* ═══════════════════════════════════════════════════════
    入场动画系统
 ═══════════════════════════════════════════════════════ */
@@ -334,6 +378,7 @@ async function handleLogin() {
 .lv__anim--1 { animation-delay: 0.18s; }
 .lv__anim--2 { animation-delay: 0.32s; }
 .lv__anim--3 { animation-delay: 0.46s; }
+.lv__anim--4 { animation-delay: 0.58s; }
 
 .lv__anim--panel {
   animation-name: fadeInUp;
@@ -473,6 +518,177 @@ async function handleLogin() {
 }
 @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 
+/* ── 左下角场景切换器 ───────────────────────────────── */
+.lv__scene-switcher {
+  position: absolute;
+  left: clamp(24px, 4vw, 56px);
+  bottom: clamp(24px, 4vw, 48px);
+  z-index: 2;
+  width: min(320px, calc(100% - 48px));
+}
+.lv__scene-switch-button {
+  width: 100%;
+  min-height: 46px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 14px;
+  border: 1px solid rgba(255,255,255,0.16);
+  border-radius: 999px;
+  background: rgba(255,255,255,0.08);
+  color: rgba(255,255,255,0.78);
+  cursor: pointer;
+  font-family: inherit;
+  box-shadow: 0 12px 28px rgba(0,0,0,0.12);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+}
+.lv__scene-switch-button:hover,
+.lv__scene-switch-button:focus-visible {
+  color: #fff;
+  border-color: rgba(255,255,255,0.28);
+  background: rgba(255,255,255,0.13);
+  outline: none;
+  transform: translateY(-1px);
+}
+.lv__scene-switch-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+.lv__scene-switch-copy span {
+  font-size: 10px;
+  line-height: 1.2;
+  color: rgba(255,255,255,0.45);
+  letter-spacing: 0.12em;
+}
+.lv__scene-switch-copy strong {
+  max-width: 100%;
+  overflow: hidden;
+  color: rgba(255,255,255,0.88);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lv__scene-switch-action {
+  flex-shrink: 0;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: rgba(255,255,255,0.09);
+  color: rgba(255,255,255,0.64);
+  font-size: 11px;
+  font-weight: 700;
+}
+.lv__scene-chevron {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: rgba(255,255,255,0.55);
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.lv__scene-chevron--open {
+  transform: rotate(180deg);
+}
+.lv__scene-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 10px);
+  padding: 8px;
+  border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 22px;
+  background: rgba(5, 21, 16, 0.78);
+  box-shadow: 0 22px 50px rgba(0,0,0,0.24);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+.lv__scene-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 11px;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  color: rgba(255,255,255,0.76);
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+  transition: color 0.18s ease, background 0.18s ease;
+}
+.lv__scene-option:hover,
+.lv__scene-option:focus-visible {
+  color: #fff;
+  background: rgba(255,255,255,0.09);
+  outline: none;
+}
+.lv__scene-option--active {
+  color: #fff;
+  background: rgba(14,203,129,0.13);
+}
+.lv__scene-option-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: rgba(255,255,255,0.25);
+}
+.lv__scene-option--active .lv__scene-option-dot {
+  background: #0ECB81;
+  box-shadow: 0 0 0 4px rgba(14,203,129,0.14);
+}
+.lv--investment .lv__scene-option--active {
+  background: rgba(245,158,11,0.15);
+}
+.lv--investment .lv__scene-option--active .lv__scene-option-dot {
+  background: #F59E0B;
+  box-shadow: 0 0 0 4px rgba(245,158,11,0.14);
+}
+.lv__scene-option-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lv__scene-option-copy strong {
+  font-size: 13px;
+  line-height: 1.3;
+}
+.lv__scene-option-copy small {
+  overflow: hidden;
+  color: rgba(255,255,255,0.48);
+  font-size: 11px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lv__scene-option-check {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: #0ECB81;
+}
+.lv--investment .lv__scene-option-check {
+  color: #F59E0B;
+}
+.lv-switch-menu-enter-active,
+.lv-switch-menu-leave-active {
+  transition: opacity 0.18s ease, transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.lv-switch-menu-enter-from,
+.lv-switch-menu-leave-to {
+  opacity: 0;
+  transform: translateY(8px) scale(0.98);
+}
+
 /* ── 右侧登录区 ──────────────────────────────────────── */
 .lv__panel {
   display: flex;
@@ -520,56 +736,6 @@ async function handleLogin() {
 .lv__form-wrap:hover {
   transform: translateY(-1px);
   transition: box-shadow 0.4s ease, border-color 0.4s ease, transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-/* ── 场景标签切换器 ──────────────────────────────────── */
-.lv__scene-tabs {
-  margin-bottom: 28px;
-}
-.lv__scene-tabs-inner {
-  position: relative;
-  display: flex;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.045);
-  border: 1px solid rgba(15, 23, 42, 0.06);
-}
-.lv__scene-tab {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 10px 8px;
-  border: none;
-  border-radius: 999px;
-  background: transparent;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
-  color: #6b7280;
-  font-family: inherit;
-  transition: color 0.25s ease;
-  position: relative;
-  z-index: 1;
-}
-.lv__scene-tab:hover { color: #334155; background: rgba(255, 255, 255, 0.46); }
-.lv__scene-tab--active { color: #fff; }
-
-/* 滑动指示条 */
-.lv__scene-slider {
-  position: absolute;
-  top: 4px;
-  bottom: 4px;
-  left: 4px;
-  width: calc(50% - 6px);
-  border-radius: 999px;
-  background: #0ECB81;
-  box-shadow: 0 2px 8px rgba(14,203,129,0.3);
-  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), background 0.3s ease, box-shadow 0.3s ease;
-}
-.lv__scene-slider--investment {
-  transform: translateX(calc(100% + 2px));
 }
 
 /* ── 表单标题 ────────────────────────────────────────── */
@@ -770,8 +936,25 @@ async function handleLogin() {
 /* ── 响应式 ──────────────────────────────────────────── */
 @media (max-width: 1023px) {
   .lv { grid-template-columns: 1fr; }
-  .lv__hero { padding: 36px 24px; min-height: auto; }
+  .lv__hero {
+    align-items: flex-start;
+    flex-direction: column;
+    justify-content: flex-start;
+    padding: 36px 24px;
+    min-height: auto;
+  }
   .lv__hero-text h1 { font-size: 30px; }
+  .lv__scene-switcher {
+    position: relative;
+    left: auto;
+    bottom: auto;
+    width: min(360px, 100%);
+    margin-top: 28px;
+  }
+  .lv__scene-menu {
+    top: calc(100% + 10px);
+    bottom: auto;
+  }
   .lv__panel {
     min-height: auto;
     max-height: none;
@@ -788,7 +971,8 @@ async function handleLogin() {
   .lv__hero { padding: 28px 20px; }
   .lv__panel { padding: 24px 16px max(28px, env(safe-area-inset-bottom)); }
   .lv__form-wrap { padding: 24px 18px; border-radius: 26px; }
-  .lv__scene-tab { padding: 9px 4px; font-size: 12px; }
+  .lv__scene-switch-button { min-height: 44px; }
+  .lv__scene-option-copy small { white-space: normal; }
   .lv__form-head h2 { font-size: 22px; }
   .lv__hero-text h1 { font-size: 26px; }
   .lv__hero-inner { gap: 20px; }
@@ -797,7 +981,6 @@ async function handleLogin() {
   .lv__hero { padding: 28px 44px; }
   .lv__hero-inner { gap: 22px; }
   .lv__hero-text h1 { font-size: clamp(32px, 3.8vw, 46px); }
-  .lv__scene-tabs { margin-bottom: 20px; }
   .lv__form-head { margin-bottom: 18px; }
   .lv__form-wrap { padding: 24px; }
   .lv__footer { margin-top: 14px; }
