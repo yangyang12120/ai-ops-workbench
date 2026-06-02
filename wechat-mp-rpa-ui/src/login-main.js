@@ -3,24 +3,27 @@ import { createPinia } from 'pinia'
 import LoginView from './components/auth/LoginView.vue'
 import './login-reset.css'
 
-// ── 已登录检测：如果 session 仍有效，直接跳转到首页 ──
-;(async () => {
+const app = createApp(LoginView)
+app.use(createPinia())
+app.mount('#app')
+
+// Mount first so a slow /api/state or Worker issue never leaves the login page blank.
+;(async function redirectIfSessionIsActive() {
+  const controller = new AbortController()
+  const timeout = window.setTimeout(() => controller.abort(), 2500)
   try {
     const res = await fetch('/api/state', {
       method: 'GET',
       credentials: 'include',
+      signal: controller.signal,
     })
     const json = await res.json().catch(() => ({}))
     if (json?.data?.loggedIn) {
-      // 已登录，无需再次登录，直接进入主页
       location.replace('/')
-      return
     }
   } catch {
-    // 网络异常时继续显示登录页，让用户手动操作
+    // Keep the mounted login form visible when the state probe is slow or unavailable.
+  } finally {
+    window.clearTimeout(timeout)
   }
-
-  const app = createApp(LoginView)
-  app.use(createPinia())
-  app.mount('#app')
 })()

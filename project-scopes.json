@@ -112,6 +112,7 @@
         "wechat-mp-rpa-ui/login.html",
         "wechat-mp-rpa-ui/src/App.vue",
         "wechat-mp-rpa-ui/src/main.js",
+        "wechat-mp-rpa-ui/src/login-main.js",
         "wechat-mp-rpa-ui/src/login*.css",
         "wechat-mp-rpa-ui/src/style.css",
         "wechat-mp-rpa-ui/src/workspaceRegistry.js",
