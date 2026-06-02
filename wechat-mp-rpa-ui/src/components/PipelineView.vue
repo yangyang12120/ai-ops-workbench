@@ -456,6 +456,30 @@
         </div>
       </GlassCard>
 
+      <GlassCard class="!p-5 hover-lift card-accent-top followup-enhancer-card" id="followupStudio">
+        <div class="followup-enhancer-card__head">
+          <div>
+            <p class="kicker">Follow-up</p>
+            <h2 class="section-title text-base">后续增强</h2>
+            <p class="section-copy">把长文继续拆成分享稿、海报 brief、深稿路径和热点框架。</p>
+          </div>
+          <span class="meta-pill">第三批 4 个</span>
+        </div>
+
+        <div class="followup-enhancer-list">
+          <button
+            v-for="tool in followupEnhancers"
+            :key="tool.id"
+            type="button"
+            @click="runCreatorEnhancer(tool)"
+          >
+            <span>{{ tool.icon }}</span>
+            <strong>{{ tool.label }}</strong>
+            <small>{{ tool.desc }}</small>
+          </button>
+        </div>
+      </GlassCard>
+
       <GlassCard class="!p-5 hover-lift card-accent-top card-accent-info" id="opsStudio">
         <div class="flex items-center justify-between mb-3">
           <div>
@@ -534,6 +558,12 @@ const creatorEnhancerIds = [
   'creator-hook-title-lab',
   'creator-illustration-brief',
   'creator-social-card-pack',
+]
+const followupEnhancerIds = [
+  'creator-share-ppt-outline',
+  'creator-html-card-workshop',
+  'creator-library-deep-draft',
+  'creator-ai-trend-frame',
 ]
 const creatorEnhancerHints = {
   'creator-topic-diagnostic': '借鉴 dbskill 的诊断思路',
@@ -666,6 +696,11 @@ const creatorEnhancers = computed(() =>
       ...strategy,
       hint: creatorEnhancerHints[strategy.id] || '投喂 AI 助手继续处理',
     }))
+)
+const followupEnhancers = computed(() =>
+  followupEnhancerIds
+    .map(id => findStrategyPreset(id))
+    .filter(Boolean)
 )
 const visualChannelPlan = computed(() => {
   const draftLength = store.publishForm.content?.trim().length || 0
@@ -1346,6 +1381,70 @@ function isRunSuccess(run) {
   color: #b45309;
   font-size: 11px;
   font-weight: 900;
+}
+
+.followup-enhancer-card {
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.94), rgba(240, 253, 250, 0.78)),
+    repeating-linear-gradient(90deg, rgba(20, 184, 166, 0.07) 0 1px, transparent 1px 18px);
+}
+
+.followup-enhancer-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.followup-enhancer-list {
+  display: grid;
+  gap: 8px;
+}
+
+.followup-enhancer-list button {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: 3px 10px;
+  align-items: center;
+  width: 100%;
+  padding: 11px;
+  border: 1px solid rgba(15, 118, 110, 0.14);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.78);
+  text-align: left;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.followup-enhancer-list button:hover {
+  transform: translateY(-1px);
+  border-color: rgba(15, 118, 110, 0.26);
+  box-shadow: 0 12px 24px rgba(15, 118, 110, 0.09);
+}
+
+.followup-enhancer-list span {
+  grid-row: span 2;
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  background: rgba(20, 184, 166, 0.12);
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 950;
+}
+
+.followup-enhancer-list strong {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 950;
+}
+
+.followup-enhancer-list small {
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.45;
 }
 
 /* ── 平板端 (768-1023px) ── */

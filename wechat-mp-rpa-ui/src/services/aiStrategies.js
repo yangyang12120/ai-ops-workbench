@@ -227,6 +227,77 @@ const CREATOR_SKILL_STRATEGIES = [
   },
 ]
 
+const CREATOR_FOLLOWUP_STRATEGIES = [
+  {
+    id: 'creator-share-ppt-outline',
+    scene: 'investment',
+    page: 'pipeline',
+    icon: 'PPT',
+    label: '长文分享稿',
+    desc: '把成稿转成分享稿、PPT 大纲和演讲图结构',
+    pushKanban: false,
+    prompt: [
+      '请把当前长文或草稿转成一套可演讲、可做 PPT 的分享方案：',
+      '1. 先提炼一个 15 分钟分享主题和一句话核心观点',
+      '2. 输出 8-12 页 PPT 大纲，每页包含页标题、讲述重点、建议图示和需要补充的素材',
+      '3. 输出一版 3-5 分钟口播分享稿，保留观点密度，减少书面化表达',
+      '4. 标出 3 张最适合做演讲图的结构图：流程图、对比图、框架图或时间线',
+      '5. 列出发布前需要人工核对的数据、案例和引用来源。',
+    ].join('\n'),
+  },
+  {
+    id: 'creator-html-card-workshop',
+    scene: 'investment',
+    page: 'pipeline',
+    icon: 'HTML',
+    label: 'HTML 卡片工坊',
+    desc: '先输出海报/卡片的结构 brief，暂不直接生成独立页面',
+    pushKanban: false,
+    prompt: [
+      '请把当前主题或草稿整理成 HTML 海报与卡片工坊的制作 brief，不要直接输出完整代码：',
+      '1. 判断最适合的成品类型：单张海报、长图、朋友圈卡片、公众号摘要卡或小红书轮播',
+      '2. 给出信息层级：主标题、副标题、关键数字/观点、辅助说明、署名和行动引导',
+      '3. 给出版式建议：画布比例、栅格、留白、重点区域、移动端可读性和图片占位',
+      '4. 给出视觉约束：色彩、字体气质、图标/插图需求、禁止使用的夸张表达',
+      '5. 输出验收清单，方便后续独立生成 HTML 海报或卡片页面。',
+    ].join('\n'),
+  },
+  {
+    id: 'creator-library-deep-draft',
+    scene: 'investment',
+    page: 'pipeline',
+    icon: 'LIB',
+    label: '资料库深稿',
+    desc: '为后续资料库成熟后的深度稿准备写作路径',
+    pushKanban: false,
+    prompt: [
+      '请按“基于资料库写深度稿”的方式规划当前主题，先不假设资料已经齐全：',
+      '1. 定义这篇深度稿要回答的核心问题、目标读者和最终判断',
+      '2. 列出资料库需要沉淀的材料类型：原始报道、政策文件、研报、数据表、访谈、案例和反方观点',
+      '3. 设计一版深度稿结构，标明每一节需要调用哪些资料和证据',
+      '4. 区分事实、推断、观点和待核验信息，避免把缺资料的判断写满',
+      '5. 输出资料缺口清单和下一步采集优先级。',
+    ].join('\n'),
+  },
+  {
+    id: 'creator-ai-trend-frame',
+    scene: 'investment',
+    page: 'pipeline',
+    icon: 'HYPE',
+    label: 'AI 热点框架',
+    desc: '吸收热点分析框架，保持平台自己的克制表达',
+    pushKanban: false,
+    prompt: [
+      '请用克制的新媒体分析框架拆解当前 AI 热点，不采用强个人文风：',
+      '1. 先判断这是产品更新、模型能力、商业事件、监管变化还是生态趋势',
+      '2. 用“发生了什么、为什么重要、影响谁、短期怎么用、长期看什么”五段结构分析',
+      '3. 标出确定事实、合理推断和观点判断，避免制造焦虑或过度承诺',
+      '4. 给出适合公众号、小红书和朋友圈的三个表达版本',
+      '5. 输出一个风险提示区：事实滞后、样本不足、商业宣传和政策不确定性。',
+    ].join('\n'),
+  },
+]
+
 export const AI_STRATEGY_PRESETS = [
   {
     id: 'kanban-priority-cleanup',
@@ -387,6 +458,7 @@ export const AI_STRATEGY_PRESETS = [
     ].join('\n'),
   },
   ...CREATOR_SKILL_STRATEGIES,
+  ...CREATOR_FOLLOWUP_STRATEGIES,
   {
     id: 'content-topic-plan',
     scene: 'investment',
