@@ -626,6 +626,16 @@ function buildRunLogFileUrl(runDirOrName, fileName) {
   return `/logs/${runName}/${encodeURIComponent(safeFileName)}`;
 }
 
+function attachWechatLoginPreviewUrls(task) {
+  if (!task?.id) {
+    return task;
+  }
+  task.previewUrl = buildRunLogFileUrl(task.id, "login-page.png");
+  task.qrcodePreviewUrl = buildRunLogFileUrl(task.id, "login-qrcode.png");
+  task.readyPreviewUrl = buildRunLogFileUrl(task.id, "login-success.png");
+  return task;
+}
+
 async function appendFeishuImportDebug(runDir, payload = {}) {
   const targetDir = ensureString(runDir).trim();
   if (!targetDir) {
@@ -1786,6 +1796,21 @@ app.get("/api/history", async (req, res) => {
 
 async function handleWechatLoginRequest(req, res) {
   try {
+    const runningLoginTask = ['login', 'wechat-login'].includes(state.activeTask?.kind) && state.activeTask?.status === "running"
+      ? attachWechatLoginPreviewUrls(state.activeTask)
+      : null;
+    if (runningLoginTask) {
+      res.status(202).json({
+        ok: true,
+        task: runningLoginTask,
+        previewUrl: runningLoginTask.previewUrl,
+        qrcodePreviewUrl: runningLoginTask.qrcodePreviewUrl,
+        readyPreviewUrl: runningLoginTask.readyPreviewUrl,
+        message: "WeChat login task is already running. Reconnected to the existing QR preview.",
+      });
+      return;
+    }
+
     const task = await startAutomation("login", async (runDir) => {
       const { context, page, userDataDir, channel, headless } = await launchWechatContext({
         userDataDir: sessionDir,
@@ -1828,9 +1853,7 @@ async function handleWechatLoginRequest(req, res) {
       }
     });
 
-    task.previewUrl = buildRunLogFileUrl(task.id, "login-page.png");
-    task.qrcodePreviewUrl = buildRunLogFileUrl(task.id, "login-qrcode.png");
-    task.readyPreviewUrl = buildRunLogFileUrl(task.id, "login-success.png");
+    attachWechatLoginPreviewUrls(task);
     res.status(202).json({
       ok: true,
       task,

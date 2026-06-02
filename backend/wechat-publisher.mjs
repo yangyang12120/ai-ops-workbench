@@ -3,6 +3,14 @@ import path from "node:path";
 
 const MP_HOME_URL = "https://mp.weixin.qq.com/";
 const LOGIN_QR_SELECTOR = ".login__type__container__scan__qrcode";
+const LOGIN_QR_SELECTORS = [
+  ".login__type__container__scan__qrcode img",
+  ".login__type__container__scan__qrcode",
+  ".login__type__container__qrcode img",
+  ".login__qrcode img",
+  "img[src*='qrcode']",
+  "img[src*='scan']",
+];
 const EDITOR_READY_SELECTORS = ["#title", "#author", "#js_submit", '[contenteditable="true"]'];
 const TITLE_SELECTORS = [
   "#title",
@@ -51,7 +59,7 @@ export async function saveScreenshot(page, runDir, name) {
 
 async function waitForLoginPreviewReady(page, timeoutMs = 15000) {
   await page.waitForFunction(
-    (qrSelector) => {
+    (qrSelectors) => {
       const token = (
         window.wx?.commonData?.data?.t ??
         window.commonData?.data?.t ??
@@ -59,35 +67,45 @@ async function waitForLoginPreviewReady(page, timeoutMs = 15000) {
       );
       if (token) return true;
 
-      const img = document.querySelector(qrSelector);
-      if (!img) return false;
-      const rect = img.getBoundingClientRect();
-      return (
-        img.complete === true &&
-        img.naturalWidth > 20 &&
-        img.naturalHeight > 20 &&
-        rect.width > 20 &&
-        rect.height > 20
-      );
+      return qrSelectors.some((selector) => {
+        const node = document.querySelector(selector);
+        if (!node) return false;
+        const rect = node.getBoundingClientRect();
+        const visible = rect.width > 80 && rect.height > 80;
+        if (!visible) return false;
+        if (node.tagName === "IMG") {
+          return node.complete === true && node.naturalWidth > 80 && node.naturalHeight > 80;
+        }
+        const img = node.querySelector?.("img");
+        if (!img) return true;
+        return img.complete === true && img.naturalWidth > 80 && img.naturalHeight > 80;
+      });
     },
-    LOGIN_QR_SELECTOR,
+    LOGIN_QR_SELECTORS,
     { timeout: timeoutMs },
   ).catch(() => {});
 }
 
 async function saveLoginQrScreenshot(page, runDir) {
   const filePath = path.join(runDir, "login-qrcode.png");
-  const locator = page.locator(LOGIN_QR_SELECTOR).first();
-  if ((await locator.count()) === 0) {
-    return "";
-  }
+  for (const selector of LOGIN_QR_SELECTORS) {
+    const locator = page.locator(selector).first();
+    if ((await locator.count()) === 0) {
+      continue;
+    }
 
-  try {
-    await locator.screenshot({ path: filePath });
-    return filePath;
-  } catch {
-    return "";
+    try {
+      const box = await locator.boundingBox();
+      if (!box || box.width < 80 || box.height < 80) {
+        continue;
+      }
+      await locator.screenshot({ path: filePath });
+      return filePath;
+    } catch {
+      // Try the next selector; WeChat occasionally changes the QR wrapper.
+    }
   }
+  return "";
 }
 
 async function saveLoginPreview(page, runDir) {

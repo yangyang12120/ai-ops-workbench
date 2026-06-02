@@ -12,7 +12,6 @@ const loginLoading = ref(false)
 const loginTask = ref(null)
 const loginPreviewVersion = ref(0)
 const loginImageError = ref(false)
-const useFullPreviewFallback = ref(false)
 const stableLoginPreviewUrl = ref('')
 const loginError = ref('')
 let previewPollTimer = null
@@ -30,18 +29,12 @@ const qrcodePreviewRawUrl = computed(() =>
   activeWechatLoginTask.value?.qrcodePreviewUrl ||
   (loginTaskId.value ? `/logs/${encodeURIComponent(loginTaskId.value)}/login-qrcode.png` : '')
 )
-const fullPreviewRawUrl = computed(() =>
-  loginTask.value?.previewUrl ||
-  activeWechatLoginTask.value?.previewUrl ||
-  (loginTaskId.value ? `/logs/${encodeURIComponent(loginTaskId.value)}/login-page.png` : '')
-)
 const loginPreviewUrl = computed(() => {
   return stableLoginPreviewUrl.value
 })
 const loginPreviewOpenUrl = computed(() => {
   if (stableLoginPreviewUrl.value) return stableLoginPreviewUrl.value
-  const rawUrl = useFullPreviewFallback.value ? fullPreviewRawUrl.value : qrcodePreviewRawUrl.value
-  return rawUrl ? withPreviewVersion(rawUrl) : ''
+  return qrcodePreviewRawUrl.value ? withPreviewVersion(qrcodePreviewRawUrl.value) : ''
 })
 const statusLabel = computed(() => {
   if (sessionReady.value) return '已就绪'
@@ -95,14 +88,12 @@ async function loadStableLoginPreview() {
   try {
     const candidates = [
       { url: qrcodePreviewRawUrl.value, full: false },
-      { url: fullPreviewRawUrl.value, full: true },
     ].filter(item => item.url)
 
     for (const item of candidates) {
       const versionedUrl = withPreviewVersion(item.url)
       if (await hasUsablePreviewImage(versionedUrl)) {
         stableLoginPreviewUrl.value = versionedUrl
-        useFullPreviewFallback.value = item.full
         loginImageError.value = false
         return
       }
@@ -124,7 +115,6 @@ async function startLogin() {
   loginLoading.value = true
   loginImageError.value = false
   stableLoginPreviewUrl.value = ''
-  useFullPreviewFallback.value = false
   loginError.value = ''
   try {
     const res = await authorizedFetch('/api/login', { method: 'POST' })
@@ -167,7 +157,6 @@ watch(previewPolling, (shouldPoll) => {
 watch(loginTaskId, () => {
   stableLoginPreviewUrl.value = ''
   loginImageError.value = false
-  useFullPreviewFallback.value = false
 })
 
 onUnmounted(stopPreviewPolling)
@@ -193,7 +182,7 @@ onUnmounted(stopPreviewPolling)
       <button
         class="wechat-session__official-link"
         type="button"
-        :disabled="loginLoading || Boolean(activeWechatLoginTask)"
+        :disabled="loginLoading"
         title="打开后端 RPA 共用的公众号登录窗口；在普通浏览器官网登录不会同步到系统。"
         @click="startLogin"
       >
