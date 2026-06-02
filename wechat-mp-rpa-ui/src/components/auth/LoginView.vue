@@ -1,5 +1,13 @@
 ﻿<template>
   <div class="lv" :class="`lv--${selectedScene}`">
+    <div
+      class="lv__scene-wipe"
+      :class="[
+        wipeTargetScene ? `lv__scene-wipe--to-${wipeTargetScene}` : '',
+        { 'lv__scene-wipe--active': isSceneTransitioning },
+      ]"
+      aria-hidden="true"
+    />
     <!-- 左侧品牌区（随场景切换） -->
     <div class="lv__hero">
       <div class="lv__orb lv__orb--1" />
@@ -158,7 +166,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 const STORAGE_KEY = 'xy_login_remember'
 const SCENE_KEY = 'xy_login_scene'
@@ -171,6 +179,10 @@ const showRecoveryHint = ref(false)
 const loading = ref(false)
 const errorMsg = ref('')
 const selectedScene = ref('operation')
+const isSceneTransitioning = ref(false)
+const wipeTargetScene = ref('')
+let sceneSwitchTimer
+let sceneWipeTimer
 
 const sceneOptions = [
   { key: 'operation', label: '舆情公关运营', shortLabel: '舆情' },
@@ -194,7 +206,19 @@ function switchScene(key) {
 }
 
 function toggleScene() {
-  switchScene(alternateScene.value.key)
+  const nextScene = alternateScene.value.key
+  if (isSceneTransitioning.value) return
+  wipeTargetScene.value = nextScene
+  isSceneTransitioning.value = true
+  window.clearTimeout(sceneSwitchTimer)
+  window.clearTimeout(sceneWipeTimer)
+  sceneSwitchTimer = window.setTimeout(() => {
+    switchScene(nextScene)
+  }, 180)
+  sceneWipeTimer = window.setTimeout(() => {
+    isSceneTransitioning.value = false
+    wipeTargetScene.value = ''
+  }, 760)
 }
 
 onMounted(() => {
@@ -211,6 +235,11 @@ onMounted(() => {
       selectedScene.value = savedScene
     }
   } catch {}
+})
+
+onUnmounted(() => {
+  window.clearTimeout(sceneSwitchTimer)
+  window.clearTimeout(sceneWipeTimer)
 })
 
 async function handleLogin() {
@@ -269,6 +298,7 @@ async function handleLogin() {
   grid-template-columns: minmax(0, 1fr) minmax(420px, 1fr);
   font-family: -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
   overflow-x: hidden;
+  position: relative;
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -330,6 +360,15 @@ async function handleLogin() {
 .lv--investment .lv__submit { background: linear-gradient(135deg, #D97706 0%, #B45309 100%); color: #fff; box-shadow: 0 3px 12px rgba(217,119,6,0.20); }
 .lv--investment .lv__submit:hover:not(:disabled) { box-shadow: 0 6px 20px rgba(217,119,6,0.28); }
 
+.lv__scene-wipe--to-investment {
+  --wipe-color-1: rgba(245, 158, 11, 0.32);
+  --wipe-color-2: rgba(20, 184, 166, 0.12);
+}
+.lv__scene-wipe--to-operation {
+  --wipe-color-1: rgba(14, 203, 129, 0.30);
+  --wipe-color-2: rgba(96, 165, 250, 0.10);
+}
+
 /* ═══════════════════════════════════════════════════════
    入场动画系统
 ═══════════════════════════════════════════════════════ */
@@ -381,6 +420,37 @@ async function handleLogin() {
   70%  { transform: translateX(-4px); }
   85%  { transform: translateX(4px); }
   100% { transform: translateX(0); }
+}
+
+.lv__scene-wipe {
+  position: fixed;
+  left: -24vw;
+  bottom: -38vh;
+  z-index: 20;
+  width: 140vw;
+  height: 140vh;
+  pointer-events: none;
+  background:
+    linear-gradient(32deg, transparent 0 38%, var(--wipe-color-2, rgba(14,203,129,0.15)) 45%, var(--wipe-color-1, rgba(14,203,129,0.35)) 50%, transparent 59%),
+    radial-gradient(circle at 18% 86%, var(--wipe-color-1, rgba(14,203,129,0.24)), transparent 32%);
+  filter: blur(1px);
+  opacity: 0;
+  transform: translate3d(-56%, 42%, 0) rotate(-8deg);
+}
+.lv__scene-wipe--active {
+  animation: sceneWipe 0.72s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes sceneWipe {
+  0% {
+    opacity: 0;
+    transform: translate3d(-58%, 42%, 0) rotate(-8deg);
+  }
+  18% { opacity: 0.52; }
+  55% { opacity: 0.38; }
+  100% {
+    opacity: 0;
+    transform: translate3d(58%, -42%, 0) rotate(-8deg);
+  }
 }
 
 /* ── 左侧品牌区 ──────────────────────────────────────── */
@@ -527,6 +597,20 @@ async function handleLogin() {
   border-radius: 999px;
   background: currentColor;
   opacity: 0.55;
+  animation: switchBreath 2.4s ease-in-out infinite;
+  box-shadow: 0 0 0 0 currentColor;
+}
+@keyframes switchBreath {
+  0%, 100% {
+    opacity: 0.32;
+    box-shadow: 0 0 0 0 rgba(255,255,255,0);
+    transform: scale(0.9);
+  }
+  45% {
+    opacity: 0.8;
+    box-shadow: 0 0 0 4px rgba(255,255,255,0.08);
+    transform: scale(1.12);
+  }
 }
 
 /* ── 右侧登录区 ──────────────────────────────────────── */
@@ -818,5 +902,15 @@ async function handleLogin() {
   .lv__form-head { margin-bottom: 18px; }
   .lv__form-wrap { padding: 24px; }
   .lv__footer { margin-top: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lv__scene-wipe,
+  .lv__scene-wipe--active {
+    animation: none;
+    opacity: 0;
+  }
+  .lv__scene-switch-button i {
+    animation: none;
+  }
 }
 </style>

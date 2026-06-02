@@ -90,6 +90,7 @@ When the shared login page is optimized for the PR/public-opinion entry, keep PR
 - Keep the switch visible enough to recover from the wrong scene, but visually below the username/password form and primary login action.
 - On mobile, move the switcher into normal flow under the hero copy instead of using a fixed corner that can cover the form.
 - Never gate login page mounting on `/api/state`; mount the form first, then run the session probe in the background with a short abort timeout. If the API proxy hangs, users must still see the login form.
+- If the switch needs motion, keep it as subtle ambient feedback: a small breathing color cue plus a low-opacity wipe from lower-left to upper-right. Avoid large tabs, loud menus, or full-screen overlays that compete with the login form.
 
 ## ScheduleBoard view-switch pattern (added 2026-05-21)
 
