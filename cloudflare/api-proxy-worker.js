@@ -17,10 +17,13 @@
 import { connect } from 'cloudflare:sockets'
 
 const PROXY_PREFIXES = ['/api/', '/files/', '/storage/', '/logs/']
+const REQUEST_BODY_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 const NO_STORE_PATHS = new Set([
   '/api/state',
   '/api/auth/login',
   '/api/auth/logout',
+  '/api/login',
+  '/api/wechat-login',
   '/api/v1/ui-preferences',
 ])
 
@@ -76,7 +79,7 @@ function encodeHttpRequest(request, incomingUrl, hostHeader, body) {
   if (authorization) headers.set('Authorization', authorization)
   if (userAgent) headers.set('User-Agent', userAgent)
 
-  if (body.byteLength > 0) {
+  if (body.byteLength > 0 || REQUEST_BODY_METHODS.has(request.method.toUpperCase())) {
     headers.set('Content-Length', String(body.byteLength))
   }
 
@@ -152,8 +155,12 @@ async function fetchViaTcp(request, incomingUrl, env) {
   const socket = connect({ hostname: tcpHost, port: tcpPort }, { allowHalfOpen: true })
   await socket.opened
   const writer = socket.writable.getWriter()
-  await writer.write(encodeHttpRequest(request, incomingUrl, hostHeader, body))
-  writer.releaseLock()
+  try {
+    await writer.write(encodeHttpRequest(request, incomingUrl, hostHeader, body))
+    await writer.close()
+  } finally {
+    writer.releaseLock()
+  }
 
   const raw = new Uint8Array(await new Response(socket.readable).arrayBuffer())
   const headerEnd = indexOfHeaderEnd(raw)
