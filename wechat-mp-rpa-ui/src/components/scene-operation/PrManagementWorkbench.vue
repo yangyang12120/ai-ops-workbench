@@ -220,14 +220,14 @@ const externalLiaisonRules = [
 ]
 
 const defaultShiftTemplates = [
-  { id: 'early-late-1', name: '早晚班 1', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00', color: 'amber' },
-  { id: 'early-late-2', name: '早晚班 2', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00', color: 'amber' },
-  { id: 'early-late-3', name: '早晚班 3', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00', color: 'amber' },
-  { id: 'day-1', name: '白班 1', shiftType: 'day', time: '09:00-18:00', color: 'mint' },
-  { id: 'day-2', name: '白班 2', shiftType: 'day', time: '09:00-18:00', color: 'mint' },
-  { id: 'day-3', name: '白班 3', shiftType: 'day', time: '09:00-18:00', color: 'mint' },
-  { id: 'day-4', name: '白班 4', shiftType: 'day', time: '09:00-18:00', color: 'mint' },
-  { id: 'day-5', name: '白班 5', shiftType: 'day', time: '09:00-18:00', color: 'mint' },
+  { id: 'early-late-1', name: '早晚班 1', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00' },
+  { id: 'early-late-2', name: '早晚班 2', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00' },
+  { id: 'early-late-3', name: '早晚班 3', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00' },
+  { id: 'day-1', name: '白班 1', shiftType: 'day', time: '09:00-18:00' },
+  { id: 'day-2', name: '白班 2', shiftType: 'day', time: '09:00-18:00' },
+  { id: 'day-3', name: '白班 3', shiftType: 'day', time: '09:00-18:00' },
+  { id: 'day-4', name: '白班 4', shiftType: 'day', time: '09:00-18:00' },
+  { id: 'day-5', name: '白班 5', shiftType: 'day', time: '09:00-18:00' },
 ]
 
 const activeTab = ref('products')
@@ -718,13 +718,12 @@ function createEmptyAttendanceReport(month = currentMonthString()) {
 }
 
 function createEmptyShift(index = 0) {
-  const template = defaultShiftTemplates[index] || { id: `custom-${index}`, name: `班次 ${index + 1}`, shiftType: 'custom', time: '', color: 'blue' }
+  const template = defaultShiftTemplates[index] || { id: `custom-${index}`, name: `班次 ${index + 1}`, shiftType: 'custom', time: '' }
   return {
     id: `${template.id}-${nowStamp()}`,
     name: template.name,
     shiftType: template.shiftType,
     time: template.time,
-    color: template.color || 'blue',
     staff: '',
     staffId: '',
     staffName: '',
@@ -773,7 +772,6 @@ function normalizeShiftForDraft(shift = {}, index = 0) {
     name: shift.name || template.name || `班次 ${index + 1}`,
     shiftType: shift.shiftType || template.shiftType || 'custom',
     time: shift.time || template.time || '',
-    color: shift.color || template.color || 'blue',
     staff: staffName,
     staffName,
     staffId: shift.staffId || '',
@@ -1969,7 +1967,6 @@ function normalizeSchedulePayload(kind) {
         name: String(shift.name || defaultShiftTemplates[shiftIndex]?.name || `班次 ${shiftIndex + 1}`).trim(),
         shiftType: String(shift.shiftType || defaultShiftTemplates[shiftIndex]?.shiftType || 'custom').trim(),
         time: String(shift.time || '').trim(),
-        color: String(shift.color || defaultShiftTemplates[shiftIndex]?.color || 'blue').trim(),
         staff: staffName,
         staffId: String(shift.staffId || '').trim(),
         staffName,
@@ -2735,8 +2732,8 @@ onMounted(() => {
       </article>
     </section>
 
-    <div class="pr-layout">
-      <aside class="pr-panel pr-list-panel">
+    <div class="pr-layout" :class="{ 'pr-layout--schedule-focus': activeTab === 'monitoring' }">
+      <aside class="pr-panel pr-list-panel" :class="{ 'pr-list-panel--schedule': activeTab === 'monitoring' }">
         <div class="pr-section-head">
           <div>
             <p class="pr-section-kicker">List & Filter</p>
@@ -2913,7 +2910,7 @@ onMounted(() => {
         </template>
       </aside>
 
-      <section class="pr-panel pr-detail-panel">
+      <section class="pr-panel pr-detail-panel" :class="{ 'pr-detail-panel--schedule': activeTab === 'monitoring' }">
         <template v-if="activeTab === 'products'">
           <section class="pr-matrix">
             <div class="pr-block__head">
@@ -4339,6 +4336,11 @@ onMounted(() => {
   align-items: start;
 }
 
+.pr-layout--schedule-focus {
+  --schedule-list-width: 340px;
+  grid-template-columns: var(--schedule-list-width) minmax(0, 1fr);
+}
+
 .pr-panel {
   padding: 18px;
   border-radius: 20px;
@@ -4347,6 +4349,11 @@ onMounted(() => {
 .pr-list-panel {
   position: sticky;
   top: 72px;
+}
+
+.pr-list-panel--schedule {
+  position: static;
+  align-self: start;
 }
 
 .pr-filter-grid,
@@ -4491,6 +4498,23 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+
+.pr-detail-panel--schedule {
+  overflow: visible;
+}
+
+.pr-detail-panel--schedule > .pr-schedule-matrix-block {
+  width: calc(100% + var(--schedule-list-width) + 14px);
+  margin-left: calc((var(--schedule-list-width) + 14px) * -1);
+}
+
+.pr-detail-panel--schedule > .pr-form-grid {
+  grid-template-columns: minmax(160px, 0.8fr) repeat(2, minmax(150px, 1fr));
+}
+
+.pr-detail-panel--schedule > .pr-field .pr-textarea {
+  min-height: 82px;
 }
 
 .pr-detail-head__actions,
@@ -5217,13 +5241,17 @@ onMounted(() => {
 }
 
 .pr-schedule-matrix-block {
-  padding: 16px;
-  border: 1px solid rgba(14, 203, 129, 0.14);
-  border-radius: 24px;
-  background:
-    radial-gradient(circle at 100% 0%, rgba(56, 189, 248, 0.1), transparent 28%),
-    linear-gradient(135deg, rgba(255, 255, 255, 0.97), rgba(240, 253, 244, 0.76));
-  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.055);
+  padding: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.05);
+}
+
+.pr-schedule-matrix-block > .pr-block__head {
+  align-items: center;
+  padding: 0 2px 10px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
 }
 
 .pr-attendance-toolbar {
@@ -5515,6 +5543,15 @@ onMounted(() => {
   .pr-workbench__hero,
   .pr-layout {
     grid-template-columns: 1fr;
+  }
+
+  .pr-layout--schedule-focus {
+    --schedule-list-width: 0px;
+  }
+
+  .pr-detail-panel--schedule > .pr-schedule-matrix-block {
+    width: 100%;
+    margin-left: 0;
   }
 
   .pr-list-panel {

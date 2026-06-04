@@ -28,17 +28,9 @@ const shiftTypeOptions = [
 ]
 
 const shiftTimePresets = [
-  { label: '早晚', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00', color: 'amber' },
-  { label: '白班', shiftType: 'day', time: '09:00-18:00', color: 'mint' },
-  { label: '自定义', shiftType: 'custom', time: '', color: 'blue' },
-]
-
-const shiftColorOptions = [
-  { value: 'mint', label: '绿色' },
-  { value: 'amber', label: '黄色' },
-  { value: 'blue', label: '蓝色' },
-  { value: 'red', label: '红色' },
-  { value: 'slate', label: '灰色' },
+  { label: '早晚', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00' },
+  { label: '白班', shiftType: 'day', time: '09:00-18:00' },
+  { label: '自定义', shiftType: 'custom', time: '' },
 ]
 
 const selectedStaffKey = ref('')
@@ -214,7 +206,6 @@ function applyShiftTimePreset(shiftIndex, preset) {
   updateShiftRow(shiftIndex, (shift) => {
     shift.shiftType = preset.shiftType
     shift.time = preset.time
-    shift.color = preset.color || shift.color || 'blue'
   })
 }
 
@@ -294,10 +285,6 @@ function shiftTypeLabel(value) {
     custom: '自定义',
   }
   return map[value] || value || '班次'
-}
-
-function shiftTone(value) {
-  return shiftColorOptions.some((item) => item.value === value) ? value : 'mint'
 }
 
 function formatDayDate(dateText) {
@@ -473,7 +460,6 @@ const calendarColumns = computed(() => {
             :key="shift.id || `${column.key}-${shiftIndex}`"
             class="schedule-board__calendar-card"
             :class="{ 'is-filled': shift.staffName || shift.staff, 'has-warning': warningsForShift({ date: column.date }, shift).length }"
-            :data-tone="shiftTone(shift.color)"
             @dragover.prevent
             @drop.prevent="handleDrop(column.dayIndex, shiftIndex, $event)"
           >
@@ -576,6 +562,7 @@ const calendarColumns = computed(() => {
         <thead>
           <tr>
             <th class="schedule-board__sticky-col">班次</th>
+            <th class="schedule-board__sticky-note-col">排班说明</th>
             <th v-for="(day, dayIndex) in modelValue" :key="day.id || `${day.date}-${dayIndex}`">
               <div class="schedule-board__day-head">
                 <strong>{{ day.dayName || `第 ${dayIndex + 1} 天` }}</strong>
@@ -592,10 +579,7 @@ const calendarColumns = computed(() => {
           >
             <th class="schedule-board__sticky-col schedule-board__shift-title">
               <div class="schedule-board__shift-title-row">
-                <strong>
-                  <i class="schedule-board__shift-dot" :data-tone="shiftTone(shiftRows[shiftIndex]?.color)" aria-hidden="true"></i>
-                  {{ shiftRows[shiftIndex]?.name || `班次 ${shiftIndex + 1}` }}
-                </strong>
+                <strong>{{ shiftRows[shiftIndex]?.name || `班次 ${shiftIndex + 1}` }}</strong>
                 <button
                   v-if="!readonly && shiftRows.length > 1"
                   type="button"
@@ -629,26 +613,6 @@ const calendarColumns = computed(() => {
                   placeholder="例如 13:00-17:00"
                   @input="setShiftRowField(shiftIndex, 'time', $event.target.value)"
                 />
-                <textarea
-                  class="schedule-board__shift-input schedule-board__shift-desc"
-                  :value="shiftRows[shiftIndex]?.description || ''"
-                  placeholder="班次介绍（可选）"
-                  rows="1"
-                  @input="setShiftRowField(shiftIndex, 'description', $event.target.value)"
-                />
-                <div class="schedule-board__shift-swatches" aria-label="班次颜色">
-                  <button
-                    v-for="option in shiftColorOptions"
-                    :key="`${shiftIndex}-${option.value}`"
-                    type="button"
-                    class="schedule-board__shift-swatch"
-                    :class="{ 'is-active': shiftTone(shiftRows[shiftIndex]?.color) === option.value }"
-                    :data-tone="option.value"
-                    :title="option.label"
-                    :aria-label="`设为${option.label}`"
-                    @click="setShiftRowField(shiftIndex, 'color', option.value)"
-                  ></button>
-                </div>
                 <div class="schedule-board__shift-presets" aria-label="班次时段快捷设置">
                   <button
                     v-for="preset in shiftTimePresets"
@@ -663,21 +627,24 @@ const calendarColumns = computed(() => {
               <template v-else>
                 <span>{{ shiftTypeLabel(shiftRows[shiftIndex]?.shiftType) }}</span>
                 <small>{{ shiftRows[shiftIndex]?.time || '待设置时段' }}</small>
-                <small
-                  v-if="shiftRows[shiftIndex]?.description"
-                  class="schedule-board__shift-desc-text"
-                  :data-tone="shiftTone(shiftRows[shiftIndex]?.color)"
-                >
-                  {{ shiftRows[shiftIndex]?.description }}
-                </small>
               </template>
             </th>
+            <td class="schedule-board__sticky-note-col schedule-board__shift-note-cell">
+              <textarea
+                v-if="!readonly"
+                class="schedule-board__shift-input schedule-board__shift-desc"
+                :value="shiftRows[shiftIndex]?.description || ''"
+                placeholder="说明该班次的用途、监测重点或交接口径"
+                rows="3"
+                @input="setShiftRowField(shiftIndex, 'description', $event.target.value)"
+              />
+              <p v-else>{{ shiftRows[shiftIndex]?.description || '未填写说明' }}</p>
+            </td>
             <td
               v-for="(day, dayIndex) in modelValue"
               :key="`${day.id || day.date || dayIndex}-${shiftIndex}`"
               class="schedule-board__cell"
               :class="{ 'is-filled': day.shifts?.[shiftIndex]?.staff || day.shifts?.[shiftIndex]?.staffName, 'has-warning': warningsForShift(day, day.shifts?.[shiftIndex]).length }"
-              :data-tone="shiftTone(day.shifts?.[shiftIndex]?.color || shiftRows[shiftIndex]?.color)"
               @dragover.prevent
               @drop.prevent="handleDrop(dayIndex, shiftIndex, $event)"
             >
@@ -765,10 +732,12 @@ const calendarColumns = computed(() => {
                 + 添加班次
               </button>
             </th>
+            <td class="schedule-board__sticky-note-col"></td>
             <td :colspan="Math.max(modelValue.length, 1)"></td>
           </tr>
           <tr class="schedule-board__handover-row">
             <th class="schedule-board__sticky-col">交接备注</th>
+            <th class="schedule-board__sticky-note-col"></th>
             <td v-for="(day, dayIndex) in modelValue" :key="`handover-${day.id || day.date || dayIndex}`">
               <textarea
                 class="schedule-board__handover-input"
@@ -1391,7 +1360,7 @@ const calendarColumns = computed(() => {
 .schedule-board__table {
   width: 100%;
   table-layout: fixed;
-  min-width: 0;
+  min-width: 1440px;
   border-collapse: separate;
   border-spacing: 0;
 }
@@ -1420,10 +1389,24 @@ const calendarColumns = computed(() => {
   position: sticky;
   left: 0;
   z-index: 3;
-  width: 156px;
-  min-width: 156px;
+  width: 180px;
+  min-width: 180px;
   background: rgba(248, 250, 252, 0.97) !important;
   box-shadow: 8px 0 18px rgba(15, 23, 42, 0.04);
+}
+
+.schedule-board__sticky-note-col {
+  position: sticky;
+  left: 180px;
+  z-index: 3;
+  width: 220px;
+  min-width: 220px;
+  background: rgba(255, 255, 255, 0.97) !important;
+  box-shadow: 8px 0 18px rgba(15, 23, 42, 0.035);
+}
+
+.schedule-board__table thead .schedule-board__sticky-note-col {
+  z-index: 4;
 }
 
 .schedule-board__day-head {
@@ -1435,47 +1418,6 @@ const calendarColumns = computed(() => {
 .schedule-board__shift-title strong {
   color: var(--text-primary, #1e2329);
   font-size: 13px;
-}
-
-.schedule-board [data-tone="mint"] {
-  --shift-accent: #0f9f6e;
-  --shift-soft: rgba(15, 159, 110, 0.12);
-}
-
-.schedule-board [data-tone="amber"] {
-  --shift-accent: #d97706;
-  --shift-soft: rgba(245, 158, 11, 0.14);
-}
-
-.schedule-board [data-tone="blue"] {
-  --shift-accent: #2563eb;
-  --shift-soft: rgba(37, 99, 235, 0.12);
-}
-
-.schedule-board [data-tone="red"] {
-  --shift-accent: #dc2626;
-  --shift-soft: rgba(220, 38, 38, 0.11);
-}
-
-.schedule-board [data-tone="slate"] {
-  --shift-accent: #64748b;
-  --shift-soft: rgba(100, 116, 139, 0.12);
-}
-
-.schedule-board__shift-title strong {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.schedule-board__shift-dot {
-  width: 8px;
-  height: 8px;
-  flex: 0 0 auto;
-  border-radius: 999px;
-  background: var(--shift-accent, #0f9f6e);
-  box-shadow: 0 0 0 3px var(--shift-soft, rgba(15, 159, 110, 0.12));
 }
 
 .schedule-board__date {
@@ -1539,51 +1481,23 @@ const calendarColumns = computed(() => {
 }
 
 .schedule-board__shift-desc {
-  min-height: 32px;
-  max-height: 76px;
+  min-height: 74px;
+  max-height: 112px;
   resize: vertical;
   line-height: 1.45;
   font-weight: 600;
 }
 
-.schedule-board__shift-desc-text {
-  margin-top: 4px;
-  padding-left: 0;
-  border-left: 2px solid var(--shift-accent, rgba(14, 203, 129, 0.42));
+.schedule-board__shift-note-cell {
+  padding: 9px 10px;
   color: var(--text-secondary, #5e6673);
 }
 
-.schedule-board__shift-swatches {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 7px;
-}
-
-.schedule-board__shift-swatch {
-  width: 22px;
-  height: 22px;
-  border: 1px solid rgba(15, 23, 42, 0.12);
-  border-radius: 999px;
-  background: var(--shift-accent, #0f9f6e);
-  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.78);
-  cursor: pointer;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
-}
-
-.schedule-board__shift-swatch:hover,
-.schedule-board__shift-swatch.is-active {
-  border-color: var(--shift-accent, #0f9f6e);
-  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.78), 0 0 0 3px var(--shift-soft, rgba(15, 159, 110, 0.14));
-}
-
-.schedule-board__shift-swatch:focus-visible {
-  outline: 2px solid var(--shift-accent, #0f9f6e);
-  outline-offset: 2px;
-}
-
-.schedule-board__shift-swatch:hover {
-  transform: translateY(-1px);
+.schedule-board__shift-note-cell p {
+  margin: 0;
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+  line-height: 1.55;
 }
 
 .schedule-board__shift-presets {
@@ -1617,21 +1531,11 @@ const calendarColumns = computed(() => {
   min-width: 0;
   padding: 7px;
   background: rgba(255, 255, 255, 0.74);
-  box-shadow: inset 3px 0 0 var(--shift-accent, rgba(15, 159, 110, 0.42));
   transition: background 0.18s ease, box-shadow 0.18s ease;
 }
 
 .schedule-board__cell:hover {
-  background: var(--shift-soft, rgba(240, 253, 244, 0.62));
-}
-
-.schedule-board__calendar-card[data-tone] {
-  border-left-color: var(--shift-accent, #0f9f6e);
-  box-shadow: inset 3px 0 0 var(--shift-accent, #0f9f6e);
-}
-
-.schedule-board__calendar-card[data-tone]:hover {
-  background: var(--shift-soft, rgba(240, 253, 244, 0.62));
+  background: rgba(240, 253, 244, 0.62);
 }
 
 .schedule-board__cell.is-filled {
@@ -1759,7 +1663,7 @@ const calendarColumns = computed(() => {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .schedule-board__table {
-    min-width: 1040px;
+    min-width: 1360px;
   }
   .schedule-board__calendar {
     grid-template-columns: repeat(7, minmax(140px, 1fr));
@@ -1781,7 +1685,7 @@ const calendarColumns = computed(() => {
   }
 
   .schedule-board__table {
-    min-width: 980px;
+    min-width: 1180px;
   }
 }
 </style>
