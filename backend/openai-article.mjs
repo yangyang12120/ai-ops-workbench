@@ -3,9 +3,9 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
-const DEFAULT_MODEL = process.env.OPENAI_MODEL || "gpt-5.5";
-const DEFAULT_BASE_URL = process.env.OPENAI_BASE_URL || "https://api.openai.com/v1";
-const DEFAULT_REASONING_EFFORT = normalizeReasoningEffort(process.env.OPENAI_REASONING_EFFORT || process.env.OPENAI_REASONING || "high");
+const DEFAULT_MODEL = "gpt-5.5";
+const DEFAULT_BASE_URL = "https://api.openai.com/v1";
+const DEFAULT_REASONING_EFFORT = "high";
 const DEFAULT_TEXT_API_TIMEOUT_MS = 240_000;
 
 class ApiRequestError extends Error {
@@ -25,8 +25,20 @@ function cleanText(value) {
     .trim();
 }
 
+function getDefaultModel() {
+  return cleanText(process.env.OPENAI_MODEL) || DEFAULT_MODEL;
+}
+
+function getDefaultBaseUrl() {
+  return cleanText(process.env.OPENAI_BASE_URL) || DEFAULT_BASE_URL;
+}
+
+function getDefaultReasoningEffort() {
+  return cleanText(process.env.OPENAI_REASONING_EFFORT || process.env.OPENAI_REASONING) || DEFAULT_REASONING_EFFORT;
+}
+
 function normalizeBaseUrl(value) {
-  const raw = cleanText(value || DEFAULT_BASE_URL);
+  const raw = cleanText(value || getDefaultBaseUrl());
   if (!raw) {
     throw new Error("API Base URL is missing");
   }
@@ -57,14 +69,14 @@ function normalizeReasoningEffort(value = "") {
 }
 
 function withChatReasoning(payload = {}) {
-  const effort = normalizeReasoningEffort(payload.reasoningEffort || DEFAULT_REASONING_EFFORT);
+  const effort = normalizeReasoningEffort(payload.reasoningEffort || getDefaultReasoningEffort());
   const { reasoningEffort, ...rest } = payload;
   if (!effort) return rest;
   return { ...rest, reasoning_effort: effort };
 }
 
 function withResponsesReasoning(payload = {}) {
-  const effort = normalizeReasoningEffort(payload.reasoningEffort || DEFAULT_REASONING_EFFORT);
+  const effort = normalizeReasoningEffort(payload.reasoningEffort || getDefaultReasoningEffort());
   const { reasoningEffort, ...rest } = payload;
   if (!effort) return rest;
   return { ...rest, reasoning: { ...(rest.reasoning || {}), effort } };
@@ -148,7 +160,7 @@ function buildInstructions(options = {}) {
 
 function buildResponsesPayload(options) {
   return withResponsesReasoning({
-    model: options.model || DEFAULT_MODEL,
+    model: options.model || getDefaultModel(),
     instructions: buildInstructions(options),
     input: buildBrief(options),
     max_output_tokens: 4200,
@@ -158,7 +170,7 @@ function buildResponsesPayload(options) {
 
 function buildChatCompletionsPayload(options) {
   return withChatReasoning({
-    model: options.model || DEFAULT_MODEL,
+    model: options.model || getDefaultModel(),
     messages: [
       { role: "system", content: buildInstructions(options) },
       { role: "user", content: buildBrief(options) },
