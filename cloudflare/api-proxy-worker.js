@@ -26,6 +26,12 @@ const NO_STORE_PATHS = new Set([
   '/api/wechat-login',
   '/api/v1/ui-preferences',
 ])
+const FETCH_ONLY_PATHS = new Set([
+  '/api/compose',
+  '/api/compose-article',
+  '/api/gpt-image',
+  '/api/gemini-image',
+])
 
 function isProxyPath(pathname) {
   return PROXY_PREFIXES.some(prefix => pathname === prefix.slice(0, -1) || pathname.startsWith(prefix))
@@ -50,6 +56,10 @@ function appendForwardedHeaders(headers, request, backendHostHeader = '') {
 
 function shouldBypassCache(pathname) {
   return NO_STORE_PATHS.has(pathname)
+}
+
+function shouldUseStandardFetch(pathname) {
+  return FETCH_ONLY_PATHS.has(pathname)
 }
 
 function withNoStoreHeaders(response) {
@@ -204,7 +214,9 @@ export default {
       return fetch(request)
     }
 
-    const tcpResponse = await fetchViaTcp(request.clone(), incomingUrl, env)
+    const tcpResponse = shouldUseStandardFetch(incomingUrl.pathname)
+      ? null
+      : await fetchViaTcp(request.clone(), incomingUrl, env)
     if (tcpResponse) {
       return shouldBypassCache(incomingUrl.pathname) ? withNoStoreHeaders(tcpResponse) : tcpResponse
     }

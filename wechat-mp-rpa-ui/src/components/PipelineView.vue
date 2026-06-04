@@ -1499,7 +1499,13 @@ async function doCompose() {
   try {
     const body = buildComposeBody()
     const res = await fetch('/api/compose', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-    const data = await res.json()
+    const responseText = await res.text()
+    let data = null
+    try {
+      data = responseText ? JSON.parse(responseText) : {}
+    } catch {
+      throw new Error(responseText?.slice(0, 300) || '生成接口返回了非 JSON 响应')
+    }
     if (!res.ok || !data.ok) {
       throw new Error(data.error || '生成失败')
     }
