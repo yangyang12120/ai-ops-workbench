@@ -612,6 +612,13 @@ const calendarColumns = computed(() => {
                   placeholder="例如 13:00-17:00"
                   @input="setShiftRowField(shiftIndex, 'time', $event.target.value)"
                 />
+                <textarea
+                  class="schedule-board__shift-input schedule-board__shift-desc"
+                  :value="shiftRows[shiftIndex]?.description || ''"
+                  placeholder="班次介绍（可选）"
+                  rows="1"
+                  @input="setShiftRowField(shiftIndex, 'description', $event.target.value)"
+                />
                 <div class="schedule-board__shift-presets" aria-label="班次时段快捷设置">
                   <button
                     v-for="preset in shiftTimePresets"
@@ -626,6 +633,9 @@ const calendarColumns = computed(() => {
               <template v-else>
                 <span>{{ shiftTypeLabel(shiftRows[shiftIndex]?.shiftType) }}</span>
                 <small>{{ shiftRows[shiftIndex]?.time || '待设置时段' }}</small>
+                <small v-if="shiftRows[shiftIndex]?.description" class="schedule-board__shift-desc-text">
+                  {{ shiftRows[shiftIndex]?.description }}
+                </small>
               </template>
             </th>
             <td
@@ -1450,6 +1460,21 @@ const calendarColumns = computed(() => {
   border-color: rgba(14, 203, 129, 0.52);
   background: #fff;
   box-shadow: 0 0 0 3px rgba(14, 203, 129, 0.1);
+}
+
+.schedule-board__shift-desc {
+  min-height: 32px;
+  max-height: 76px;
+  resize: vertical;
+  line-height: 1.45;
+  font-weight: 600;
+}
+
+.schedule-board__shift-desc-text {
+  margin-top: 4px;
+  padding-left: 0;
+  border-left: 2px solid rgba(14, 203, 129, 0.26);
+  color: var(--text-secondary, #5e6673);
 }
 
 .schedule-board__shift-presets {

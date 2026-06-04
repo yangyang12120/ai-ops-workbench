@@ -729,6 +729,7 @@ function createEmptyShift(index = 0) {
     staffName: '',
     role: '',
     notes: '',
+    description: '',
   }
 }
 
@@ -776,6 +777,7 @@ function normalizeShiftForDraft(shift = {}, index = 0) {
     staffId: shift.staffId || '',
     role: shift.role || '',
     notes: shift.notes || '',
+    description: shift.description || '',
   }
 }
 
