@@ -261,6 +261,61 @@ function buildConnectionError(error) {
   return new Error(details || "Text API request failed");
 }
 
+function replacementCharCount(value) {
+  return (String(value ?? "").match(/\uFFFD/g) || []).length;
+}
+
+function decodeProcessBuffer(buffer) {
+  if (!buffer) return "";
+  if (typeof buffer === "string") return buffer;
+  const utf8 = buffer.toString("utf8");
+  if (!replacementCharCount(utf8)) return utf8;
+
+  try {
+    const gb18030 = new TextDecoder("gb18030").decode(buffer);
+    return replacementCharCount(gb18030) < replacementCharCount(utf8) ? gb18030 : utf8;
+  } catch {
+    return utf8;
+  }
+}
+
+function buildTextApiStatusMessage(status) {
+  if (!status) return "";
+  if (status === 401) {
+    return "文字 API 鉴权失败（401），请检查服务端 OPENAI_API_KEY / OPENAI_BASE_URL 配置。";
+  }
+  if (status === 403) {
+    return "文字 API 拒绝访问（403），请检查 API Key 权限、账户额度或模型访问权限。";
+  }
+  if (status === 404) {
+    return "文字 API 地址或模型不存在（404），请检查 OPENAI_BASE_URL 和 OPENAI_MODEL 配置。";
+  }
+  if (status === 429) {
+    return "文字 API 请求过于频繁或额度不足（429），请稍后重试或检查账户额度。";
+  }
+  return `Text API request failed with status ${status}`;
+}
+
+function isActionableTextApiStatus(status) {
+  return [401, 403, 404, 429].includes(Number(status));
+}
+
+function buildTextApiErrorMessage(status, body, fallbackMessage = "") {
+  const statusMessage = buildTextApiStatusMessage(status);
+  if (isActionableTextApiStatus(status) && statusMessage) {
+    return statusMessage;
+  }
+
+  return (
+    body?.error?.message ||
+    body?.message ||
+    body?.raw ||
+    cleanText(fallbackMessage) ||
+    statusMessage ||
+    "Text API request failed"
+  );
+}
+
 function shouldUsePowerShellFallback(error) {
   const code = error?.cause?.code || error?.code;
   return process.platform === "win32" && ["UND_ERR_CONNECT_TIMEOUT", "ETIMEDOUT", "ECONNRESET", "ENOTFOUND"].includes(code);
@@ -277,13 +332,16 @@ function tryParseJson(value) {
 async function requestViaPowerShell(endpoint, apiKey, payload) {
   const script = `
 $ErrorActionPreference = 'Stop'
+$utf8NoBom = New-Object System.Text.UTF8Encoding -ArgumentList $false
+[Console]::OutputEncoding = $utf8NoBom
+$OutputEncoding = $utf8NoBom
 $headers = @{
   Authorization = "Bearer $env:TEXT_API_KEY"
-  'Content-Type' = 'application/json'
 }
 
 try {
-  $response = Invoke-WebRequest -UseBasicParsing $env:TEXT_API_URL -Method Post -Headers $headers -Body $env:TEXT_API_BODY -TimeoutSec 90
+  $requestBody = $utf8NoBom.GetBytes($env:TEXT_API_BODY)
+  $response = Invoke-WebRequest -UseBasicParsing $env:TEXT_API_URL -Method Post -Headers $headers -ContentType 'application/json; charset=utf-8' -Body $requestBody -TimeoutSec 90
   [pscustomobject]@{
     ok = $true
     status = [int]$response.StatusCode
@@ -295,7 +353,15 @@ try {
   $status = $null
 
   if ($response -and $response.GetResponseStream()) {
-    $reader = New-Object System.IO.StreamReader($response.GetResponseStream())
+    $encoding = $utf8NoBom
+    if ($response.ContentType -match 'charset=([^;]+)') {
+      try {
+        $encoding = [System.Text.Encoding]::GetEncoding($matches[1].Trim('"'))
+      } catch {
+        $encoding = $utf8NoBom
+      }
+    }
+    $reader = New-Object System.IO.StreamReader -ArgumentList $response.GetResponseStream(), $encoding
     $body = $reader.ReadToEnd()
     $status = [int]$response.StatusCode
   }
@@ -320,18 +386,22 @@ try {
         TEXT_API_BODY: JSON.stringify(payload),
       },
       maxBuffer: 1024 * 1024 * 4,
+      encoding: "buffer",
       windowsHide: true,
     },
   );
 
-  if (stderr?.trim()) {
-    throw new Error(stderr.trim());
+  const stdoutText = decodeProcessBuffer(stdout).trim();
+  const stderrText = decodeProcessBuffer(stderr).trim();
+
+  if (stderrText) {
+    throw new Error(stderrText);
   }
 
-  const parsed = JSON.parse(stdout);
+  const parsed = JSON.parse(stdoutText);
   const body = tryParseJson(parsed?.body);
   if (!parsed?.ok) {
-    const message = body?.error?.message || body?.message || parsed?.message || "Text API request failed";
+    const message = buildTextApiErrorMessage(parsed?.status, body, parsed?.message);
     throw new ApiRequestError(message, {
       status: parsed?.status ?? null,
       body,
@@ -357,11 +427,7 @@ async function requestJson(endpoint, apiKey, payload) {
     const result = tryParseJson(text);
 
     if (!response.ok) {
-      const message =
-        result?.error?.message ||
-        result?.message ||
-        result?.raw ||
-        `Text API request failed with status ${response.status}`;
+      const message = buildTextApiErrorMessage(response.status, result);
 
       throw new ApiRequestError(message, {
         status: response.status,
