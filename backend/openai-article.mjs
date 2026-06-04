@@ -6,6 +6,7 @@ const execFileAsync = promisify(execFile);
 const DEFAULT_MODEL = process.env.OPENAI_MODEL || "gpt-5.5";
 const DEFAULT_BASE_URL = process.env.OPENAI_BASE_URL || "https://api.openai.com/v1";
 const DEFAULT_REASONING_EFFORT = normalizeReasoningEffort(process.env.OPENAI_REASONING_EFFORT || process.env.OPENAI_REASONING || "high");
+const DEFAULT_TEXT_API_TIMEOUT_MS = 240_000;
 
 class ApiRequestError extends Error {
   constructor(message, options = {}) {
@@ -258,7 +259,16 @@ function normalizePackage(parsed) {
 function buildConnectionError(error) {
   const cause = error?.cause;
   const details = [error?.message, cause?.message, cause?.code].filter(Boolean).join(" | ");
-  return new Error(details || "Text API request failed");
+  const message = details || "Text API request failed";
+  const wrapped = new Error(`文字 API 连接失败：${message}`);
+  wrapped.name = "TextApiConnectionError";
+  wrapped.cause = error;
+  return wrapped;
+}
+
+function getTextApiTimeoutMs() {
+  const raw = Number(process.env.OPENAI_TEXT_TIMEOUT_MS || process.env.TEXT_API_TIMEOUT_MS || DEFAULT_TEXT_API_TIMEOUT_MS);
+  return Number.isFinite(raw) && raw >= 30_000 ? raw : DEFAULT_TEXT_API_TIMEOUT_MS;
 }
 
 function replacementCharCount(value) {
@@ -306,19 +316,47 @@ function buildTextApiErrorMessage(status, body, fallbackMessage = "") {
     return statusMessage;
   }
 
-  return (
+  const rawMessage =
     body?.error?.message ||
     body?.message ||
     body?.raw ||
-    cleanText(fallbackMessage) ||
+    cleanText(fallbackMessage);
+
+  if (!status && isTextApiConnectivityMessage(rawMessage)) {
+    return `文字 API 连接失败：${rawMessage}。已尝试备用请求链路，请稍后重试或减少资料抓取/篇幅要求。`;
+  }
+
+  return (
+    rawMessage ||
     statusMessage ||
     "Text API request failed"
   );
 }
 
+function isTextApiConnectivityMessage(value = "") {
+  return /(connect|connection|socket|network|timeout|timed out|econnreset|etimedout|enotfound|eai_again|无法连接|连接失败|远程服务器|请求超时|操作超时)/i.test(
+    String(value || ""),
+  );
+}
+
 function shouldUsePowerShellFallback(error) {
   const code = error?.cause?.code || error?.code;
-  return process.platform === "win32" && ["UND_ERR_CONNECT_TIMEOUT", "ETIMEDOUT", "ECONNRESET", "ENOTFOUND"].includes(code);
+  return process.platform === "win32" && (
+    error?.name === "AbortError" ||
+    error?.name === "TimeoutError" ||
+    [
+      "UND_ERR_CONNECT_TIMEOUT",
+      "UND_ERR_HEADERS_TIMEOUT",
+      "UND_ERR_BODY_TIMEOUT",
+      "UND_ERR_SOCKET",
+      "ETIMEDOUT",
+      "ECONNRESET",
+      "ECONNREFUSED",
+      "ENOTFOUND",
+      "EAI_AGAIN",
+    ].includes(code) ||
+    isTextApiConnectivityMessage(error?.message)
+  );
 }
 
 function tryParseJson(value) {
@@ -335,13 +373,14 @@ $ErrorActionPreference = 'Stop'
 $utf8NoBom = New-Object System.Text.UTF8Encoding -ArgumentList $false
 [Console]::OutputEncoding = $utf8NoBom
 $OutputEncoding = $utf8NoBom
+$timeoutSec = [Math]::Max(30, [int]$env:TEXT_API_TIMEOUT_SEC)
 $headers = @{
   Authorization = "Bearer $env:TEXT_API_KEY"
 }
 
 try {
   $requestBody = $utf8NoBom.GetBytes($env:TEXT_API_BODY)
-  $response = Invoke-WebRequest -UseBasicParsing $env:TEXT_API_URL -Method Post -Headers $headers -ContentType 'application/json; charset=utf-8' -Body $requestBody -TimeoutSec 90
+  $response = Invoke-WebRequest -UseBasicParsing $env:TEXT_API_URL -Method Post -Headers $headers -ContentType 'application/json; charset=utf-8' -Body $requestBody -TimeoutSec $timeoutSec
   [pscustomobject]@{
     ok = $true
     status = [int]$response.StatusCode
@@ -374,6 +413,8 @@ try {
   } | ConvertTo-Json -Compress -Depth 8
 }
 `.trim();
+  const timeoutMs = getTextApiTimeoutMs();
+  const timeoutSec = Math.ceil(timeoutMs / 1000);
 
   const { stdout, stderr } = await execFileAsync(
     "powershell.exe",
@@ -384,9 +425,11 @@ try {
         TEXT_API_URL: endpoint,
         TEXT_API_KEY: apiKey,
         TEXT_API_BODY: JSON.stringify(payload),
+        TEXT_API_TIMEOUT_SEC: String(timeoutSec),
       },
       maxBuffer: 1024 * 1024 * 4,
       encoding: "buffer",
+      timeout: timeoutMs + 15_000,
       windowsHide: true,
     },
   );
@@ -421,6 +464,7 @@ async function requestJson(endpoint, apiKey, payload) {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(getTextApiTimeoutMs()),
     });
 
     const text = await response.text();
@@ -443,7 +487,14 @@ async function requestJson(endpoint, apiKey, payload) {
     }
 
     if (shouldUsePowerShellFallback(error)) {
-      return requestViaPowerShell(endpoint, apiKey, payload);
+      try {
+        return await requestViaPowerShell(endpoint, apiKey, payload);
+      } catch (fallbackError) {
+        if (fallbackError instanceof ApiRequestError) {
+          throw fallbackError;
+        }
+        throw buildConnectionError(fallbackError);
+      }
     }
 
     throw buildConnectionError(error);
@@ -451,6 +502,13 @@ async function requestJson(endpoint, apiKey, payload) {
 }
 
 function shouldFallbackToChatCompletions(error) {
+  if (
+    error?.name === "TextApiConnectionError" ||
+    (error instanceof ApiRequestError && !error.status)
+  ) {
+    return true;
+  }
+
   if (!(error instanceof ApiRequestError)) {
     return false;
   }
