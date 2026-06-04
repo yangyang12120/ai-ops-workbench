@@ -220,14 +220,14 @@ const externalLiaisonRules = [
 ]
 
 const defaultShiftTemplates = [
-  { id: 'early-late-1', name: '早晚班 1', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00' },
-  { id: 'early-late-2', name: '早晚班 2', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00' },
-  { id: 'early-late-3', name: '早晚班 3', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00' },
-  { id: 'day-1', name: '白班 1', shiftType: 'day', time: '09:00-18:00' },
-  { id: 'day-2', name: '白班 2', shiftType: 'day', time: '09:00-18:00' },
-  { id: 'day-3', name: '白班 3', shiftType: 'day', time: '09:00-18:00' },
-  { id: 'day-4', name: '白班 4', shiftType: 'day', time: '09:00-18:00' },
-  { id: 'day-5', name: '白班 5', shiftType: 'day', time: '09:00-18:00' },
+  { id: 'early-late-1', name: '早晚班 1', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00', color: 'amber' },
+  { id: 'early-late-2', name: '早晚班 2', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00', color: 'amber' },
+  { id: 'early-late-3', name: '早晚班 3', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00', color: 'amber' },
+  { id: 'day-1', name: '白班 1', shiftType: 'day', time: '09:00-18:00', color: 'mint' },
+  { id: 'day-2', name: '白班 2', shiftType: 'day', time: '09:00-18:00', color: 'mint' },
+  { id: 'day-3', name: '白班 3', shiftType: 'day', time: '09:00-18:00', color: 'mint' },
+  { id: 'day-4', name: '白班 4', shiftType: 'day', time: '09:00-18:00', color: 'mint' },
+  { id: 'day-5', name: '白班 5', shiftType: 'day', time: '09:00-18:00', color: 'mint' },
 ]
 
 const activeTab = ref('products')
@@ -718,12 +718,13 @@ function createEmptyAttendanceReport(month = currentMonthString()) {
 }
 
 function createEmptyShift(index = 0) {
-  const template = defaultShiftTemplates[index] || { id: `custom-${index}`, name: `班次 ${index + 1}`, shiftType: 'custom', time: '' }
+  const template = defaultShiftTemplates[index] || { id: `custom-${index}`, name: `班次 ${index + 1}`, shiftType: 'custom', time: '', color: 'blue' }
   return {
     id: `${template.id}-${nowStamp()}`,
     name: template.name,
     shiftType: template.shiftType,
     time: template.time,
+    color: template.color || 'blue',
     staff: '',
     staffId: '',
     staffName: '',
@@ -772,6 +773,7 @@ function normalizeShiftForDraft(shift = {}, index = 0) {
     name: shift.name || template.name || `班次 ${index + 1}`,
     shiftType: shift.shiftType || template.shiftType || 'custom',
     time: shift.time || template.time || '',
+    color: shift.color || template.color || 'blue',
     staff: staffName,
     staffName,
     staffId: shift.staffId || '',
@@ -1967,11 +1969,13 @@ function normalizeSchedulePayload(kind) {
         name: String(shift.name || defaultShiftTemplates[shiftIndex]?.name || `班次 ${shiftIndex + 1}`).trim(),
         shiftType: String(shift.shiftType || defaultShiftTemplates[shiftIndex]?.shiftType || 'custom').trim(),
         time: String(shift.time || '').trim(),
+        color: String(shift.color || defaultShiftTemplates[shiftIndex]?.color || 'blue').trim(),
         staff: staffName,
         staffId: String(shift.staffId || '').trim(),
         staffName,
         role: String(shift.role || '').trim(),
         notes: String(shift.notes || '').trim(),
+        description: String(shift.description || '').trim(),
       }
     }),
   }))

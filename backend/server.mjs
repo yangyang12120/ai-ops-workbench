@@ -7708,14 +7708,14 @@ function inferWeekdayLabel(dateText, index = 0) {
 
 function defaultShiftTemplates() {
   return [
-    { id: "early_late_1", name: "早晚班 1", shiftType: "earlyLate", time: "07:00-09:00 / 18:00-22:00" },
-    { id: "early_late_2", name: "早晚班 2", shiftType: "earlyLate", time: "07:00-09:00 / 18:00-22:00" },
-    { id: "early_late_3", name: "早晚班 3", shiftType: "earlyLate", time: "07:00-09:00 / 18:00-22:00" },
-    { id: "day_1", name: "白班 1", shiftType: "day", time: "09:00-18:00" },
-    { id: "day_2", name: "白班 2", shiftType: "day", time: "09:00-18:00" },
-    { id: "day_3", name: "白班 3", shiftType: "day", time: "09:00-18:00" },
-    { id: "day_4", name: "白班 4", shiftType: "day", time: "09:00-18:00" },
-    { id: "day_5", name: "白班 5", shiftType: "day", time: "09:00-18:00" },
+    { id: "early_late_1", name: "早晚班 1", shiftType: "earlyLate", time: "07:00-09:00 / 18:00-22:00", color: "amber" },
+    { id: "early_late_2", name: "早晚班 2", shiftType: "earlyLate", time: "07:00-09:00 / 18:00-22:00", color: "amber" },
+    { id: "early_late_3", name: "早晚班 3", shiftType: "earlyLate", time: "07:00-09:00 / 18:00-22:00", color: "amber" },
+    { id: "day_1", name: "白班 1", shiftType: "day", time: "09:00-18:00", color: "mint" },
+    { id: "day_2", name: "白班 2", shiftType: "day", time: "09:00-18:00", color: "mint" },
+    { id: "day_3", name: "白班 3", shiftType: "day", time: "09:00-18:00", color: "mint" },
+    { id: "day_4", name: "白班 4", shiftType: "day", time: "09:00-18:00", color: "mint" },
+    { id: "day_5", name: "白班 5", shiftType: "day", time: "09:00-18:00", color: "mint" },
   ];
 }
 
@@ -7726,11 +7726,13 @@ function normalizeScheduleShift(shift, index = 0) {
     name: ensureString(source.name),
     shiftType: ensureString(source.shiftType),
     time: ensureString(source.time),
+    color: ensureString(source.color),
     staff: ensureString(source.staff ?? source.staffName),
     staffId: ensureString(source.staffId),
     staffName: ensureString(source.staffName ?? source.staff),
     role: ensureString(source.role),
     notes: ensureString(source.notes),
+    description: ensureString(source.description),
   };
 }
 
@@ -7760,11 +7762,13 @@ function createDefaultScheduleDays(weekStart = "") {
         name: template.name,
         shiftType: template.shiftType,
         time: template.time,
+        color: template.color,
         staff: "",
         staffId: "",
         staffName: "",
         role: "",
         notes: "",
+        description: "",
       })),
     };
   });
