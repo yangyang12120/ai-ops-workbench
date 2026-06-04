@@ -501,6 +501,139 @@ async function requestJson(endpoint, apiKey, payload) {
   }
 }
 
+function extractStreamDelta(payload) {
+  const choice = payload?.choices?.[0];
+  const deltaContent = choice?.delta?.content;
+  if (typeof deltaContent === "string") return deltaContent;
+
+  const messageContent = choice?.message?.content;
+  if (typeof messageContent === "string") return messageContent;
+
+  if (Array.isArray(deltaContent)) {
+    return deltaContent.map((item) => item?.text || item?.content || "").filter(Boolean).join("");
+  }
+
+  if (Array.isArray(messageContent)) {
+    return messageContent.map((item) => item?.text || item?.content || item?.output_text || "").filter(Boolean).join("");
+  }
+
+  if (typeof payload?.delta === "string") return payload.delta;
+  if (typeof payload?.output_text_delta === "string") return payload.output_text_delta;
+  if (typeof payload?.text === "string") return payload.text;
+  return "";
+}
+
+function extractStreamErrorMessage(payload) {
+  return (
+    payload?.error?.message ||
+    payload?.response?.error?.message ||
+    payload?.message ||
+    payload?.choices?.[0]?.message?.refusal ||
+    ""
+  );
+}
+
+function parseSseDataBlock(block) {
+  const data = block
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("data:"))
+    .map((line) => line.slice(5).trim())
+    .join("\n");
+
+  if (!data || data === "[DONE]") {
+    return null;
+  }
+
+  return tryParseJson(data);
+}
+
+async function requestChatCompletionsStream(endpoint, apiKey, payload) {
+  const streamPayload = { ...payload, stream: true };
+
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+      },
+      body: JSON.stringify(streamPayload),
+      signal: AbortSignal.timeout(getTextApiTimeoutMs()),
+    });
+
+    if (!response.ok) {
+      const text = await response.text().catch(() => "");
+      const body = tryParseJson(text);
+      const message = buildTextApiErrorMessage(response.status, body, text);
+      throw new ApiRequestError(message, {
+        status: response.status,
+        body,
+        endpoint,
+      });
+    }
+
+    if (!response.body) {
+      throw new Error("Text API stream response did not include a body");
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let output = "";
+    let streamError = "";
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const blocks = buffer.split(/\r?\n\r?\n/);
+      buffer = blocks.pop() || "";
+
+      for (const block of blocks) {
+        const parsed = parseSseDataBlock(block);
+        if (!parsed) continue;
+
+        streamError ||= extractStreamErrorMessage(parsed);
+        output += extractStreamDelta(parsed);
+      }
+    }
+
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      const parsed = parseSseDataBlock(buffer);
+      if (parsed) {
+        streamError ||= extractStreamErrorMessage(parsed);
+        output += extractStreamDelta(parsed);
+      }
+    }
+
+    const content = cleanText(output);
+    if (!content) {
+      throw new Error(streamError || "Text API stream returned empty output");
+    }
+
+    return {
+      choices: [
+        {
+          message: {
+            role: "assistant",
+            content,
+          },
+        },
+      ],
+    };
+  } catch (error) {
+    if (error instanceof ApiRequestError) {
+      throw error;
+    }
+
+    throw buildConnectionError(error);
+  }
+}
+
 function shouldFallbackToChatCompletions(error) {
   if (
     error?.name === "TextApiConnectionError" ||
@@ -543,11 +676,11 @@ async function requestArticlePayload(options) {
     }
 
     const chatPayload = buildChatCompletionsPayload(options);
-    const result = await requestJson(`${baseUrl}/chat/completions`, options.apiKey, chatPayload);
+    const result = await requestChatCompletionsStream(`${baseUrl}/chat/completions`, options.apiKey, chatPayload);
     return {
       result,
       model: chatPayload.model,
-      transport: "chat.completions",
+      transport: "chat.completions.stream",
       baseUrl,
     };
   }
