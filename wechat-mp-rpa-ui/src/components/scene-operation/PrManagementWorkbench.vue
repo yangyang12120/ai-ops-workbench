@@ -219,7 +219,7 @@ const externalLiaisonRules = [
   },
 ]
 
-const defaultShiftTemplates = [
+const fallbackShiftTemplates = [
   { id: 'early-late-1', name: '早晚班 1', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00' },
   { id: 'early-late-2', name: '早晚班 2', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00' },
   { id: 'early-late-3', name: '早晚班 3', shiftType: 'earlyLate', time: '07:00-09:00 / 18:00-22:00' },
@@ -230,9 +230,43 @@ const defaultShiftTemplates = [
   { id: 'day-5', name: '白班 5', shiftType: 'day', time: '09:00-18:00' },
 ]
 
+const SHIFT_TEMPLATE_STORAGE_KEY = 'xy-pr-shift-templates-v1'
+
+function normalizeShiftTemplate(template = {}, index = 0) {
+  const fallback = fallbackShiftTemplates[index] || {}
+  const name = String(template.name || fallback.name || `班次 ${index + 1}`).trim()
+  const shiftType = String(template.shiftType || fallback.shiftType || 'custom').trim()
+  return {
+    id: String(template.id || fallback.id || `custom-template-${index + 1}-${nowStamp()}`).trim(),
+    name,
+    shiftType: ['earlyLate', 'day', 'custom'].includes(shiftType) ? shiftType : 'custom',
+    time: String(template.time || fallback.time || '').trim(),
+    description: String(template.description || fallback.description || '').trim(),
+  }
+}
+
+function loadStoredShiftTemplates() {
+  if (typeof window === 'undefined') return fallbackShiftTemplates.map((item, index) => normalizeShiftTemplate(item, index))
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(SHIFT_TEMPLATE_STORAGE_KEY) || '[]')
+    if (Array.isArray(parsed) && parsed.length) {
+      return parsed.map((item, index) => normalizeShiftTemplate(item, index)).filter((item) => item.name)
+    }
+  } catch {
+    // Ignore damaged local template data and fall back to the default template set.
+  }
+  return fallbackShiftTemplates.map((item, index) => normalizeShiftTemplate(item, index))
+}
+
 const activeTab = ref('products')
 const loading = ref(false)
 const feedback = reactive({ type: '', text: '' })
+const shiftTemplateDrafts = ref(loadStoredShiftTemplates())
+const activeShiftTemplates = computed(() => (
+  shiftTemplateDrafts.value.length
+    ? shiftTemplateDrafts.value
+    : fallbackShiftTemplates.map((item, index) => normalizeShiftTemplate(item, index))
+))
 
 /** 通过 prop 锁定 tab 时，隐藏 tab 栏，直接显示指定板块 */
 const isSingleTab = computed(() => props.initialTab && tabOptions.some(t => t.key === props.initialTab))
@@ -717,8 +751,14 @@ function createEmptyAttendanceReport(month = currentMonthString()) {
   }
 }
 
+function getShiftTemplates() {
+  return activeShiftTemplates.value.length
+    ? activeShiftTemplates.value
+    : fallbackShiftTemplates.map((item, index) => normalizeShiftTemplate(item, index))
+}
+
 function createEmptyShift(index = 0) {
-  const template = defaultShiftTemplates[index] || { id: `custom-${index}`, name: `班次 ${index + 1}`, shiftType: 'custom', time: '' }
+  const template = getShiftTemplates()[index] || { id: `custom-${index}`, name: `班次 ${index + 1}`, shiftType: 'custom', time: '', description: '' }
   return {
     id: `${template.id}-${nowStamp()}`,
     name: template.name,
@@ -729,7 +769,7 @@ function createEmptyShift(index = 0) {
     staffName: '',
     role: '',
     notes: '',
-    description: '',
+    description: template.description || '',
   }
 }
 
@@ -739,7 +779,7 @@ function createEmptyScheduleDay(dateText = '', index = 0) {
     date: dateText,
     dayName: getWeekdayLabel(dateText),
     handoverNotes: '',
-    shifts: defaultShiftTemplates.map((_, shiftIndex) => createEmptyShift(shiftIndex)),
+    shifts: getShiftTemplates().map((_, shiftIndex) => createEmptyShift(shiftIndex)),
   }
 }
 
@@ -763,7 +803,7 @@ function createEmptySchedule(scheduleType = 'monitoring') {
 }
 
 function normalizeShiftForDraft(shift = {}, index = 0) {
-  const template = defaultShiftTemplates[index] || {}
+  const template = getShiftTemplates()[index] || {}
   const staffName = shift.staffName || shift.staff || ''
   return {
     ...createEmptyShift(index),
@@ -784,13 +824,14 @@ function normalizeShiftForDraft(shift = {}, index = 0) {
 function normalizeScheduleDayForDraft(day = {}, index = 0, weekStart = '') {
   const date = day.date || addDays(weekStart, index)
   const explicitShifts = Array.isArray(day.shifts) ? day.shifts : []
-  const shifts = defaultShiftTemplates.map((_, shiftIndex) => {
+  const templates = getShiftTemplates()
+  const shifts = templates.map((_, shiftIndex) => {
     const existing = explicitShifts[shiftIndex] || {}
     return normalizeShiftForDraft(existing, shiftIndex)
   })
-  if (explicitShifts.length > defaultShiftTemplates.length) {
-    shifts.push(...explicitShifts.slice(defaultShiftTemplates.length).map((shift, shiftIndex) => (
-      normalizeShiftForDraft(shift, defaultShiftTemplates.length + shiftIndex)
+  if (explicitShifts.length > templates.length) {
+    shifts.push(...explicitShifts.slice(templates.length).map((shift, shiftIndex) => (
+      normalizeShiftForDraft(shift, templates.length + shiftIndex)
     )))
   }
   return {
@@ -1955,6 +1996,7 @@ function normalizeSchedulePayload(kind) {
   const weekStart = String(draft.weekStart || '').trim() || getThisWeekRange().weekStart
   const weekEnd = String(draft.weekEnd || '').trim() || addDays(weekStart, 6)
   const sourceDays = Array.isArray(draft.days) && draft.days.length ? draft.days : draft.shifts || []
+  const templates = getShiftTemplates()
   const days = sourceDays.map((day, index) => ({
     id: day.id || `day-${index}-${nowStamp()}`,
     date: String(day.date || addDays(weekStart, index) || '').trim(),
@@ -1964,8 +2006,8 @@ function normalizeSchedulePayload(kind) {
       const staffName = String(shift.staffName || shift.staff || '').trim()
       return {
         id: shift.id || `shift-${shiftIndex}-${nowStamp()}`,
-        name: String(shift.name || defaultShiftTemplates[shiftIndex]?.name || `班次 ${shiftIndex + 1}`).trim(),
-        shiftType: String(shift.shiftType || defaultShiftTemplates[shiftIndex]?.shiftType || 'custom').trim(),
+        name: String(shift.name || templates[shiftIndex]?.name || `班次 ${shiftIndex + 1}`).trim(),
+        shiftType: String(shift.shiftType || templates[shiftIndex]?.shiftType || 'custom').trim(),
         time: String(shift.time || '').trim(),
         staff: staffName,
         staffId: String(shift.staffId || '').trim(),
@@ -2189,6 +2231,24 @@ function scheduleRowsToTsv(rows) {
   return rows.map((row) => row.map((cell) => String(cell || '').replace(/\t/g, ' ').replace(/\r?\n/g, ' ')).join('\t')).join('\n')
 }
 
+function escapeCsvCell(value) {
+  const text = String(value ?? '').replace(/\r?\n/g, ' ')
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+}
+
+function downloadCsv(filename, rows) {
+  const csv = `\ufeff${rows.map((row) => row.map(escapeCsvCell).join(',')).join('\n')}`
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+}
+
 async function copyScheduleForFeishu(kind) {
   try {
     const text = scheduleRowsToTsv(scheduleRowsForClipboard(kind))
@@ -2197,6 +2257,46 @@ async function copyScheduleForFeishu(kind) {
   } catch (error) {
     showFeedback('error', error.message || '复制失败，请检查浏览器剪贴板权限')
   }
+}
+
+function copyPreviousWeekSchedule(kind) {
+  const draftKey = kind === 'monitoring' ? 'monitoringSchedule' : 'operationsSchedule'
+  const draft = drafts[draftKey]
+  const weekStart = String(draft.weekStart || getThisWeekRange().weekStart)
+  const previousWeekStart = addDays(weekStart, -7)
+  const candidates = store.schedules
+    .filter((item) => item.scheduleType === kind && item.weekStart && item.weekStart < weekStart)
+    .sort((a, b) => String(b.weekStart || '').localeCompare(String(a.weekStart || '')))
+  const source = candidates.find((item) => item.weekStart === previousWeekStart) || candidates[0]
+  if (!source) {
+    showFeedback('error', '没有找到可复制的历史排班，请先保存一条上周或更早排班')
+    return
+  }
+  const cloned = normalizeScheduleForDraft(source, kind)
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const date = addDays(weekStart, index)
+    const sourceDay = cloned.days[index] || createEmptyScheduleDay(date, index)
+    return {
+      ...sourceDay,
+      id: `day-${index}-${nowStamp()}`,
+      date,
+      dayName: getWeekdayLabel(date),
+      shifts: (sourceDay.shifts || []).map((shift, shiftIndex) => ({
+        ...shift,
+        id: `shift-${shiftIndex}-${nowStamp()}`,
+      })),
+    }
+  })
+  Object.assign(draft, {
+    ...cloned,
+    id: '',
+    weekStart,
+    weekEnd: addDays(weekStart, 6),
+    days,
+    shifts: days,
+    warnings: validateSchedule(days, store.staff),
+  })
+  showFeedback('success', `已复制 ${source.weekStart} 排班，当前只更新为本周日期`)
 }
 
 async function copyTextToClipboard(text) {
@@ -2274,6 +2374,143 @@ async function exportScheduleCsv(kind) {
   } catch (error) {
     showFeedback('error', error.message || '导出失败，请先保存排班')
   }
+}
+
+function persistShiftTemplates() {
+  const templates = shiftTemplateDrafts.value
+    .map((item, index) => normalizeShiftTemplate(item, index))
+    .filter((item) => item.name)
+  shiftTemplateDrafts.value = templates.length ? templates : fallbackShiftTemplates.map((item, index) => normalizeShiftTemplate(item, index))
+  if (typeof window !== 'undefined') {
+    window.localStorage.setItem(SHIFT_TEMPLATE_STORAGE_KEY, JSON.stringify(shiftTemplateDrafts.value))
+  }
+}
+
+function saveShiftTemplates() {
+  persistShiftTemplates()
+  showFeedback('success', '默认班次模板已保存，后续新建排班会自动套用')
+}
+
+function resetShiftTemplates() {
+  shiftTemplateDrafts.value = fallbackShiftTemplates.map((item, index) => normalizeShiftTemplate(item, index))
+  persistShiftTemplates()
+  showFeedback('success', '默认班次模板已恢复')
+}
+
+function addShiftTemplate() {
+  const nextIndex = shiftTemplateDrafts.value.length
+  shiftTemplateDrafts.value = [
+    ...shiftTemplateDrafts.value,
+    normalizeShiftTemplate({
+      id: `custom-template-${nextIndex + 1}-${nowStamp()}`,
+      name: `自定义班次 ${nextIndex + 1}`,
+      shiftType: 'custom',
+      time: '',
+      description: '',
+    }, nextIndex),
+  ]
+}
+
+function removeShiftTemplate(index) {
+  if (shiftTemplateDrafts.value.length <= 1) return
+  shiftTemplateDrafts.value = shiftTemplateDrafts.value.filter((_, itemIndex) => itemIndex !== index)
+}
+
+function applyShiftTemplatesToSchedule(kind) {
+  persistShiftTemplates()
+  const draftKey = kind === 'monitoring' ? 'monitoringSchedule' : 'operationsSchedule'
+  const days = drafts[draftKey].days || drafts[draftKey].shifts || createWeeklyScheduleDays(drafts[draftKey].weekStart)
+  const templates = getShiftTemplates()
+  const nextDays = days.map((day) => {
+    const existingShifts = Array.isArray(day.shifts) ? day.shifts : []
+    return {
+      ...day,
+      shifts: templates.map((template, shiftIndex) => {
+        const existing = existingShifts[shiftIndex] || {}
+        return {
+          ...createEmptyShift(shiftIndex),
+          ...existing,
+          name: template.name,
+          shiftType: template.shiftType,
+          time: template.time,
+          description: template.description,
+        }
+      }),
+    }
+  })
+  drafts[draftKey].days = nextDays
+  drafts[draftKey].shifts = nextDays
+  drafts[draftKey].warnings = validateSchedule(nextDays, store.staff)
+  showFeedback('success', '已把默认班次模板应用到当前周，原成员安排按行保留')
+}
+
+function collectMonthlyScheduleStats(kind, month) {
+  const normalizedDraft = normalizeSchedulePayload(kind)
+  const schedules = [
+    normalizedDraft,
+    ...store.schedules.filter((item) => item.scheduleType === kind && item.id !== normalizedDraft.id),
+  ]
+  const rowsByStaff = new Map()
+  schedules.forEach((schedule) => {
+    ;(schedule.days || schedule.shifts || []).forEach((day) => {
+      const date = String(day.date || '').trim()
+      if (!date.startsWith(month)) return
+      ;(day.shifts || []).forEach((shift) => {
+        const name = String(shift.staffName || shift.staff || '').trim()
+        if (!name) return
+        const key = String(shift.staffId || name).trim()
+        if (!rowsByStaff.has(key)) {
+          rowsByStaff.set(key, {
+            staffId: String(shift.staffId || '').trim(),
+            name,
+            role: String(shift.role || '').trim(),
+            total: 0,
+            earlyLate: 0,
+            day: 0,
+            custom: 0,
+            dates: new Set(),
+            shiftNames: new Set(),
+          })
+        }
+        const row = rowsByStaff.get(key)
+        row.name = row.name || name
+        row.role = row.role || String(shift.role || '').trim()
+        row.total += 1
+        if (shift.shiftType === 'earlyLate') row.earlyLate += 1
+        else if (shift.shiftType === 'day') row.day += 1
+        else row.custom += 1
+        row.dates.add(date)
+        if (shift.name) row.shiftNames.add(shift.name)
+      })
+    })
+  })
+  return [...rowsByStaff.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'zh-CN'))
+}
+
+function exportMonthlyScheduleStats(kind) {
+  const month = attendanceControls.month || currentMonthString()
+  const stats = collectMonthlyScheduleStats(kind, month)
+  if (!stats.length) {
+    showFeedback('error', `${month} 暂无可导出的成员排班记录`)
+    return
+  }
+  const rows = [
+    ['成员', '成员ID', '岗位', '总班次', '早晚班', '白班', '自定义', '覆盖日期数', '覆盖日期', '班次类型'],
+    ...stats.map((item) => [
+      item.name,
+      item.staffId,
+      item.role,
+      item.total,
+      item.earlyLate,
+      item.day,
+      item.custom,
+      item.dates.size,
+      [...item.dates].sort().join(' / '),
+      [...item.shiftNames].join(' / '),
+    ]),
+  ]
+  downloadCsv(`${kind}-monthly-stats-${month}.csv`, rows)
+  showFeedback('success', `已导出 ${month} 成员排班统计 CSV`)
 }
 
 async function generateHolidayRotation(kind) {
@@ -3312,8 +3549,10 @@ onMounted(() => {
             </div>
             <div class="pr-detail-head__actions">
               <button type="button" class="pr-button" :disabled="pending.monitoring" @click="deleteSchedule('monitoring')">删除</button>
+              <button type="button" class="pr-button" @click="copyPreviousWeekSchedule('monitoring')">复制上周</button>
               <button type="button" class="pr-button" @click="copyScheduleForFeishu('monitoring')">复制到飞书</button>
               <button type="button" class="pr-button" @click="exportScheduleCsv('monitoring')">导出 Excel/CSV</button>
+              <button type="button" class="pr-button" @click="exportMonthlyScheduleStats('monitoring')">导出月度统计</button>
               <button type="button" class="pr-button pr-button--primary" :disabled="pending.monitoring" @click="saveSchedule('monitoring')">
                 {{ pending.monitoring ? '保存中...' : '保存排班' }}
               </button>
@@ -3423,6 +3662,58 @@ onMounted(() => {
               </div>
             </details>
             <p v-else class="pr-warning-empty">当前周排班无规则冲突。</p>
+            <details class="pr-shift-template-panel pr-collapsible-panel">
+              <summary class="pr-shift-template-panel__summary pr-collapsible-panel__summary">
+                <div>
+                  <strong>班次模板管理</strong>
+                  <span>默认 {{ shiftTemplateDrafts.length }} 个班次，新建排班和当前周应用都会读取这里。</span>
+                </div>
+              </summary>
+              <div class="pr-shift-template-panel__body">
+                <div class="pr-shift-template-actions">
+                  <button type="button" class="pr-button" @click="addShiftTemplate">新增模板</button>
+                  <button type="button" class="pr-button" @click="resetShiftTemplates">重置默认</button>
+                  <button type="button" class="pr-button" @click="applyShiftTemplatesToSchedule('monitoring')">应用到当前周</button>
+                  <button type="button" class="pr-button pr-button--primary" @click="saveShiftTemplates">保存模板</button>
+                </div>
+                <div class="pr-shift-template-list">
+                  <article
+                    v-for="(template, templateIndex) in shiftTemplateDrafts"
+                    :key="template.id || `shift-template-${templateIndex}`"
+                    class="pr-shift-template-item"
+                  >
+                    <label class="pr-field">
+                      <span>名称</span>
+                      <input v-model="template.name" class="pr-input" type="text" placeholder="例如：早晚班 1" />
+                    </label>
+                    <label class="pr-field">
+                      <span>类型</span>
+                      <select v-model="template.shiftType" class="pr-input">
+                        <option value="earlyLate">早晚班</option>
+                        <option value="day">白班</option>
+                        <option value="custom">自定义</option>
+                      </select>
+                    </label>
+                    <label class="pr-field">
+                      <span>时段</span>
+                      <input v-model="template.time" class="pr-input" type="text" placeholder="例如：09:00-18:00" />
+                    </label>
+                    <label class="pr-field pr-shift-template-desc">
+                      <span>说明</span>
+                      <input v-model="template.description" class="pr-input" type="text" placeholder="该班次的监测重点、交接口径或注意事项" />
+                    </label>
+                    <button
+                      type="button"
+                      class="pr-icon-btn"
+                      :disabled="shiftTemplateDrafts.length <= 1"
+                      @click="removeShiftTemplate(templateIndex)"
+                    >
+                      移除
+                    </button>
+                  </article>
+                </div>
+              </div>
+            </details>
             <details class="pr-holiday-rotation pr-collapsible-panel">
               <summary class="pr-holiday-rotation__summary">
                 <strong>节假日轮换建议</strong>
@@ -5240,6 +5531,78 @@ onMounted(() => {
   margin-top: 14px;
 }
 
+.pr-shift-template-panel {
+  padding: 14px;
+  border: 1px solid rgba(15, 159, 110, 0.16);
+  border-radius: 18px;
+  background: rgba(248, 250, 252, 0.82);
+}
+
+.pr-shift-template-panel__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pr-shift-template-panel__summary div {
+  display: grid;
+  gap: 3px;
+}
+
+.pr-shift-template-panel__summary strong {
+  color: var(--text-primary, #1e2329);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.pr-shift-template-panel__summary span {
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+}
+
+.pr-shift-template-panel__body {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.pr-shift-template-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.pr-shift-template-list {
+  display: grid;
+  gap: 8px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.pr-shift-template-item {
+  display: grid;
+  grid-template-columns: minmax(120px, 0.9fr) minmax(98px, 0.55fr) minmax(160px, 0.9fr) minmax(220px, 1.25fr) auto;
+  gap: 8px;
+  align-items: end;
+  padding: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.92);
+}
+
+.pr-shift-template-item .pr-field {
+  gap: 5px;
+}
+
+.pr-shift-template-item .pr-input {
+  min-height: 34px;
+  border-radius: 11px;
+  padding: 8px 10px;
+}
+
 .pr-schedule-matrix-block {
   padding: 14px;
   border: 1px solid rgba(15, 23, 42, 0.08);
@@ -5565,6 +5928,7 @@ onMounted(() => {
   .pr-response-loop,
   .pr-liaison-rule-grid,
   .pr-role-template-card,
+  .pr-shift-template-item,
   .pr-training-grid {
     grid-template-columns: 1fr;
   }

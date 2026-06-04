@@ -34,6 +34,7 @@ const shiftTimePresets = [
 ]
 
 const selectedStaffKey = ref('')
+const selectedDayIndexes = ref([])
 
 const staffOptions = computed(() =>
   props.staff
@@ -53,6 +54,27 @@ const staffOptions = computed(() =>
 const shiftRows = computed(() => props.modelValue[0]?.shifts || [])
 
 const selectedStaff = computed(() => findStaff(selectedStaffKey.value))
+
+const staffLoadLimit = computed(() => Math.max((Array.isArray(props.modelValue) ? props.modelValue.length : 0) || 7, 1))
+
+const staffLoadMap = computed(() => {
+  const load = new Map()
+  const days = Array.isArray(props.modelValue) ? props.modelValue : []
+  days.forEach((day) => {
+    ;(day.shifts || []).forEach((shift) => {
+      const keys = shiftStaffKeys(shift)
+      if (!keys.length) return
+      keys.forEach((key) => {
+        load.set(key, (load.get(key) || 0) + 1)
+      })
+    })
+  })
+  return load
+})
+
+const fullStaffCount = computed(() => staffOptions.value.filter((person) => isStaffFull(person)).length)
+const availableStaffCount = computed(() => Math.max(staffOptions.value.length - fullStaffCount.value, 0))
+const selectedDayCount = computed(() => selectedDayIndexes.value.length)
 
 const boardWarnings = computed(() => {
   const provided = Array.isArray(props.warnings) ? props.warnings : []
@@ -137,6 +159,47 @@ function staffKey(staff) {
   return String(staff?.id || staff?.name || '').trim()
 }
 
+function staffKeys(staff) {
+  return [...new Set([staff?.id, staff?.name].map((item) => String(item || '').trim()).filter(Boolean))]
+}
+
+function shiftStaffKeys(shift) {
+  return [...new Set([shift?.staffId, shift?.staffName, shift?.staff].map((item) => String(item || '').trim()).filter(Boolean))]
+}
+
+function staffLoadFor(staff) {
+  return Math.max(0, ...staffKeys(staff).map((key) => staffLoadMap.value.get(key) || 0))
+}
+
+function isStaffFull(staff) {
+  return staffLoadFor(staff) >= staffLoadLimit.value
+}
+
+function staffCapacityLabel(staff) {
+  const count = staffLoadFor(staff)
+  const limit = staffLoadLimit.value
+  return count >= limit ? `本周已满 ${count}/${limit}` : `本周 ${count}/${limit}`
+}
+
+function isShiftAssignedToStaff(shift, staff) {
+  const shiftKeys = new Set(shiftStaffKeys(shift))
+  return staffKeys(staff).some((key) => shiftKeys.has(key))
+}
+
+function canAssignStaffToShift(staff, shift) {
+  if (!staff?.name) return true
+  if (isShiftAssignedToStaff(shift, staff)) return true
+  return !isStaffFull(staff)
+}
+
+function isStaffOptionDisabled(staff, shift) {
+  return Boolean(staff?.name && !canAssignStaffToShift(staff, shift))
+}
+
+function canAssignSelectedStaff(shift) {
+  return Boolean(selectedStaff.value && canAssignStaffToShift(selectedStaff.value, shift))
+}
+
 function isSelectedStaff(staff) {
   const key = staffKey(staff)
   return Boolean(key && key === selectedStaffKey.value)
@@ -144,6 +207,7 @@ function isSelectedStaff(staff) {
 
 function selectStaff(staff) {
   if (props.readonly) return
+  if (isStaffFull(staff) && !isSelectedStaff(staff)) return
   const key = staffKey(staff)
   selectedStaffKey.value = key && key !== selectedStaffKey.value ? key : ''
 }
@@ -210,6 +274,8 @@ function applyShiftTimePreset(shiftIndex, preset) {
 }
 
 function assignStaff(dayIndex, shiftIndex, staff) {
+  const currentShift = props.modelValue?.[dayIndex]?.shifts?.[shiftIndex]
+  if (staff?.name && !canAssignStaffToShift(staff, currentShift)) return
   updateShift(dayIndex, shiftIndex, (shift) => {
     shift.staffId = staff?.id || ''
     shift.staffName = staff?.name || ''
@@ -225,11 +291,18 @@ function assignSelectedStaff(dayIndex, shiftIndex) {
 
 function handleStaffSelect(dayIndex, shiftIndex, event) {
   const staff = findStaff(event.target.value)
+  const currentShift = props.modelValue?.[dayIndex]?.shifts?.[shiftIndex]
+  if (staff && !canAssignStaffToShift(staff, currentShift)) {
+    event.target.value = currentShift?.staffId || ''
+    return
+  }
   assignStaff(dayIndex, shiftIndex, staff || null)
 }
 
 function handleManualStaff(dayIndex, shiftIndex, value) {
   const staff = findStaff(value)
+  const currentShift = props.modelValue?.[dayIndex]?.shifts?.[shiftIndex]
+  if (staff && !canAssignStaffToShift(staff, currentShift)) return
   updateShift(dayIndex, shiftIndex, (shift) => {
     shift.staff = value
     shift.staffName = value
@@ -246,16 +319,16 @@ function setShiftField(dayIndex, shiftIndex, key, value) {
 
 function clearShift(dayIndex, shiftIndex) {
   updateShift(dayIndex, shiftIndex, (shift) => {
-    shift.staff = ''
-    shift.staffId = ''
-    shift.staffName = ''
-    shift.role = ''
-    shift.notes = ''
+    clearShiftAssignment(shift)
   })
 }
 
 function handleDragStart(staff, event) {
   if (props.readonly) return
+  if (isStaffFull(staff)) {
+    event.preventDefault()
+    return
+  }
   selectedStaffKey.value = staffKey(staff)
   event.dataTransfer.effectAllowed = 'copy'
   event.dataTransfer.setData('application/json', JSON.stringify(staff))
@@ -276,6 +349,43 @@ function handleDrop(dayIndex, shiftIndex, event) {
   }
   staff = staff || findStaff(fallbackName) || { id: '', name: fallbackName, role: '' }
   assignStaff(dayIndex, shiftIndex, staff)
+}
+
+function clearShiftAssignment(shift) {
+  if (!shift) return
+  shift.staff = ''
+  shift.staffId = ''
+  shift.staffName = ''
+  shift.role = ''
+  shift.notes = ''
+}
+
+function isDaySelected(dayIndex) {
+  return selectedDayIndexes.value.includes(dayIndex)
+}
+
+function toggleDaySelection(dayIndex) {
+  if (props.readonly) return
+  const set = new Set(selectedDayIndexes.value)
+  if (set.has(dayIndex)) set.delete(dayIndex)
+  else set.add(dayIndex)
+  selectedDayIndexes.value = [...set].sort((a, b) => a - b)
+}
+
+function clearDaySelection() {
+  selectedDayIndexes.value = []
+}
+
+function clearSelectedDays() {
+  if (props.readonly || !selectedDayIndexes.value.length) return
+  const selected = new Set(selectedDayIndexes.value)
+  const days = cloneDays()
+  days.forEach((day, dayIndex) => {
+    if (!selected.has(dayIndex)) return
+    ;(day.shifts || []).forEach((shift) => clearShiftAssignment(shift))
+  })
+  clearDaySelection()
+  emitDays(days)
 }
 
 function shiftTypeLabel(value) {
@@ -380,7 +490,7 @@ const calendarColumns = computed(() => {
       <details class="schedule-board__drawer schedule-board__drawer--staff" open>
         <summary>
           <span>成员池</span>
-          <strong>{{ staffOptions.length }}</strong>
+          <strong>{{ availableStaffCount }}/{{ staffOptions.length }}</strong>
         </summary>
         <div class="schedule-board__staff-list">
           <button
@@ -388,15 +498,16 @@ const calendarColumns = computed(() => {
             :key="person.id || person.name"
             type="button"
             class="schedule-board__staff"
-            :class="{ 'is-disabled': readonly, 'is-selected': isSelectedStaff(person) }"
-            draggable="true"
-            :disabled="readonly"
+            :class="{ 'is-disabled': readonly || isStaffFull(person), 'is-full': isStaffFull(person), 'is-selected': isSelectedStaff(person) }"
+            :draggable="!readonly && !isStaffFull(person)"
+            :disabled="readonly || isStaffFull(person)"
             :aria-pressed="isSelectedStaff(person)"
             @click="selectStaff(person)"
             @dragstart="handleDragStart(person, $event)"
           >
             <strong>{{ person.name }}</strong>
             <span>{{ person.role || '待补充岗位' }}</span>
+            <em class="schedule-board__staff-load">{{ staffCapacityLabel(person) }}</em>
             <em v-if="person.tags.length">{{ person.tags.slice(0, 2).join(' / ') }}</em>
           </button>
           <p v-if="!staffOptions.length" class="schedule-board__empty">
@@ -433,6 +544,15 @@ const calendarColumns = computed(() => {
       </details>
     </div>
 
+    <div v-if="!readonly && selectedDayCount" class="schedule-board__batchbar" aria-live="polite">
+      <div>
+        <span>已选 {{ selectedDayCount }} 天</span>
+        <strong>批量清空这些日期的成员、职责和备注，保留班次模板。</strong>
+      </div>
+      <button type="button" class="schedule-board__batchbar-clear" @click="clearSelectedDays">清空所选列</button>
+      <button type="button" class="schedule-board__batchbar-cancel" @click="clearDaySelection">取消选择</button>
+    </div>
+
     <div v-if="!readonly && selectedStaff" class="schedule-board__quick-assign" aria-live="polite">
       <div>
         <span>已选成员</span>
@@ -448,11 +568,21 @@ const calendarColumns = computed(() => {
         v-for="column in calendarColumns"
         :key="column.key"
         class="schedule-board__calendar-col"
+        :class="{ 'is-day-selected': isDaySelected(column.dayIndex) }"
       >
         <header class="schedule-board__calendar-head">
           <strong>{{ column.label }}</strong>
           <span>{{ formatDayDate(column.date) }}</span>
           <small>{{ column.stat.assigned }}/{{ column.stat.total }} · {{ column.stat.percent }}%</small>
+          <button
+            v-if="!readonly"
+            type="button"
+            class="schedule-board__day-select"
+            :class="{ 'is-active': isDaySelected(column.dayIndex) }"
+            @click="toggleDaySelection(column.dayIndex)"
+          >
+            {{ isDaySelected(column.dayIndex) ? '已选' : '选择' }}
+          </button>
         </header>
         <div class="schedule-board__calendar-cards">
           <article
@@ -471,7 +601,7 @@ const calendarColumns = computed(() => {
               v-if="selectedStaff"
               type="button"
               class="schedule-board__assign-selected"
-              :disabled="readonly"
+              :disabled="readonly || !canAssignSelectedStaff(shift)"
               @click="assignSelectedStaff(column.dayIndex, shiftIndex)"
             >
               填入 {{ selectedStaff.name }}
@@ -483,8 +613,13 @@ const calendarColumns = computed(() => {
               @change="handleStaffSelect(column.dayIndex, shiftIndex, $event)"
             >
               <option value="">选择成员</option>
-              <option v-for="person in staffOptions" :key="person.id || person.name" :value="person.id">
-                {{ person.name }}
+              <option
+                v-for="person in staffOptions"
+                :key="person.id || person.name"
+                :value="person.id"
+                :disabled="isStaffOptionDisabled(person, shift)"
+              >
+                {{ person.name }}{{ isStaffOptionDisabled(person, shift) ? '（已满）' : '' }}
               </option>
             </select>
             <input
@@ -563,11 +698,24 @@ const calendarColumns = computed(() => {
           <tr>
             <th class="schedule-board__sticky-col">班次</th>
             <th class="schedule-board__sticky-note-col">排班说明</th>
-            <th v-for="(day, dayIndex) in modelValue" :key="day.id || `${day.date}-${dayIndex}`">
+            <th
+              v-for="(day, dayIndex) in modelValue"
+              :key="day.id || `${day.date}-${dayIndex}`"
+              :class="{ 'is-day-selected': isDaySelected(dayIndex) }"
+            >
               <div class="schedule-board__day-head">
                 <strong>{{ day.dayName || `第 ${dayIndex + 1} 天` }}</strong>
                 <span class="schedule-board__day-date">{{ formatDayDate(day.date) }}</span>
                 <span>{{ boardStats.dayStats[dayIndex]?.percent || 0 }}% 已排</span>
+                <button
+                  v-if="!readonly"
+                  type="button"
+                  class="schedule-board__day-select"
+                  :class="{ 'is-active': isDaySelected(dayIndex) }"
+                  @click="toggleDaySelection(dayIndex)"
+                >
+                  {{ isDaySelected(dayIndex) ? '已选' : '选择' }}
+                </button>
               </div>
             </th>
           </tr>
@@ -644,7 +792,7 @@ const calendarColumns = computed(() => {
               v-for="(day, dayIndex) in modelValue"
               :key="`${day.id || day.date || dayIndex}-${shiftIndex}`"
               class="schedule-board__cell"
-              :class="{ 'is-filled': day.shifts?.[shiftIndex]?.staff || day.shifts?.[shiftIndex]?.staffName, 'has-warning': warningsForShift(day, day.shifts?.[shiftIndex]).length }"
+              :class="{ 'is-filled': day.shifts?.[shiftIndex]?.staff || day.shifts?.[shiftIndex]?.staffName, 'has-warning': warningsForShift(day, day.shifts?.[shiftIndex]).length, 'is-day-selected': isDaySelected(dayIndex) }"
               @dragover.prevent
               @drop.prevent="handleDrop(dayIndex, shiftIndex, $event)"
             >
@@ -653,7 +801,7 @@ const calendarColumns = computed(() => {
                   v-if="selectedStaff"
                   type="button"
                   class="schedule-board__assign-selected"
-                  :disabled="readonly"
+                  :disabled="readonly || !canAssignSelectedStaff(day.shifts[shiftIndex])"
                   @click="assignSelectedStaff(dayIndex, shiftIndex)"
                 >
                   填入 {{ selectedStaff.name }}
@@ -666,8 +814,13 @@ const calendarColumns = computed(() => {
                     @change="handleStaffSelect(dayIndex, shiftIndex, $event)"
                   >
                     <option value="">选择成员</option>
-                    <option v-for="person in staffOptions" :key="person.id || person.name" :value="person.id">
-                      {{ person.name }}
+                    <option
+                      v-for="person in staffOptions"
+                      :key="person.id || person.name"
+                      :value="person.id"
+                      :disabled="isStaffOptionDisabled(person, day.shifts[shiftIndex])"
+                    >
+                      {{ person.name }}{{ isStaffOptionDisabled(person, day.shifts[shiftIndex]) ? '（已满）' : '' }}
                     </option>
                   </select>
                   <input
@@ -738,7 +891,11 @@ const calendarColumns = computed(() => {
           <tr class="schedule-board__handover-row">
             <th class="schedule-board__sticky-col">交接备注</th>
             <th class="schedule-board__sticky-note-col"></th>
-            <td v-for="(day, dayIndex) in modelValue" :key="`handover-${day.id || day.date || dayIndex}`">
+            <td
+              v-for="(day, dayIndex) in modelValue"
+              :key="`handover-${day.id || day.date || dayIndex}`"
+              :class="{ 'is-day-selected': isDaySelected(dayIndex) }"
+            >
               <textarea
                 class="schedule-board__handover-input"
                 :value="day.handoverNotes"
@@ -786,6 +943,13 @@ const calendarColumns = computed(() => {
     radial-gradient(circle at 100% 0%, rgba(56, 189, 248, 0.08), transparent 30%),
     rgba(255, 255, 255, 0.92);
   box-shadow: 0 8px 18px rgba(15, 23, 42, 0.04);
+}
+
+.schedule-board__calendar-col.is-day-selected {
+  border-color: rgba(14, 203, 129, 0.56);
+  background:
+    linear-gradient(180deg, rgba(236, 253, 245, 0.9), rgba(255, 255, 255, 0.96));
+  box-shadow: inset 3px 0 0 #0ecb81, 0 10px 22px rgba(14, 203, 129, 0.12);
 }
 
 .schedule-board__calendar-head {
@@ -1205,6 +1369,20 @@ const calendarColumns = computed(() => {
   cursor: not-allowed;
 }
 
+.schedule-board__staff.is-full {
+  border-color: rgba(148, 163, 184, 0.26);
+  background: rgba(248, 250, 252, 0.8);
+  box-shadow: none;
+  color: rgba(30, 35, 41, 0.58);
+  opacity: 0.72;
+  transform: none;
+}
+
+.schedule-board__staff.is-full:hover {
+  border-color: rgba(148, 163, 184, 0.26);
+  transform: none;
+}
+
 .schedule-board__staff strong,
 .schedule-board__staff span,
 .schedule-board__staff em {
@@ -1227,6 +1405,18 @@ const calendarColumns = computed(() => {
   font-size: 11px;
   font-style: normal;
   font-weight: 800;
+}
+
+.schedule-board__staff.is-full em {
+  color: #64748b;
+}
+
+.schedule-board__staff-load {
+  color: #0f766e !important;
+}
+
+.schedule-board__staff.is-full .schedule-board__staff-load {
+  color: #64748b !important;
 }
 
 .schedule-board__warning-list {
@@ -1304,6 +1494,62 @@ const calendarColumns = computed(() => {
   box-shadow: 0 16px 34px rgba(15, 23, 42, 0.08);
 }
 
+.schedule-board__batchbar {
+  position: sticky;
+  top: 86px;
+  z-index: 6;
+  display: grid;
+  grid-template-columns: minmax(180px, 0.55fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(14, 203, 129, 0.3);
+  border-radius: 16px;
+  background:
+    linear-gradient(135deg, rgba(236, 253, 245, 0.98), rgba(248, 250, 252, 0.98));
+  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.07);
+}
+
+.schedule-board__batchbar div {
+  display: grid;
+  gap: 3px;
+}
+
+.schedule-board__batchbar span {
+  color: #047857;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.schedule-board__batchbar strong {
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.schedule-board__batchbar button {
+  min-height: 32px;
+  border-radius: 999px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 7px 12px;
+}
+
+.schedule-board__batchbar-clear {
+  border: 1px solid rgba(225, 29, 72, 0.22);
+  background: rgba(255, 241, 242, 0.92);
+  color: #be123c;
+}
+
+.schedule-board__batchbar-cancel {
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--text-secondary, #5e6673);
+}
+
 .schedule-board__quick-assign div {
   display: grid;
   gap: 2px;
@@ -1344,6 +1590,13 @@ const calendarColumns = computed(() => {
   min-height: 26px;
   margin-bottom: 5px;
   padding: 5px 7px;
+}
+
+.schedule-board__assign-selected:disabled {
+  cursor: not-allowed;
+  filter: grayscale(0.65);
+  opacity: 0.52;
+  transform: none;
 }
 
 .schedule-board__quick-assign button:hover,
@@ -1412,6 +1665,27 @@ const calendarColumns = computed(() => {
 .schedule-board__day-head {
   display: grid;
   gap: 7px;
+}
+
+.schedule-board__day-select {
+  width: fit-content;
+  min-height: 24px;
+  border: 1px solid rgba(14, 203, 129, 0.22);
+  border-radius: 999px;
+  background: rgba(236, 253, 245, 0.86);
+  color: #0f766e;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 9px;
+}
+
+.schedule-board__day-select.is-active {
+  border-color: rgba(14, 203, 129, 0.72);
+  background: #0ecb81;
+  color: #fff;
+  box-shadow: 0 6px 14px rgba(14, 203, 129, 0.18);
 }
 
 .schedule-board__day-head strong,
@@ -1532,6 +1806,12 @@ const calendarColumns = computed(() => {
   padding: 7px;
   background: rgba(255, 255, 255, 0.74);
   transition: background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.schedule-board__table th.is-day-selected,
+.schedule-board__table td.is-day-selected {
+  background: rgba(236, 253, 245, 0.74);
+  box-shadow: inset 3px 0 0 rgba(14, 203, 129, 0.72);
 }
 
 .schedule-board__cell:hover {
@@ -1675,6 +1955,7 @@ const calendarColumns = computed(() => {
   .schedule-board__insight,
   .schedule-board__visual-row,
   .schedule-board__toolbelt,
+  .schedule-board__batchbar,
   .schedule-board__quick-assign {
     grid-template-columns: 1fr;
   }
