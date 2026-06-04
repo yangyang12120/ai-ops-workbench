@@ -24,11 +24,16 @@ import { composeArticlePackage } from "./openai-article.mjs";
 import { topicTemplates } from "./topic-templates.mjs";
 import {
   createRunDir,
-  initLogin,
   publishArticle,
   writeRunMeta,
 } from "./wechat-publisher.mjs";
 import { crawlWechatOfficialAccount } from "./wechat-crawler.mjs";
+import {
+  clearWechatWebSession,
+  hasUsableWechatWebSession,
+  initWechatWebLogin,
+  readWechatWebSession,
+} from "./wechat-web-session.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -50,6 +55,7 @@ const uiPrefsByToken = new Map(); // token → { sceneId: string }
 // 注意：具体读写函数定义在 readUiPreferencesLegacy 之后
 const sessionDir = path.join(projectRoot, "sessions", "chrome-profile");
 const wechatSessionMarkerPath = path.join(sessionDir, "wechat-session.json");
+const wechatWebSessionPath = path.join(workspaceDir, "wechat-web-session.json");
 const geminiWebSessionDir = path.join(projectRoot, "sessions", "gemini-profile");
 const feishuShareSessionDir = path.join(projectRoot, "sessions", "feishu-share-profile");
 const feishuShareCookiePath = path.join(feishuShareSessionDir, "Default", "Cookies");
@@ -630,9 +636,9 @@ function attachWechatLoginPreviewUrls(task) {
   if (!task?.id) {
     return task;
   }
-  task.previewUrl = buildRunLogFileUrl(task.id, "login-page.png");
   task.qrcodePreviewUrl = buildRunLogFileUrl(task.id, "login-qrcode.png");
-  task.readyPreviewUrl = buildRunLogFileUrl(task.id, "login-success.png");
+  task.previewUrl = task.qrcodePreviewUrl;
+  task.readyPreviewUrl = null;
   return task;
 }
 
@@ -699,16 +705,20 @@ async function writeWechatSessionMarker(payload = {}) {
 
 async function clearWechatSessionMarker() {
   await fs.rm(wechatSessionMarkerPath, { force: true }).catch(() => {});
+  await clearWechatWebSession(wechatWebSessionPath);
 }
 
 async function getWechatSessionStatus() {
   const hasProfile = await fileExists(path.join(sessionDir, "Default", "Cookies"));
   const marker = await readJsonFile(wechatSessionMarkerPath);
-  const ready = Boolean(hasProfile && marker?.ok);
+  const webSession = await readWechatWebSession(wechatWebSessionPath);
+  const hasWebSession = hasUsableWechatWebSession(webSession);
+  const ready = Boolean(hasWebSession || (hasProfile && marker?.ok));
   return {
     hasProfile,
+    hasWebSession,
     ready,
-    savedAt: marker?.savedAt ?? null,
+    savedAt: webSession?.savedAt ?? marker?.savedAt ?? null,
     lastRunId: marker?.lastRunId ?? null,
   };
 }
@@ -1823,30 +1833,32 @@ async function handleWechatLoginRequest(req, res) {
     }
 
     const task = await startAutomation("login", async (runDir) => {
-      const { context, page, userDataDir, channel, headless } = await launchWechatContext({
-        userDataDir: sessionDir,
-        headless: false,
-      });
-
       const result = {
         command: "init-login",
         runDir,
-        sessionDir: userDataDir,
-        channel,
-        headless,
+        sessionDir,
+        loginMode: "wechat-web-api",
         ok: false,
-        previewUrl: buildRunLogFileUrl(runDir, "login-page.png"),
         qrcodePreviewUrl: buildRunLogFileUrl(runDir, "login-qrcode.png"),
-        readyPreviewUrl: buildRunLogFileUrl(runDir, "login-success.png"),
+        previewUrl: buildRunLogFileUrl(runDir, "login-qrcode.png"),
+        readyPreviewUrl: null,
       };
 
       try {
-        const login = await initLogin(page, runDir, 10 * 60 * 1000);
+        const login = await initWechatWebLogin({
+          runDir,
+          sessionPath: wechatWebSessionPath,
+          timeoutMs: 10 * 60 * 1000,
+        });
         result.ok = true;
-        result.login = login;
+        result.login = {
+          tokenCaptured: Boolean(login?.token),
+          savedAt: login?.savedAt,
+          cookieNames: login?.cookieNames ?? [],
+        };
         await writeWechatSessionMarker({
           lastRunId: path.basename(runDir),
-          savedBy: "login",
+          savedBy: "wechat-web-api",
           tokenCaptured: Boolean(login?.token),
         });
         await writeRunMeta(runDir, result);
@@ -1856,11 +1868,8 @@ async function handleWechatLoginRequest(req, res) {
           message: error instanceof Error ? error.message : String(error),
           stack: error instanceof Error ? error.stack : null,
         };
-        await page.screenshot({ path: path.join(runDir, "login-timeout.png"), fullPage: true }).catch(() => {});
         await writeRunMeta(runDir, result);
         throw error;
-      } finally {
-        await context.close();
       }
     });
 
@@ -1871,7 +1880,7 @@ async function handleWechatLoginRequest(req, res) {
       previewUrl: task.previewUrl,
       qrcodePreviewUrl: task.qrcodePreviewUrl,
       readyPreviewUrl: task.readyPreviewUrl,
-      message: "WeChat login task started. Scan the QR code in the opened browser or preview image.",
+      message: "WeChat login task started. Scan the QR code in the preview image.",
     });
   } catch (error) {
     res.status(error.statusCode ?? 500).json({ ok: false, error: error.message });
@@ -1925,10 +1934,24 @@ app.post("/api/gemini-web-login", async (req, res) => {
 app.post("/api/v1/wechat/crawl", async (req, res) => {
   try {
     const task = await runAutomation("wechat-crawl", async (runDir) => {
-      const { context, page, userDataDir, channel, headless } = await launchWechatContext({
-        userDataDir: sessionDir,
-        headless: true,
-      });
+      const webSession = await readWechatWebSession(wechatWebSessionPath);
+      let context = null;
+      let page = null;
+      let userDataDir = sessionDir;
+      let channel = "wechat-web-api";
+      let headless = true;
+
+      if (!hasUsableWechatWebSession(webSession)) {
+        const launched = await launchWechatContext({
+          userDataDir: sessionDir,
+          headless: true,
+        });
+        context = launched.context;
+        page = launched.page;
+        userDataDir = launched.userDataDir;
+        channel = launched.channel;
+        headless = launched.headless;
+      }
 
       const result = {
         command: "wechat-crawl",
@@ -1936,12 +1959,14 @@ app.post("/api/v1/wechat/crawl", async (req, res) => {
         sessionDir: userDataDir,
         channel,
         headless,
+        loginMode: hasUsableWechatWebSession(webSession) ? "wechat-web-api" : "playwright-profile",
         ok: false,
         keyword: ensureString(req.body?.keyword),
       };
 
       try {
         const crawl = await crawlWechatOfficialAccount(page, runDir, {
+          webSession: hasUsableWechatWebSession(webSession) ? webSession : null,
           keyword: req.body?.keyword,
           selectedFakeid: req.body?.selectedFakeid,
           accountLimit: req.body?.accountLimit,
@@ -1978,7 +2003,7 @@ app.post("/api/v1/wechat/crawl", async (req, res) => {
         await writeRunMeta(runDir, result);
         throw error;
       } finally {
-        await context.close().catch(() => {});
+        await context?.close().catch(() => {});
       }
     });
 

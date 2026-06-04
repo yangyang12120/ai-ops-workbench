@@ -1,4 +1,5 @@
 import { ensureLoggedIn } from "./wechat-publisher.mjs";
+import { mpRequest } from "./wechat-web-session.mjs";
 
 const MP_HOME_URL = "https://mp.weixin.qq.com/";
 const SEARCH_BIZ_URL = "https://mp.weixin.qq.com/cgi-bin/searchbiz";
@@ -96,6 +97,24 @@ async function fetchWechatJson(page, url) {
   }
 
   return parsed;
+}
+
+async function fetchWechatJsonWithWebSession(session, url) {
+  if (!session?.cookieHeader) {
+    throw new Error("WeChat web session is missing cookies");
+  }
+
+  const { data } = await mpRequest({
+    endpoint: url,
+    cookie: session.cookieHeader,
+    parseJson: true,
+  });
+
+  if (data?.base_resp?.ret && data.base_resp.ret !== 0) {
+    throw new Error(data.base_resp.err_msg || data.base_resp.errmsg || "WeChat request was rejected");
+  }
+
+  return data;
 }
 
 function normalizeAccount(item = {}) {
@@ -201,6 +220,28 @@ async function searchOfficialAccounts(page, token, keyword, accountLimit) {
   return list.map(normalizeAccount).filter((item) => item.fakeid && (item.nickname || item.alias));
 }
 
+async function searchOfficialAccountsWithWebSession(session, keyword, accountLimit) {
+  const url = new URL(SEARCH_BIZ_URL);
+  url.searchParams.set("action", "search_biz");
+  url.searchParams.set("token", session.token);
+  url.searchParams.set("lang", "zh_CN");
+  url.searchParams.set("f", "json");
+  url.searchParams.set("ajax", "1");
+  url.searchParams.set("query", keyword);
+  url.searchParams.set("begin", "0");
+  url.searchParams.set("count", String(accountLimit));
+  url.searchParams.set("random", String(Math.random()));
+
+  const data = await fetchWechatJsonWithWebSession(session, url.toString());
+  const list = Array.isArray(data?.list)
+    ? data.list
+    : Array.isArray(data?.biz_list)
+      ? data.biz_list
+      : [];
+
+  return list.map(normalizeAccount).filter((item) => item.fakeid && (item.nickname || item.alias));
+}
+
 async function listOfficialAccountArticles(page, token, fakeid, articleLimit, includeContent) {
   const modernArticles = await listOfficialAccountArticlesByPublishApi(page, token, fakeid, articleLimit, includeContent)
     .catch(() => null);
@@ -209,6 +250,16 @@ async function listOfficialAccountArticles(page, token, fakeid, articleLimit, in
   }
 
   return listOfficialAccountArticlesByLegacyApi(page, token, fakeid, articleLimit, includeContent);
+}
+
+async function listOfficialAccountArticlesWithWebSession(session, fakeid, articleLimit, includeContent) {
+  const modernArticles = await listOfficialAccountArticlesByPublishApiWithWebSession(session, fakeid, articleLimit, includeContent)
+    .catch(() => null);
+  if (modernArticles?.length) {
+    return modernArticles;
+  }
+
+  return listOfficialAccountArticlesByLegacyApiWithWebSession(session, fakeid, articleLimit, includeContent);
 }
 
 async function listOfficialAccountArticlesByPublishApi(page, token, fakeid, articleLimit, includeContent) {
@@ -228,6 +279,29 @@ async function listOfficialAccountArticlesByPublishApi(page, token, fakeid, arti
   url.searchParams.set("ajax", "1");
 
   const data = await fetchWechatJson(page, url.toString());
+  const articles = normalizePublishedArticleCandidates(data, includeContent).slice(0, articleLimit);
+  if (!includeContent || !articles.length) return articles;
+
+  return hydrateArticleBodies(articles);
+}
+
+async function listOfficialAccountArticlesByPublishApiWithWebSession(session, fakeid, articleLimit, includeContent) {
+  const url = new URL(APPMSG_PUBLISH_URL);
+  url.searchParams.set("sub", "list");
+  url.searchParams.set("search_field", "null");
+  url.searchParams.set("begin", "0");
+  url.searchParams.set("count", String(articleLimit));
+  url.searchParams.set("query", "");
+  url.searchParams.set("fakeid", fakeid);
+  url.searchParams.set("type", "101_1");
+  url.searchParams.set("free_publish_type", "1");
+  url.searchParams.set("sub_action", "list_ex");
+  url.searchParams.set("token", session.token);
+  url.searchParams.set("lang", "zh_CN");
+  url.searchParams.set("f", "json");
+  url.searchParams.set("ajax", "1");
+
+  const data = await fetchWechatJsonWithWebSession(session, url.toString());
   const articles = normalizePublishedArticleCandidates(data, includeContent).slice(0, articleLimit);
   if (!includeContent || !articles.length) return articles;
 
@@ -261,6 +335,33 @@ async function listOfficialAccountArticlesByLegacyApi(page, token, fakeid, artic
   return hydrateArticleBodies(articles);
 }
 
+async function listOfficialAccountArticlesByLegacyApiWithWebSession(session, fakeid, articleLimit, includeContent) {
+  const url = new URL(LIST_APPMSG_URL);
+  url.searchParams.set("action", "list_ex");
+  url.searchParams.set("token", session.token);
+  url.searchParams.set("lang", "zh_CN");
+  url.searchParams.set("f", "json");
+  url.searchParams.set("ajax", "1");
+  url.searchParams.set("begin", "0");
+  url.searchParams.set("count", String(articleLimit));
+  url.searchParams.set("query", "");
+  url.searchParams.set("type", "9");
+  url.searchParams.set("fakeid", fakeid);
+  url.searchParams.set("random", String(Math.random()));
+
+  const data = await fetchWechatJsonWithWebSession(session, url.toString());
+  const list = Array.isArray(data?.app_msg_list)
+    ? data.app_msg_list
+    : Array.isArray(data?.list)
+      ? data.list
+      : [];
+
+  const articles = list.map((item) => normalizeArticle(item, includeContent)).filter((item) => item.title && item.url);
+  if (!includeContent || !articles.length) return articles;
+
+  return hydrateArticleBodies(articles);
+}
+
 async function hydrateArticleBodies(articles) {
   const limit = Math.min(articles.length, 5);
   for (let index = 0; index < limit; index += 1) {
@@ -280,6 +381,34 @@ async function hydrateArticleBodies(articles) {
 }
 
 export async function crawlWechatOfficialAccount(page, runDir, options = {}) {
+  const webSession = options.webSession;
+  if (webSession?.token && webSession?.cookieHeader) {
+    const keyword = String(options.keyword ?? "").trim();
+    if (!keyword) throw new Error("Keyword is required");
+
+    const accountLimit = clampNumber(options.accountLimit, 1, 20, 6);
+    const articleLimit = clampNumber(options.articleLimit, 1, 20, 10);
+    const includeContent = Boolean(options.includeContent);
+    const selectedFakeid = String(options.selectedFakeid ?? "").trim();
+
+    const accounts = await searchOfficialAccountsWithWebSession(webSession, keyword, accountLimit);
+    const selectedAccount = accounts.find((item) => item.fakeid === selectedFakeid) ?? accounts[0] ?? null;
+    const articles = selectedAccount
+      ? await listOfficialAccountArticlesWithWebSession(webSession, selectedAccount.fakeid, articleLimit, includeContent)
+      : [];
+
+    return {
+      keyword,
+      accountLimit,
+      articleLimit,
+      includeContent,
+      accounts,
+      selectedFakeid: selectedAccount?.fakeid ?? "",
+      selectedAccount,
+      articles,
+    };
+  }
+
   await page.goto(MP_HOME_URL, { waitUntil: "domcontentloaded" }).catch(() => {});
   const token = await ensureLoggedIn(page, runDir);
   const keyword = String(options.keyword ?? "").trim();
