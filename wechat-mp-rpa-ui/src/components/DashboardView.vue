@@ -65,6 +65,7 @@ const scheduleStats = computed(() => {
   const planned = items.length - published
   const readiness = store.publishScheduleReadiness
   const review = store.publishReviewSummary
+  const reuseCandidates = store.publishReuseCandidates
   return {
     items,
     preview: items.slice(0, 4),
@@ -72,6 +73,7 @@ const scheduleStats = computed(() => {
     planned,
     readiness,
     review,
+    reuseCandidates,
     next: store.nextPublishScheduleItem,
   }
 })
@@ -334,6 +336,19 @@ function handleVisualSlot(slot) {
         <article>
           <span>最佳内容</span>
           <strong>{{ scheduleStats.review.best?.title || '等待发布后复盘' }}</strong>
+        </article>
+      </div>
+      <div v-if="scheduleStats.reuseCandidates.length" class="dashboard__reuse-candidates">
+        <div class="dashboard__reuse-head">
+          <strong>复用候选</strong>
+          <span>把表现好的内容回流成下一轮选题</span>
+        </div>
+        <article v-for="item in scheduleStats.reuseCandidates.slice(0, 3)" :key="item.id">
+          <div>
+            <span>{{ item.platform }} · {{ item.reviewScore }}/100</span>
+            <strong>{{ item.title }}</strong>
+          </div>
+          <button type="button" @click="ws.setPage('pipeline')">去回流</button>
         </article>
       </div>
     </GlassCard>
@@ -795,6 +810,74 @@ function handleVisualSlot(slot) {
   white-space: nowrap;
 }
 
+.dashboard__reuse-candidates {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid rgba(20, 184, 166, 0.14);
+  border-radius: 20px;
+  background: rgba(240, 253, 250, 0.72);
+}
+
+.dashboard__reuse-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dashboard__reuse-head strong {
+  color: #0f766e;
+  font-size: 13px;
+  font-weight: 950;
+}
+
+.dashboard__reuse-head span {
+  color: rgba(15, 118, 110, 0.68);
+  font-size: 11px;
+  font-weight: 850;
+}
+
+.dashboard__reuse-candidates article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.dashboard__reuse-candidates article span {
+  display: block;
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.dashboard__reuse-candidates article strong {
+  display: block;
+  margin-top: 3px;
+  overflow: hidden;
+  color: #111827;
+  font-size: 13px;
+  font-weight: 950;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard__reuse-candidates button {
+  padding: 6px 10px;
+  border: 1px solid rgba(20, 184, 166, 0.22);
+  border-radius: 999px;
+  background: rgba(240, 253, 250, 0.92);
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 950;
+}
+
 .dashboard__schedule-list em {
   width: max-content;
   margin-top: 12px;
@@ -1067,7 +1150,9 @@ function handleVisualSlot(slot) {
   .dashboard__hero,
   .dashboard__section-head,
   .dashboard__runs article,
-  .dashboard__visual-head {
+  .dashboard__visual-head,
+  .dashboard__reuse-head,
+  .dashboard__reuse-candidates article {
     display: grid;
   }
 

@@ -223,6 +223,8 @@
                 <button type="button" @click="copyScheduleItem(item)">复制</button>
                 <button type="button" @click="copyPublishPackage(item)">复制发布包</button>
                 <button type="button" @click="copyReviewBrief(item)">复制复盘</button>
+                <button type="button" @click="backflowScheduleItem(item)">回流素材</button>
+                <button type="button" @click="backflowScheduleItem(item, true)">生成复用 Brief</button>
                 <button
                   type="button"
                   @click="store.updatePublishScheduleItem(item.id, { status: item.status === 'published' ? 'planned' : 'published' })"
@@ -1838,6 +1840,23 @@ async function copyReviewBrief(item) {
     composeMessage.value = '复制复盘失败，请手动选中内容'
     composeError.value = true
   }
+}
+
+function backflowScheduleItem(item, applyToCompose = false) {
+  const material = store.backflowScheduleItemToMaterial(item, { applyToCompose })
+  if (!material) {
+    composeMessage.value = '回流失败，请先确认排期内容'
+    composeError.value = true
+    return
+  }
+  if (applyToCompose) {
+    selectContentType(contentTypes.find(type => type.id === 'hot-commentary'))
+    composeMessage.value = '已回流为复用 Brief，可继续生成下一轮内容'
+    scrollToComposeStudio()
+  } else {
+    composeMessage.value = '已回流到热点素材箱'
+  }
+  composeError.value = false
 }
 
 function selectContentType(type) {

@@ -251,6 +251,15 @@ export const useAppStore = defineStore('app', () => {
       reviewRate: published.length ? Math.round((reviewed.length / published.length) * 100) : 0,
     }
   })
+  const publishReuseCandidates = computed(() =>
+    publishSchedule.value
+      .filter(item => item.status === 'published')
+      .map(item => ({ item, score: getScheduleReviewScore(item) }))
+      .filter(({ item, score }) => item.reuseAction && item.reuseAction !== 'archive' || score.score >= 60)
+      .sort((a, b) => b.score.score - a.score.score)
+      .slice(0, 6)
+      .map(({ item, score }) => ({ ...item, reviewScore: score.score, engagementRate: score.engagementRate }))
+  )
 
   const sessionStatus = computed(() => serverState.value?.wechatSession ?? '未准备')
   const browserChannel = computed(() => serverState.value?.browserChannel ?? '-')
@@ -423,6 +432,30 @@ export const useAppStore = defineStore('app', () => {
     saveCreatorWorkflow()
   }
 
+  function backflowScheduleItemToMaterial(item, { applyToCompose = false } = {}) {
+    if (!item) return null
+    const score = getScheduleReviewScore(item)
+    const material = addHotMaterial({
+      title: `复用：${item.title}`,
+      source: `${item.platform} · ${item.status === 'published' ? '已发布' : '排期内容'}`,
+      rawText: [
+        `原平台：${item.platform}`,
+        `原标题：${item.title}`,
+        `阅读：${score.views}，互动率：${score.engagementRate}%`,
+        item.reuseAction ? `复用判断：${item.reuseAction}` : '',
+        item.reviewNote ? `复盘备注：${item.reviewNote}` : '',
+        '',
+        item.body,
+      ].filter(Boolean).join('\n'),
+      tags: ['发布复盘', item.platform, item.reuseAction].filter(Boolean),
+      status: 'reuse',
+    })
+    if (material && applyToCompose) {
+      applyHotMaterialToCompose(material)
+    }
+    return material
+  }
+
   function setPlatformDrafts(drafts) {
     platformDrafts.value = Array.isArray(drafts) ? drafts.slice(0, 12) : []
     saveCreatorWorkflow()
@@ -486,7 +519,8 @@ export const useAppStore = defineStore('app', () => {
     batchQueue, batchRunning, batchStopRequested, batchSequence,
     composeForm, publishForm, gptImagePrompt, packageResult,
     hotMaterials, activeHotMaterialId, activeHotMaterial, platformDrafts,
-    publishSchedule, publishScheduleSorted, publishScheduleReadiness, publishReviewSummary, nextPublishScheduleItem,
+    publishSchedule, publishScheduleSorted, publishScheduleReadiness,
+    publishReviewSummary, publishReuseCandidates, nextPublishScheduleItem,
     publishCheckItems: PUBLISH_CHECK_ITEMS,
     history,
     activeTask, isRunning, sessionStatus, browserChannel,
@@ -497,7 +531,8 @@ export const useAppStore = defineStore('app', () => {
     loadSettings, saveSettings, fetchState, startPolling, stopPolling,
     fetchTemplates, fetchHistory, taskStatusLabel, taskLabelText,
     loadCreatorWorkflow, saveCreatorWorkflow,
-    addHotMaterial, removeHotMaterial, selectHotMaterial, applyHotMaterialToCompose, setPlatformDrafts,
+    addHotMaterial, removeHotMaterial, selectHotMaterial,
+    applyHotMaterialToCompose, backflowScheduleItemToMaterial, setPlatformDrafts,
     addPublishScheduleItem, addPlatformDraftToSchedule,
     updatePublishScheduleItem, updatePublishScheduleCheck, updatePublishScheduleMetric, removePublishScheduleItem,
     getPublishChecklistProgress, getScheduleReviewScore,
