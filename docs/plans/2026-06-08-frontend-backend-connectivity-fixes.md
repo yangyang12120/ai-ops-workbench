@@ -381,3 +381,29 @@ Then verify from this workstation:
 Invoke-WebRequest -UseBasicParsing https://www.xiaoyingying.top/api/state | Select-Object StatusCode,Content
 Invoke-WebRequest -UseBasicParsing https://www.xiaoyingying.top/api/codx/health | Select-Object StatusCode,Content
 ```
+
+Backend Codx health deployment completed on 2026-06-08:
+
+- Located production instance through Tencent Cloud Lighthouse:
+  - Instance: `lhins-bem6gpce`
+  - Region: `ap-shanghai`
+  - Public IP: `YOUR_SERVER_IP`
+  - OS: Windows Server 2022
+- Confirmed Tencent Cloud Automation Tools/TAT agent was online.
+- Because `C:\www\shared` was 32 commits behind and had server-local uncommitted changes, avoided a full `git pull`.
+- Applied a minimal backed-up patch to:
+  - `C:\www\wechat-mp-rpa\backend\server.mjs`
+  - `C:\www\shared\backend\server.mjs`
+- Backup suffix: `.codx-health-bak-<yyyyMMdd-HHmmss>`
+- Verified `node --check C:\www\wechat-mp-rpa\backend\server.mjs`.
+- Restarted PM2 process `xiaoyingying-api`; new PID observed as `12984`, status `online`.
+- Verified from workstation:
+  - `https://www.xiaoyingying.top/api/state` returned HTTP 200.
+  - `http://YOUR_SERVER_IP:3088/api/state` returned HTTP 200.
+  - Authenticated `https://www.xiaoyingying.top/api/codx/health` returned HTTP 503 with `{"ok":false,"data":{"ok":false,"configured":true,"error":"fetch failed"}}`.
+- Server-side probe confirmed `127.0.0.1:3001` is not listening, so Codx upstream is not running on the production server.
+
+Current Codx result:
+
+- Frontend/backend route is now wired and no longer 404s.
+- The remaining broken function is the Codx upstream service itself, expected at `CODX_BASE_URL` default `http://127.0.0.1:3001`.
