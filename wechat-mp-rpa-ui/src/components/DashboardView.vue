@@ -60,6 +60,7 @@ const workflowStats = computed(() => {
 })
 const workflowProgress = computed(() => Math.round((workflowStats.value.readyCount / workflowStats.value.total) * 100))
 const nextActionQueue = computed(() => store.creatorNextActions.slice(0, 3))
+const recentActionLogs = computed(() => store.creatorActionLogs.slice(0, 3))
 const scheduleStats = computed(() => {
   const items = store.publishScheduleSorted
   const published = items.filter(item => item.status === 'published').length
@@ -299,6 +300,19 @@ function handleVisualSlot(slot) {
             <p>{{ action.detail }}</p>
           </div>
           <button type="button" @click="openNextAction(action)">{{ action.actionLabel }}</button>
+        </article>
+      </div>
+      <div v-if="recentActionLogs.length" class="dashboard__action-log">
+        <div class="dashboard__action-log-head">
+          <strong>最近行动结果</strong>
+          <button type="button" @click="store.clearCreatorActionLogs()">清空</button>
+        </div>
+        <article v-for="log in recentActionLogs" :key="log.id">
+          <span>{{ log.stage }}</span>
+          <div>
+            <strong>{{ log.title }}</strong>
+            <p>{{ log.detail }}</p>
+          </div>
         </article>
       </div>
       <div class="dashboard__workflow-actions">
@@ -797,6 +811,73 @@ function handleVisualSlot(slot) {
   font-size: 12px;
   font-weight: 950;
   box-shadow: 0 12px 24px rgba(20, 184, 166, 0.18);
+}
+
+.dashboard__action-log {
+  display: grid;
+  gap: 9px;
+  margin-top: 12px;
+  padding: 13px;
+  border: 1px solid rgba(34, 197, 94, 0.18);
+  border-radius: 20px;
+  background: rgba(240, 253, 244, 0.74);
+}
+
+.dashboard__action-log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dashboard__action-log-head strong {
+  color: #14532d;
+  font-size: 13px;
+  font-weight: 950;
+}
+
+.dashboard__action-log-head button {
+  padding: 5px 9px;
+  border: 1px solid rgba(34, 197, 94, 0.18);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  color: #15803d;
+  font-size: 11px;
+  font-weight: 950;
+}
+
+.dashboard__action-log article {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.dashboard__action-log article span {
+  width: max-content;
+  height: max-content;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: rgba(34, 197, 94, 0.12);
+  color: #15803d;
+  font-size: 11px;
+  font-weight: 950;
+}
+
+.dashboard__action-log article strong {
+  display: block;
+  color: #111827;
+  font-size: 13px;
+  font-weight: 950;
+}
+
+.dashboard__action-log article p {
+  margin-top: 3px;
+  color: rgba(71, 85, 105, 0.74);
+  font-size: 12px;
+  font-weight: 800;
 }
 
 .dashboard__workflow-actions {

@@ -24,6 +24,17 @@ function normalizeHotMaterial(input = {}) {
   }
 }
 
+function normalizeCreatorActionLog(input = {}) {
+  return {
+    id: input.id || createWorkflowId('action'),
+    stage: String(input.stage || '动作').trim(),
+    title: String(input.title || '已执行工作流动作').trim(),
+    detail: String(input.detail || '').trim(),
+    status: input.status || 'done',
+    createdAt: input.createdAt || new Date().toISOString(),
+  }
+}
+
 const PLATFORM_PUBLISH_SLOTS = {
   '公众号摘要': { days: 1, hour: 20, minute: 30 },
   '视频号口播': { days: 2, hour: 12, minute: 20 },
@@ -284,6 +295,7 @@ export const useAppStore = defineStore('app', () => {
   const activeHotMaterialId = ref('')
   const platformDrafts = ref([])
   const publishSchedule = ref([])
+  const creatorActionLogs = ref([])
   const pendingCreatorAction = ref(null)
 
   const activeTask = computed(() => serverState.value?.activeTask ?? serverState.value?.task ?? null)
@@ -610,11 +622,15 @@ export const useAppStore = defineStore('app', () => {
       publishSchedule.value = Array.isArray(saved.publishSchedule)
         ? saved.publishSchedule.map(normalizePublishScheduleItem).slice(0, 40)
         : []
+      creatorActionLogs.value = Array.isArray(saved.creatorActionLogs)
+        ? saved.creatorActionLogs.map(normalizeCreatorActionLog).slice(0, 20)
+        : []
     } catch {
       hotMaterials.value = []
       activeHotMaterialId.value = ''
       platformDrafts.value = []
       publishSchedule.value = []
+      creatorActionLogs.value = []
     }
   }
 
@@ -625,6 +641,7 @@ export const useAppStore = defineStore('app', () => {
         activeHotMaterialId: activeHotMaterialId.value,
         platformDrafts: platformDrafts.value,
         publishSchedule: publishSchedule.value,
+        creatorActionLogs: creatorActionLogs.value,
       }))
     } catch { /* ignore */ }
   }
@@ -633,6 +650,10 @@ export const useAppStore = defineStore('app', () => {
     pendingCreatorAction.value = action
       ? {
           key: action.key,
+          stage: action.stage,
+          title: action.title,
+          detail: action.detail,
+          actionLabel: action.actionLabel,
           payload: action.payload || {},
           queuedAt: new Date().toISOString(),
         }
@@ -643,6 +664,19 @@ export const useAppStore = defineStore('app', () => {
     const action = pendingCreatorAction.value
     pendingCreatorAction.value = null
     return action
+  }
+
+  function addCreatorActionLog(input) {
+    const log = normalizeCreatorActionLog(input)
+    creatorActionLogs.value.unshift(log)
+    creatorActionLogs.value = creatorActionLogs.value.slice(0, 20)
+    saveCreatorWorkflow()
+    return log
+  }
+
+  function clearCreatorActionLogs() {
+    creatorActionLogs.value = []
+    saveCreatorWorkflow()
   }
 
   function addHotMaterial(input) {
@@ -813,7 +847,7 @@ export const useAppStore = defineStore('app', () => {
     batchQueue, batchRunning, batchStopRequested, batchSequence,
     composeForm, publishForm, gptImagePrompt, packageResult,
     hotMaterials, activeHotMaterialId, activeHotMaterial, platformDrafts,
-    publishSchedule, publishScheduleSorted, publishScheduleReadiness,
+    publishSchedule, publishScheduleSorted, publishScheduleReadiness, creatorActionLogs,
     publishReviewSummary, publishReuseCandidates, contentPillarCoverage, contentPillarGaps, creatorNextActions,
     pendingCreatorAction, nextPublishScheduleItem,
     publishCheckItems: PUBLISH_CHECK_ITEMS,
@@ -828,6 +862,7 @@ export const useAppStore = defineStore('app', () => {
     fetchTemplates, fetchHistory, taskStatusLabel, taskLabelText,
     loadCreatorWorkflow, saveCreatorWorkflow,
     queueCreatorAction, consumeQueuedCreatorAction,
+    addCreatorActionLog, clearCreatorActionLogs,
     addHotMaterial, removeHotMaterial, selectHotMaterial,
     applyHotMaterialToCompose, backflowScheduleItemToMaterial, addPillarGapMaterial, setPlatformDrafts,
     addPublishScheduleItem, addPlatformDraftToSchedule,

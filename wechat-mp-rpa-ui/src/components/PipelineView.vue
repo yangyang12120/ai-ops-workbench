@@ -67,6 +67,26 @@
           </div>
         </div>
 
+        <div v-if="recentActionLogs.length" class="action-log-card">
+          <div class="action-log-card__head">
+            <div>
+              <strong>今日行动结果</strong>
+              <span>记录从执行队列触发的动作，方便团队接手继续做</span>
+            </div>
+            <button type="button" @click="store.clearCreatorActionLogs()">清空记录</button>
+          </div>
+          <div class="action-log-list">
+            <article v-for="log in recentActionLogs" :key="log.id">
+              <span>{{ log.stage }}</span>
+              <div>
+                <strong>{{ log.title }}</strong>
+                <p>{{ log.detail }}</p>
+              </div>
+              <em>{{ formatTime(log.createdAt) }}</em>
+            </article>
+          </div>
+        </div>
+
         <div class="creator-flow-grid">
           <section class="creator-flow-panel">
             <div class="creator-flow-panel__title">
@@ -844,6 +864,7 @@ const followupError = ref(false)
 
 const statusMap = { pending: '待处理', running: '进行中', done: '已完成', failed: '失败' }
 const nextActionList = computed(() => store.creatorNextActions)
+const recentActionLogs = computed(() => store.creatorActionLogs.slice(0, 5))
 const visualAspectOptions = [
   { value: '9:16', label: '9:16 公众号封面' },
   { value: '1:1', label: '1:1 社交卡片' },
@@ -1834,6 +1855,15 @@ function scrollToPublishSchedule() {
   document.querySelector('.publish-schedule-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
+function recordActionResult(action, detail) {
+  const fallback = nextActionList.value.find(item => item.key === action.key)
+  store.addCreatorActionLog({
+    stage: action.stage || fallback?.stage,
+    title: action.title || fallback?.title,
+    detail: detail || composeMessage.value || action.detail || fallback?.detail,
+  })
+}
+
 function runNextAction(action) {
   if (!action) return
 
@@ -1841,12 +1871,14 @@ function runNextAction(action) {
     scrollToCreatorWorkflow()
     composeMessage.value = '先把热点、链接或评论区观点放进素材箱'
     composeError.value = false
+    recordActionResult(action, '已定位到热点素材箱，等待补充素材')
     return
   }
 
   if (action.key === 'generate-brief') {
     if (action.payload?.materialId) store.selectHotMaterial(action.payload.materialId)
     applyActiveMaterial()
+    recordActionResult(action, '已把当前素材提炼为选题 Brief')
     return
   }
 
@@ -1854,11 +1886,13 @@ function runNextAction(action) {
     scrollToComposeStudio()
     composeMessage.value = 'Brief 已就绪，可以在选题策划台生成主稿'
     composeError.value = false
+    recordActionResult(action, '已定位到选题策划台，等待生成主稿')
     return
   }
 
   if (action.key === 'split-platforms') {
     generatePlatformDrafts()
+    recordActionResult(action, '已拆成公众号、视频号、小红书和朋友圈版本')
     return
   }
 
@@ -1872,6 +1906,7 @@ function runNextAction(action) {
       : '平台稿已经在排期里了'
     composeError.value = false
     scrollToPublishSchedule()
+    recordActionResult(action, composeMessage.value)
     return
   }
 
@@ -1881,12 +1916,14 @@ function runNextAction(action) {
       ? '请在排期卡片里补齐发布前检查'
       : '请在发布后复盘区录入阅读、互动和备注'
     composeError.value = false
+    recordActionResult(action, '已定位到发布排期卡片，等待人工补齐')
     return
   }
 
   if (action.key === 'reuse-candidate') {
     const item = store.publishSchedule.find(entry => entry.id === action.payload?.scheduleId)
     backflowScheduleItem(item, true)
+    if (item) recordActionResult(action, '已回流为复用 Brief，可继续生成下一轮内容')
     return
   }
 
@@ -1898,6 +1935,7 @@ function runNextAction(action) {
       return
     }
     createPillarGapMaterial(gap, true)
+    recordActionResult(action, `已生成${gap.label}补位 Brief`)
     return
   }
 
@@ -3516,6 +3554,96 @@ function isRunSuccess(run) {
   box-shadow: 0 12px 24px rgba(20, 184, 166, 0.18);
 }
 
+.action-log-card {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 20px;
+  padding: 16px;
+  border: 1px solid rgba(34, 197, 94, 0.18);
+  border-radius: 24px;
+  background:
+    radial-gradient(circle at 8% 0%, rgba(34, 197, 94, 0.14), transparent 32%),
+    rgba(240, 253, 244, 0.82);
+}
+
+.action-log-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.action-log-card__head strong {
+  color: #14532d;
+  font-size: 16px;
+  font-weight: 950;
+}
+
+.action-log-card__head span {
+  display: block;
+  margin-top: 4px;
+  color: rgba(71, 85, 105, 0.76);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.action-log-card__head button {
+  padding: 7px 11px;
+  border: 1px solid rgba(34, 197, 94, 0.22);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.78);
+  color: #15803d;
+  font-size: 12px;
+  font-weight: 950;
+}
+
+.action-log-list {
+  display: grid;
+  gap: 9px;
+}
+
+.action-log-list article {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 11px;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.action-log-list span {
+  padding: 6px 9px;
+  border-radius: 999px;
+  background: rgba(34, 197, 94, 0.12);
+  color: #15803d;
+  font-size: 11px;
+  font-weight: 950;
+}
+
+.action-log-list strong {
+  color: #111827;
+  font-size: 14px;
+  font-weight: 950;
+}
+
+.action-log-list p {
+  margin-top: 4px;
+  color: rgba(71, 85, 105, 0.76);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.45;
+}
+
+.action-log-list em {
+  color: rgba(71, 85, 105, 0.62);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 850;
+  white-space: nowrap;
+}
+
 .pillar-gap-card__head {
   display: flex;
   align-items: center;
@@ -3611,18 +3739,22 @@ function isRunSuccess(run) {
 
 @media (max-width: 760px) {
   .next-action-card__head,
+  .action-log-card__head,
   .pillar-gap-card__head,
   .next-action-list article,
+  .action-log-list article,
   .pillar-gap-list article {
     grid-template-columns: 1fr;
   }
 
   .next-action-card__head,
+  .action-log-card__head,
   .pillar-gap-card__head {
     align-items: flex-start;
   }
 
   .next-action-list article,
+  .action-log-list article,
   .pillar-gap-list article {
     display: grid;
   }
