@@ -119,8 +119,50 @@
             <span>{{ draft.platform }}</span>
             <strong>{{ draft.title }}</strong>
             <p>{{ draft.body }}</p>
-            <button type="button" @click="copyPlatformDraft(draft)">复制</button>
+            <div class="platform-draft-actions">
+              <button type="button" @click="copyPlatformDraft(draft)">复制</button>
+              <button type="button" @click="schedulePlatformDraft(draft)">加入排期</button>
+            </div>
           </article>
+        </div>
+
+        <div class="publish-schedule-card">
+          <div class="publish-schedule-card__head">
+            <div>
+              <strong>发布排期</strong>
+              <span>把平台稿先排进队列，再人工复制到对应平台发布</span>
+            </div>
+            <em>{{ store.publishSchedule.length }} 个内容</em>
+          </div>
+          <div v-if="publishSchedulePreview.length" class="publish-schedule-list">
+            <article
+              v-for="item in publishSchedulePreview"
+              :key="item.id"
+              :class="`is-${item.status}`"
+            >
+              <div>
+                <span>{{ item.platform }} · {{ formatTime(item.plannedFor) }}</span>
+                <strong>{{ item.title }}</strong>
+                <p>{{ item.body }}</p>
+              </div>
+              <div class="publish-schedule-actions">
+                <button type="button" @click="copyScheduleItem(item)">复制</button>
+                <button
+                  type="button"
+                  @click="store.updatePublishScheduleItem(item.id, { status: item.status === 'published' ? 'planned' : 'published' })"
+                >
+                  {{ item.status === 'published' ? '回到待发' : '标记发布' }}
+                </button>
+                <button type="button" @click="store.removePublishScheduleItem(item.id)">移除</button>
+              </div>
+            </article>
+          </div>
+          <EmptyState
+            v-else
+            compact
+            title="还没有发布排期"
+            description="先拆成多平台文案，再把合适版本加入排期。"
+          />
         </div>
       </GlassCard>
 
@@ -802,6 +844,7 @@ const canCompose = computed(() =>
 const canSplitPlatforms = computed(() =>
   Boolean(store.publishForm.content?.trim() || store.composeForm.theme?.trim() || store.activeHotMaterial?.rawText)
 )
+const publishSchedulePreview = computed(() => store.publishScheduleSorted.slice(0, 6))
 const briefChecklist = computed(() => [
   { label: '主题已确定', ready: Boolean(store.composeForm.theme?.trim()) },
   { label: '受众已填写', ready: Boolean(store.composeForm.audience?.trim()) },
@@ -1634,6 +1677,25 @@ async function copyPlatformDraft(draft) {
   }
 }
 
+function schedulePlatformDraft(draft) {
+  const item = store.addPlatformDraftToSchedule(draft)
+  if (!item) return
+  composeMessage.value = `已加入排期：${item.platform} · ${formatTime(item.plannedFor)}`
+  composeError.value = false
+}
+
+async function copyScheduleItem(item) {
+  const text = `${item.title}\n\n${item.body}`
+  try {
+    await navigator.clipboard.writeText(text)
+    composeMessage.value = `已复制排期内容：${item.platform}`
+    composeError.value = false
+  } catch {
+    composeMessage.value = '复制失败，请手动选中排期内容'
+    composeError.value = true
+  }
+}
+
 function selectContentType(type) {
   if (!type) return
   store.composeForm.contentType = type.id
@@ -2097,7 +2159,8 @@ function isRunSuccess(run) {
 }
 
 .creator-material-list button,
-.platform-draft-grid button {
+.platform-draft-grid button,
+.publish-schedule-actions button {
   padding: 5px 9px;
   border: 1px solid rgba(245, 158, 11, 0.26);
   border-radius: 999px;
@@ -2203,6 +2266,116 @@ function isRunSuccess(run) {
   font-size: 12px;
   line-height: 1.5;
   white-space: pre-line;
+}
+
+.platform-draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-self: end;
+}
+
+.publish-schedule-card {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid rgba(20, 184, 166, 0.18);
+  border-radius: 22px;
+  background:
+    linear-gradient(135deg, rgba(240, 253, 250, 0.88), rgba(255, 247, 237, 0.68)),
+    rgba(255, 255, 255, 0.72);
+}
+
+.publish-schedule-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.publish-schedule-card__head strong {
+  display: block;
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 950;
+}
+
+.publish-schedule-card__head span {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.publish-schedule-card__head em {
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border: 1px solid rgba(20, 184, 166, 0.2);
+  border-radius: 999px;
+  background: rgba(240, 253, 250, 0.92);
+  color: #0f766e;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 950;
+}
+
+.publish-schedule-list {
+  display: grid;
+  gap: 9px;
+}
+
+.publish-schedule-list article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.publish-schedule-list article.is-published {
+  border-color: rgba(16, 185, 129, 0.24);
+  background: rgba(236, 253, 245, 0.84);
+}
+
+.publish-schedule-list span {
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 950;
+}
+
+.publish-schedule-list strong {
+  display: block;
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 950;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.publish-schedule-list p {
+  display: -webkit-box;
+  margin-top: 5px;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.publish-schedule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 236px;
 }
 
 .compose-switch-row {
@@ -2748,7 +2921,8 @@ function isRunSuccess(run) {
   }
   .visual-actions-row,
   .visual-channel-list article,
-  .followup-product-list article {
+  .followup-product-list article,
+  .publish-schedule-list article {
     grid-template-columns: 1fr;
   }
   .creator-enhancer__head {

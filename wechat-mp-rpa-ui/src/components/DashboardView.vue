@@ -43,12 +43,14 @@ const workflowStats = computed(() => {
   const hasCover = Boolean(store.publishForm.generatedCoverPath || store.coverPreviewSrc || store.gptImagePrompt?.trim())
   const hasBrief = Boolean(store.composeForm.theme?.trim() || store.activeHotMaterial?.status === 'briefed')
   const hasPlatformDrafts = store.platformDrafts.length > 0
+  const hasSchedule = store.publishSchedule.length > 0
   const steps = [
     { key: 'materials', label: '热点素材', detail: `${store.hotMaterials.length} 条素材`, ready: store.hotMaterials.length > 0 },
     { key: 'brief', label: '选题 Brief', detail: store.composeForm.theme || store.activeHotMaterial?.title || '等待提炼角度', ready: hasBrief },
     { key: 'draft', label: '主稿生成', detail: hasDraft ? store.publishForm.title || '草稿已回填' : '等待生成公众号长文', ready: hasDraft },
     { key: 'cover', label: '视觉物料', detail: hasCover ? '封面或提示词已准备' : '等待封面/分镜提示词', ready: hasCover },
     { key: 'platforms', label: '多平台拆稿', detail: hasPlatformDrafts ? `${store.platformDrafts.length} 个渠道版本` : '等待拆成视频号/小红书/朋友圈', ready: hasPlatformDrafts },
+    { key: 'schedule', label: '发布排期', detail: hasSchedule ? `${store.publishSchedule.length} 个内容已排队` : '等待把平台稿加入排期', ready: hasSchedule },
   ]
   return {
     steps,
@@ -57,6 +59,18 @@ const workflowStats = computed(() => {
   }
 })
 const workflowProgress = computed(() => Math.round((workflowStats.value.readyCount / workflowStats.value.total) * 100))
+const scheduleStats = computed(() => {
+  const items = store.publishScheduleSorted
+  const published = items.filter(item => item.status === 'published').length
+  const planned = items.length - published
+  return {
+    items,
+    preview: items.slice(0, 4),
+    published,
+    planned,
+    next: store.nextPublishScheduleItem,
+  }
+})
 const imageFiles = computed(() => (ws.files || []).filter((file) => {
   const name = String(file?.name || '').toLowerCase()
   const type = String(file?.type || '').toLowerCase()
@@ -148,6 +162,7 @@ const materialStats = computed(() => {
 
 const publishingSlots = computed(() => [
   { label: '公众号', title: store.publishForm.title || store.composeForm.theme || '等待生成主推长文', state: store.publishForm.content ? '草稿已就绪' : '待写作' },
+  { label: '下一条发布', title: scheduleStats.value.next?.title || '还没有排期内容', state: scheduleStats.value.next ? formatTime(scheduleStats.value.next.plannedFor) : '待排期' },
   { label: '素材', title: ws.files.length ? `${ws.files.length} 个素材可复用` : '素材库为空', state: ws.files.length ? '可整理' : '待上传' },
   { label: '登录', title: wechatSessionReady.value ? '公众号会话可复用' : activeWechatLoginTask.value ? '正在扫码登录' : '公众号未登录', state: wechatSessionReady.value ? '已就绪' : '需处理' },
 ])
@@ -255,6 +270,44 @@ function handleVisualSlot(slot) {
       <div class="dashboard__workflow-actions">
         <button class="btn-primary" type="button" @click="ws.setPage('pipeline')">进入内容流水线</button>
         <button class="btn-ghost-sm" type="button" @click="ws.setPage('files')">查看素材库</button>
+      </div>
+    </GlassCard>
+
+    <GlassCard class="!p-6 hover-lift dashboard__schedule-card">
+      <div class="dashboard__section-head">
+        <div>
+          <p class="kicker">Publishing Calendar</p>
+          <h2 class="section-title">本周发布排期</h2>
+          <p class="dashboard__copy">承接流水线里的平台稿，先排队、再人工发布，避免素材生成后散落在剪贴板里。</p>
+        </div>
+        <div class="dashboard__schedule-score">
+          <strong>{{ scheduleStats.planned }}</strong>
+          <span>待发布</span>
+        </div>
+      </div>
+      <div v-if="scheduleStats.preview.length" class="dashboard__schedule-list">
+        <article
+          v-for="item in scheduleStats.preview"
+          :key="item.id"
+          :class="{ 'is-published': item.status === 'published' }"
+        >
+          <div>
+            <span>{{ item.platform }}</span>
+            <strong>{{ item.title }}</strong>
+            <p>{{ formatTime(item.plannedFor) }}</p>
+          </div>
+          <em>{{ item.status === 'published' ? '已发布' : '待发布' }}</em>
+        </article>
+      </div>
+      <EmptyState
+        v-else
+        compact
+        title="排期还是空的"
+        description="进入内容流水线，把多平台文案加入排期后会显示在这里。"
+      />
+      <div class="dashboard__workflow-actions">
+        <button class="btn-primary" type="button" @click="ws.setPage('pipeline')">打开发布排期</button>
+        <span>{{ scheduleStats.published }} 个已发布</span>
       </div>
     </GlassCard>
 
@@ -560,9 +613,112 @@ function handleVisualSlot(slot) {
 
 .dashboard__workflow-actions {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 14px;
+}
+
+.dashboard__workflow-actions span {
+  color: rgba(71, 85, 105, 0.66);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.dashboard__schedule-card {
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 10% 0%, rgba(20, 184, 166, 0.18), transparent 32%),
+    radial-gradient(circle at 92% 14%, rgba(251, 191, 36, 0.24), transparent 34%),
+    rgba(255, 255, 255, 0.9);
+}
+
+.dashboard__schedule-score {
+  display: grid;
+  place-items: center;
+  min-width: 96px;
+  min-height: 82px;
+  border: 1px solid rgba(20, 184, 166, 0.18);
+  border-radius: 26px;
+  background: rgba(240, 253, 250, 0.82);
+}
+
+.dashboard__schedule-score strong {
+  color: #0f766e;
+  font-size: 36px;
+  font-weight: 950;
+  letter-spacing: -0.06em;
+  line-height: 1;
+}
+
+.dashboard__schedule-score span {
+  color: rgba(15, 118, 110, 0.74);
+  font-size: 12px;
+  font-weight: 950;
+}
+
+.dashboard__schedule-list {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.dashboard__schedule-list article {
+  display: grid;
+  align-content: space-between;
+  min-height: 142px;
+  padding: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.62);
+}
+
+.dashboard__schedule-list article.is-published {
+  border-color: rgba(16, 185, 129, 0.22);
+  background: rgba(236, 253, 245, 0.82);
+}
+
+.dashboard__schedule-list span {
+  display: block;
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 950;
+}
+
+.dashboard__schedule-list strong {
+  display: block;
+  margin-top: 7px;
+  overflow: hidden;
+  color: #111827;
+  font-size: 15px;
+  font-weight: 950;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+}
+
+.dashboard__schedule-list p {
+  margin-top: 7px;
+  color: rgba(71, 85, 105, 0.72);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.dashboard__schedule-list em {
+  width: max-content;
+  margin-top: 12px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(254, 243, 199, 0.86);
+  color: #b45309;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 950;
+}
+
+.dashboard__schedule-list article.is-published em {
+  background: rgba(209, 250, 229, 0.86);
+  color: #047857;
 }
 
 .dashboard__visual-card {
@@ -809,6 +965,7 @@ function handleVisualSlot(slot) {
   .dashboard__layout--wide,
   .dashboard__metrics,
   .dashboard__workflow-steps,
+  .dashboard__schedule-list,
   .dashboard__visual-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -827,6 +984,7 @@ function handleVisualSlot(slot) {
   .dashboard__metrics,
   .dashboard__workflow-steps,
   .dashboard__material-grid,
+  .dashboard__schedule-list,
   .dashboard__visual-grid {
     grid-template-columns: 1fr;
   }

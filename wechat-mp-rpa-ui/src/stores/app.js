@@ -24,6 +24,37 @@ function normalizeHotMaterial(input = {}) {
   }
 }
 
+const PLATFORM_PUBLISH_SLOTS = {
+  '公众号摘要': { days: 1, hour: 20, minute: 30 },
+  '视频号口播': { days: 2, hour: 12, minute: 20 },
+  '小红书笔记': { days: 2, hour: 21, minute: 10 },
+  '朋友圈短文': { days: 1, hour: 18, minute: 40 },
+}
+
+function getSuggestedPublishTime(platform = '', sequence = 0) {
+  const slot = PLATFORM_PUBLISH_SLOTS[platform] || { days: 1, hour: 19, minute: 30 }
+  const date = new Date()
+  date.setDate(date.getDate() + slot.days + Math.floor(sequence / 4))
+  date.setHours(slot.hour, slot.minute, 0, 0)
+  return date.toISOString()
+}
+
+function normalizePublishScheduleItem(input = {}) {
+  const title = String(input.title || '').trim()
+  const platform = String(input.platform || '').trim()
+  return {
+    id: input.id || createWorkflowId('schedule'),
+    platform: platform || '待定渠道',
+    title: title || '待命名内容',
+    body: String(input.body || input.content || '').trim(),
+    plannedFor: input.plannedFor || getSuggestedPublishTime(platform),
+    status: input.status || 'planned',
+    sourceDraftPlatform: input.sourceDraftPlatform || platform || '',
+    createdAt: input.createdAt || new Date().toISOString(),
+    updatedAt: input.updatedAt || input.createdAt || new Date().toISOString(),
+  }
+}
+
 export const useAppStore = defineStore('app', () => {
   const serverState = ref(null)
   const pollTimer = ref(null)
@@ -110,11 +141,20 @@ export const useAppStore = defineStore('app', () => {
   const hotMaterials = ref([])
   const activeHotMaterialId = ref('')
   const platformDrafts = ref([])
+  const publishSchedule = ref([])
 
   const activeTask = computed(() => serverState.value?.activeTask ?? serverState.value?.task ?? null)
   const isRunning = computed(() => activeTask.value?.status === 'running')
   const activeHotMaterial = computed(() =>
     hotMaterials.value.find(item => item.id === activeHotMaterialId.value) || hotMaterials.value[0] || null
+  )
+  const publishScheduleSorted = computed(() =>
+    publishSchedule.value
+      .slice()
+      .sort((a, b) => new Date(a.plannedFor).getTime() - new Date(b.plannedFor).getTime())
+  )
+  const nextPublishScheduleItem = computed(() =>
+    publishScheduleSorted.value.find(item => item.status !== 'published') || null
   )
 
   const sessionStatus = computed(() => serverState.value?.wechatSession ?? '未准备')
@@ -219,10 +259,14 @@ export const useAppStore = defineStore('app', () => {
         : []
       activeHotMaterialId.value = saved.activeHotMaterialId || hotMaterials.value[0]?.id || ''
       platformDrafts.value = Array.isArray(saved.platformDrafts) ? saved.platformDrafts.slice(0, 12) : []
+      publishSchedule.value = Array.isArray(saved.publishSchedule)
+        ? saved.publishSchedule.map(normalizePublishScheduleItem).slice(0, 40)
+        : []
     } catch {
       hotMaterials.value = []
       activeHotMaterialId.value = ''
       platformDrafts.value = []
+      publishSchedule.value = []
     }
   }
 
@@ -232,6 +276,7 @@ export const useAppStore = defineStore('app', () => {
         hotMaterials: hotMaterials.value,
         activeHotMaterialId: activeHotMaterialId.value,
         platformDrafts: platformDrafts.value,
+        publishSchedule: publishSchedule.value,
       }))
     } catch { /* ignore */ }
   }
@@ -288,12 +333,47 @@ export const useAppStore = defineStore('app', () => {
     saveCreatorWorkflow()
   }
 
+  function addPublishScheduleItem(input) {
+    const item = normalizePublishScheduleItem({
+      ...input,
+      plannedFor: input?.plannedFor || getSuggestedPublishTime(input?.platform, publishSchedule.value.length),
+    })
+    publishSchedule.value.unshift(item)
+    publishSchedule.value = publishSchedule.value.slice(0, 40)
+    saveCreatorWorkflow()
+    return item
+  }
+
+  function addPlatformDraftToSchedule(draft) {
+    if (!draft) return null
+    return addPublishScheduleItem({
+      platform: draft.platform,
+      title: draft.title,
+      body: draft.body,
+      sourceDraftPlatform: draft.platform,
+    })
+  }
+
+  function updatePublishScheduleItem(id, patch) {
+    const item = publishSchedule.value.find(entry => entry.id === id)
+    if (!item) return null
+    Object.assign(item, patch, { updatedAt: new Date().toISOString() })
+    saveCreatorWorkflow()
+    return item
+  }
+
+  function removePublishScheduleItem(id) {
+    publishSchedule.value = publishSchedule.value.filter(item => item.id !== id)
+    saveCreatorWorkflow()
+  }
+
   return {
     serverState, settings, coverObjectUrl, coverPreviewSrc,
     templates, activeTemplateId,
     batchQueue, batchRunning, batchStopRequested, batchSequence,
     composeForm, publishForm, gptImagePrompt, packageResult,
     hotMaterials, activeHotMaterialId, activeHotMaterial, platformDrafts,
+    publishSchedule, publishScheduleSorted, nextPublishScheduleItem,
     history,
     activeTask, isRunning, sessionStatus, browserChannel,
     openaiModelBadge, openaiStatus,
@@ -304,5 +384,6 @@ export const useAppStore = defineStore('app', () => {
     fetchTemplates, fetchHistory, taskStatusLabel, taskLabelText,
     loadCreatorWorkflow, saveCreatorWorkflow,
     addHotMaterial, removeHotMaterial, selectHotMaterial, applyHotMaterialToCompose, setPlatformDrafts,
+    addPublishScheduleItem, addPlatformDraftToSchedule, updatePublishScheduleItem, removePublishScheduleItem,
   }
 })
