@@ -143,10 +143,20 @@
               <div>
                 <span>{{ item.platform }} · {{ formatTime(item.plannedFor) }}</span>
                 <strong>{{ item.title }}</strong>
+                <em class="publish-pillar-chip">{{ pillarLabel(item.pillar) }}</em>
                 <p>{{ item.body }}</p>
                 <div class="publish-check-progress">
                   <i :style="{ width: `${store.getPublishChecklistProgress(item).percent}%` }" />
                 </div>
+                <select
+                  class="publish-pillar-select"
+                  :value="item.pillar"
+                  @change="store.updatePublishScheduleItem(item.id, { pillar: $event.target.value })"
+                >
+                  <option v-for="pillar in store.contentPillars" :key="pillar.key" :value="pillar.key">
+                    {{ pillar.label }} · 目标 {{ pillar.target }}
+                  </option>
+                </select>
                 <div class="publish-checklist">
                   <label v-for="check in store.publishCheckItems" :key="check.key">
                     <input
@@ -930,6 +940,11 @@ const briefChecklist = computed(() => [
   { label: '事实边界已设置', ready: Boolean(store.composeForm.factRequirement || store.composeForm.sourceRequirement) },
   { label: '风险级别已确认', ready: Boolean(store.composeForm.riskLevel) },
 ])
+
+function pillarLabel(key) {
+  return store.contentPillars.find(item => item.key === key)?.label || '市场热点'
+}
+
 const packageContentTypeLabel = computed(() => {
   const typeId = store.packageResult.contentType || store.composeForm.contentType
   return contentTypes.find(item => item.id === typeId)?.title || '未记录'
@@ -2522,6 +2537,20 @@ function isRunSuccess(run) {
   white-space: nowrap;
 }
 
+.publish-pillar-chip {
+  display: inline-flex;
+  width: max-content;
+  margin-top: 6px;
+  padding: 3px 8px;
+  border: 1px solid rgba(20, 184, 166, 0.16);
+  border-radius: 999px;
+  background: rgba(240, 253, 250, 0.76);
+  color: #0f766e;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 950;
+}
+
 .publish-schedule-list p {
   display: -webkit-box;
   margin-top: 5px;
@@ -2547,6 +2576,18 @@ function isRunSuccess(run) {
   border-radius: inherit;
   background: linear-gradient(90deg, #f59e0b, #14b8a6);
   transition: width 0.2s ease;
+}
+
+.publish-pillar-select {
+  width: 100%;
+  margin-top: 9px;
+  padding: 8px 9px;
+  border: 1px solid rgba(20, 184, 166, 0.14);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.82);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 850;
 }
 
 .publish-checklist {

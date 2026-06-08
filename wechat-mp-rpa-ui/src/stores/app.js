@@ -38,6 +38,14 @@ const PUBLISH_CHECK_ITEMS = [
   { key: 'assets', label: '封面/配图/口播物料就绪' },
 ]
 
+const CONTENT_PILLARS = [
+  { key: 'market-hotspot', label: '市场热点', target: 3 },
+  { key: 'ai-tools', label: 'AI 工具', target: 2 },
+  { key: 'commodity-research', label: '期货品种', target: 2 },
+  { key: 'creator-method', label: '运营方法', target: 2 },
+  { key: 'community-story', label: '社群故事', target: 1 },
+]
+
 const REVIEW_METRIC_KEYS = ['views', 'engagements', 'saves', 'comments']
 
 function toMetricNumber(value) {
@@ -67,6 +75,7 @@ function normalizePublishScheduleItem(input = {}) {
     platform: platform || '待定渠道',
     title: title || '待命名内容',
     body: String(input.body || input.content || '').trim(),
+    pillar: CONTENT_PILLARS.some(item => item.key === input.pillar) ? input.pillar : 'market-hotspot',
     plannedFor: input.plannedFor || getSuggestedPublishTime(platform),
     status: input.status || 'planned',
     checks: PUBLISH_CHECK_ITEMS.reduce((acc, item) => {
@@ -260,6 +269,26 @@ export const useAppStore = defineStore('app', () => {
       .slice(0, 6)
       .map(({ item, score }) => ({ ...item, reviewScore: score.score, engagementRate: score.engagementRate }))
   )
+  const contentPillarCoverage = computed(() => {
+    const scheduled = publishSchedule.value
+    const rows = CONTENT_PILLARS.map(pillar => {
+      const count = scheduled.filter(item => item.pillar === pillar.key).length
+      const published = scheduled.filter(item => item.pillar === pillar.key && item.status === 'published').length
+      return {
+        ...pillar,
+        count,
+        published,
+        percent: Math.min(100, Math.round((count / pillar.target) * 100)),
+      }
+    })
+    const covered = rows.filter(item => item.count > 0).length
+    return {
+      rows,
+      covered,
+      total: rows.length,
+      percent: Math.round((covered / rows.length) * 100),
+    }
+  })
 
   const sessionStatus = computed(() => serverState.value?.wechatSession ?? '未准备')
   const browserChannel = computed(() => serverState.value?.browserChannel ?? '-')
@@ -520,8 +549,9 @@ export const useAppStore = defineStore('app', () => {
     composeForm, publishForm, gptImagePrompt, packageResult,
     hotMaterials, activeHotMaterialId, activeHotMaterial, platformDrafts,
     publishSchedule, publishScheduleSorted, publishScheduleReadiness,
-    publishReviewSummary, publishReuseCandidates, nextPublishScheduleItem,
+    publishReviewSummary, publishReuseCandidates, contentPillarCoverage, nextPublishScheduleItem,
     publishCheckItems: PUBLISH_CHECK_ITEMS,
+    contentPillars: CONTENT_PILLARS,
     history,
     activeTask, isRunning, sessionStatus, browserChannel,
     openaiModelBadge, openaiStatus,

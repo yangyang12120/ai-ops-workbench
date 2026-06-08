@@ -77,6 +77,7 @@ const scheduleStats = computed(() => {
     next: store.nextPublishScheduleItem,
   }
 })
+const pillarCoverage = computed(() => store.contentPillarCoverage)
 const imageFiles = computed(() => (ws.files || []).filter((file) => {
   const name = String(file?.name || '').toLowerCase()
   const type = String(file?.type || '').toLowerCase()
@@ -349,6 +350,30 @@ function handleVisualSlot(slot) {
             <strong>{{ item.title }}</strong>
           </div>
           <button type="button" @click="ws.setPage('pipeline')">去回流</button>
+        </article>
+      </div>
+    </GlassCard>
+
+    <GlassCard class="!p-6 hover-lift dashboard__pillar-card">
+      <div class="dashboard__section-head">
+        <div>
+          <p class="kicker">Content Pillars</p>
+          <h2 class="section-title">内容支柱覆盖</h2>
+          <p class="dashboard__copy">把排期内容归到固定栏目里，看本周是否只追热点，还是形成稳定内容矩阵。</p>
+        </div>
+        <div class="dashboard__pillar-score">
+          <strong>{{ pillarCoverage.percent }}</strong>
+          <span>{{ pillarCoverage.covered }}/{{ pillarCoverage.total }} 栏目覆盖</span>
+        </div>
+      </div>
+      <div class="dashboard__pillar-list">
+        <article v-for="pillar in pillarCoverage.rows" :key="pillar.key" :class="{ 'is-covered': pillar.count > 0 }">
+          <div>
+            <span>{{ pillar.label }}</span>
+            <strong>{{ pillar.count }}/{{ pillar.target }}</strong>
+          </div>
+          <i><b :style="{ width: `${pillar.percent}%` }" /></i>
+          <em>{{ pillar.published }} 个已发布</em>
         </article>
       </div>
     </GlassCard>
@@ -878,6 +903,92 @@ function handleVisualSlot(slot) {
   font-weight: 950;
 }
 
+.dashboard__pillar-card {
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 8% 0%, rgba(20, 184, 166, 0.18), transparent 32%),
+    radial-gradient(circle at 90% 10%, rgba(245, 158, 11, 0.18), transparent 30%),
+    rgba(255, 255, 255, 0.9);
+}
+
+.dashboard__pillar-score {
+  display: grid;
+  justify-items: end;
+  min-width: 120px;
+}
+
+.dashboard__pillar-score strong {
+  color: #111827;
+  font-size: 34px;
+  font-weight: 950;
+  letter-spacing: -0.06em;
+  line-height: 1;
+}
+
+.dashboard__pillar-score span {
+  margin-top: 5px;
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 950;
+}
+
+.dashboard__pillar-list {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.dashboard__pillar-list article {
+  display: grid;
+  gap: 9px;
+  min-height: 128px;
+  padding: 13px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.76);
+}
+
+.dashboard__pillar-list article.is-covered {
+  border-color: rgba(20, 184, 166, 0.24);
+  background: rgba(240, 253, 250, 0.82);
+}
+
+.dashboard__pillar-list span {
+  color: rgba(71, 85, 105, 0.68);
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.dashboard__pillar-list strong {
+  display: block;
+  margin-top: 5px;
+  color: #111827;
+  font-size: 22px;
+  font-weight: 950;
+}
+
+.dashboard__pillar-list i {
+  display: block;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+}
+
+.dashboard__pillar-list b {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #14b8a6, #f59e0b);
+}
+
+.dashboard__pillar-list em {
+  color: #b45309;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 900;
+}
+
 .dashboard__schedule-list em {
   width: max-content;
   margin-top: 12px;
@@ -1141,6 +1252,7 @@ function handleVisualSlot(slot) {
   .dashboard__workflow-steps,
   .dashboard__schedule-list,
   .dashboard__review-strip,
+  .dashboard__pillar-list,
   .dashboard__visual-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1163,11 +1275,16 @@ function handleVisualSlot(slot) {
   .dashboard__material-grid,
   .dashboard__schedule-list,
   .dashboard__review-strip,
+  .dashboard__pillar-list,
   .dashboard__visual-grid {
     grid-template-columns: 1fr;
   }
 
   .dashboard__workflow-score {
+    justify-items: start;
+  }
+
+  .dashboard__pillar-score {
     justify-items: start;
   }
 }
