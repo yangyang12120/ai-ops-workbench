@@ -4,24 +4,84 @@
  * 悬浮 AI 任务条：当有文件被选中时从底部弹出
  * 支持输入 Codx 指令并调用 process 接口
  */
-import { ref, watch, nextTick } from 'vue'
+import { computed, onMounted, ref, watch, nextTick } from 'vue'
 import { useWorkspaceStore } from '../../stores/workspace'
+import { authorizedFetch } from '../../services/http.js'
 
 const store = useWorkspaceStore()
 const inputRef = ref(null)
 const showResult = ref(false)
+const codxHealth = ref({
+  checked: false,
+  loading: false,
+  ok: false,
+  message: '正在检查 Codx 服务...',
+})
+const canSubmit = computed(() =>
+  codxHealth.value.ok &&
+  store.codxInstruction.trim().length > 0 &&
+  store.selectedFiles.length > 0 &&
+  !store.codxProcessing
+)
+
+function resolveCodxHealthMessage(payload, responseOk) {
+  const data = payload?.data ?? payload
+  if (responseOk && data?.healthEndpointMissing) return 'Codx 服务可达'
+  if (responseOk && payload?.ok !== false) return 'Codx 服务已连接'
+  if (data?.error) return data.error
+  if (payload?.error) return payload.error
+  return 'Codx 服务暂不可用'
+}
+
+async function checkCodxHealth() {
+  if (codxHealth.value.loading) return codxHealth.value.ok
+
+  codxHealth.value = {
+    ...codxHealth.value,
+    loading: true,
+    message: '正在检查 Codx 服务...',
+  }
+
+  try {
+    const res = await authorizedFetch('/api/codx/health', { cache: 'no-store' })
+    const payload = await res.json().catch(() => ({}))
+    const ok = res.ok && payload?.ok !== false && payload?.data?.ok !== false
+
+    codxHealth.value = {
+      checked: true,
+      loading: false,
+      ok,
+      message: resolveCodxHealthMessage(payload, ok),
+    }
+    return ok
+  } catch (error) {
+    codxHealth.value = {
+      checked: true,
+      loading: false,
+      ok: false,
+      message: error.message || 'Codx 服务暂不可用',
+    }
+    return false
+  }
+}
 
 // 当有选中文件时自动聚焦输入框
 watch(() => store.hasSelection, async (val) => {
   if (val) {
     showResult.value = false
+    if (!codxHealth.value.checked) checkCodxHealth()
     await nextTick()
     inputRef.value?.focus()
   }
 })
 
-function onSubmit() {
+onMounted(() => {
+  checkCodxHealth()
+})
+
+async function onSubmit() {
   if (!store.codxInstruction.trim() || store.selectedFiles.length === 0) return
+  if (!codxHealth.value.ok && !(await checkCodxHealth())) return
   store.callCodxProcess()
   showResult.value = true
 }
@@ -84,6 +144,23 @@ function clearAll() {
             </div>
           </div>
 
+          <div
+            class="ai-taskbar__status"
+            :class="{
+              'ai-taskbar__status--ok': codxHealth.ok,
+              'ai-taskbar__status--warn': codxHealth.checked && !codxHealth.ok,
+            }"
+          >
+            <span class="ai-taskbar__status-dot" />
+            <span>{{ codxHealth.message }}</span>
+            <button
+              v-if="codxHealth.checked && !codxHealth.ok"
+              class="ai-taskbar__retry"
+              :disabled="codxHealth.loading"
+              @click="checkCodxHealth"
+            >重试</button>
+          </div>
+
           <!-- 指令输入区 -->
           <div class="ai-taskbar__input-wrap">
             <svg class="w-4 h-4 flex-shrink-0 text-tertiary" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>
@@ -98,8 +175,8 @@ function clearAll() {
             />
             <button
               class="ai-taskbar__send"
-              :class="{ 'ai-taskbar__send--active': store.codxInstruction.trim().length > 0 }"
-              :disabled="!store.codxInstruction.trim() || store.codxProcessing"
+              :class="{ 'ai-taskbar__send--active': canSubmit }"
+              :disabled="!canSubmit"
               @click="onSubmit"
             >
               <svg v-if="store.codxProcessing" class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
@@ -200,6 +277,45 @@ function clearAll() {
   background: var(--brand-glow);
   border: 1px solid var(--brand-border);
   box-shadow: 0 0 20px var(--brand-glow);
+}
+
+.ai-taskbar__status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  margin: -2px 0 10px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.ai-taskbar__status--ok {
+  color: #34d399;
+}
+.ai-taskbar__status--warn {
+  color: #fca5a5;
+}
+.ai-taskbar__status-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.8;
+}
+.ai-taskbar__retry {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(252, 165, 165, 0.25);
+  background: rgba(244, 63, 94, 0.08);
+  color: #fecdd3;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ai-taskbar__retry:disabled {
+  opacity: 0.5;
+  cursor: wait;
 }
 
 .ai-taskbar__close {

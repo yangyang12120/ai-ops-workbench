@@ -41,6 +41,34 @@ The dependency list is:
 backend\package.json
 ```
 
+## Local development
+
+From the Git working tree:
+
+```powershell
+cd backend
+npm install
+npm run check
+$env:PORT = '3099'
+npm start
+```
+
+The backend `package.json` lives in `backend\` for source development. The production runtime copies that dependency list to the runtime root, so a missing `backend\node_modules` in a fresh checkout is expected until `npm install` has been run locally.
+
+The runtime static file fallback expects:
+
+```text
+<runtime-root>\frontend\dist
+```
+
+The source frontend currently builds to:
+
+```text
+wechat-mp-rpa-ui\dist
+```
+
+Do not hand-edit either `dist` directory. Build the frontend from source, then copy or deploy the built files into the runtime `frontend\dist` only when refreshing the server runtime.
+
 ## Project scope checks
 
 The backend is shared by both website scenes, but feature work should still be scoped:

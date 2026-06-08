@@ -3626,6 +3626,61 @@ app.delete("/api/v1/files/:id", handleDeleteFile);
 
 // ── Codx Process 代理接口 ──────────────────────────────────────
 const CODX_BASE_URL = process.env.CODX_BASE_URL || "http://127.0.0.1:3001";
+const normalizedCodxBaseUrl = CODX_BASE_URL.replace(/\/+$/, "");
+
+async function checkCodxHealth(timeoutMs = 2_000) {
+  if (!normalizedCodxBaseUrl) {
+    return {
+      ok: false,
+      configured: false,
+      error: "CODX_BASE_URL is not configured",
+    };
+  }
+
+  try {
+    const codxRes = await fetch(`${normalizedCodxBaseUrl}/api/health`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const text = await codxRes.text().catch(() => "");
+    let data = null;
+
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = null;
+      }
+    }
+
+    const healthEndpointMissing = codxRes.status === 404 || codxRes.status === 405;
+
+    return {
+      ok: codxRes.ok || healthEndpointMissing,
+      configured: true,
+      status: codxRes.status,
+      healthEndpointMissing,
+      data,
+      error: codxRes.ok || healthEndpointMissing
+        ? ""
+        : (data?.error || data?.message || text.slice(0, 200) || `HTTP ${codxRes.status}`),
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      configured: true,
+      error: error.name === "TimeoutError"
+        ? `Codx health check timed out after ${timeoutMs}ms`
+        : error.message,
+    };
+  }
+}
+
+app.get("/api/codx/health", async (_req, res) => {
+  const health = await checkCodxHealth();
+  res.status(health.ok ? 200 : 503).json({ ok: health.ok, data: health });
+});
 
 app.post("/api/codx/process", async (req, res) => {
   try {
@@ -3652,7 +3707,7 @@ app.post("/api/codx/process", async (req, res) => {
       },
     };
 
-    const codxRes = await fetch(`${CODX_BASE_URL}/api/process`, {
+    const codxRes = await fetch(`${normalizedCodxBaseUrl}/api/process`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(codxPayload),

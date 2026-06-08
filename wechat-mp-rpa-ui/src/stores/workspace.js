@@ -6,6 +6,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { openAiExtractStream } from '../services/aiStream.js'
+import { authorizedFetch } from '../services/http.js'
 import { cachedJsonFetch, invalidateRequestCache } from '../services/requestCache.js'
 import { SCENE_REGISTRY, getPageConfig, getSceneConfig } from '../workspaceRegistry.js'
 
@@ -364,7 +365,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     codxProcessing.value = true
     codxResult.value = null
     try {
-      const res = await fetch('/api/codx/process', {
+      const res = await authorizedFetch('/api/codx/process', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

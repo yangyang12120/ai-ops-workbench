@@ -26,12 +26,19 @@ const NO_STORE_PATHS = new Set([
   '/api/login',
   '/api/wechat-login',
   '/api/v1/ui-preferences',
+  '/api/v1/ai/extract',
+  '/api/ai/chat',
+  '/api/feishu/sse',
 ])
 const FETCH_ONLY_PATHS = new Set([
   '/api/compose',
   '/api/compose-article',
   '/api/gpt-image',
   '/api/gemini-image',
+  // TCP fallback buffers socket responses, so streaming/SSE endpoints must stay on fetch().
+  '/api/v1/ai/extract',
+  '/api/ai/chat',
+  '/api/feishu/sse',
 ])
 
 function isProxyPath(pathname) {
