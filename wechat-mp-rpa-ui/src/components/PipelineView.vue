@@ -157,10 +157,72 @@
                     <span>{{ check.label }}</span>
                   </label>
                 </div>
+                <div class="post-review-panel">
+                  <div class="post-review-panel__head">
+                    <strong>发布后复盘</strong>
+                    <span>表现 {{ store.getScheduleReviewScore(item).score }} · 互动率 {{ store.getScheduleReviewScore(item).engagementRate }}%</span>
+                  </div>
+                  <div class="post-review-metrics">
+                    <label>
+                      <span>阅读</span>
+                      <input
+                        type="number"
+                        min="0"
+                        :value="item.metrics?.views || ''"
+                        @change="store.updatePublishScheduleMetric(item.id, 'views', $event.target.value)"
+                      />
+                    </label>
+                    <label>
+                      <span>互动</span>
+                      <input
+                        type="number"
+                        min="0"
+                        :value="item.metrics?.engagements || ''"
+                        @change="store.updatePublishScheduleMetric(item.id, 'engagements', $event.target.value)"
+                      />
+                    </label>
+                    <label>
+                      <span>收藏</span>
+                      <input
+                        type="number"
+                        min="0"
+                        :value="item.metrics?.saves || ''"
+                        @change="store.updatePublishScheduleMetric(item.id, 'saves', $event.target.value)"
+                      />
+                    </label>
+                    <label>
+                      <span>评论</span>
+                      <input
+                        type="number"
+                        min="0"
+                        :value="item.metrics?.comments || ''"
+                        @change="store.updatePublishScheduleMetric(item.id, 'comments', $event.target.value)"
+                      />
+                    </label>
+                  </div>
+                  <textarea
+                    class="post-review-note"
+                    :value="item.reviewNote"
+                    placeholder="记录为什么有效/没效果：标题、发布时间、选题角度、评论区反馈..."
+                    @change="store.updatePublishScheduleItem(item.id, { reviewNote: $event.target.value })"
+                  />
+                  <select
+                    class="post-review-select"
+                    :value="item.reuseAction"
+                    @change="store.updatePublishScheduleItem(item.id, { reuseAction: $event.target.value })"
+                  >
+                    <option value="">复用判断：待观察</option>
+                    <option value="expand">扩写成长文/深度稿</option>
+                    <option value="short-video">剪成短视频脚本</option>
+                    <option value="series">做成系列选题</option>
+                    <option value="archive">归档，不再复用</option>
+                  </select>
+                </div>
               </div>
               <div class="publish-schedule-actions">
                 <button type="button" @click="copyScheduleItem(item)">复制</button>
                 <button type="button" @click="copyPublishPackage(item)">复制发布包</button>
+                <button type="button" @click="copyReviewBrief(item)">复制复盘</button>
                 <button
                   type="button"
                   @click="store.updatePublishScheduleItem(item.id, { status: item.status === 'published' ? 'planned' : 'published' })"
@@ -1743,6 +1805,41 @@ async function copyPublishPackage(item) {
   }
 }
 
+function buildReviewBrief(item) {
+  const score = store.getScheduleReviewScore(item)
+  const reuseMap = {
+    expand: '扩写成长文/深度稿',
+    'short-video': '剪成短视频脚本',
+    series: '做成系列选题',
+    archive: '归档，不再复用',
+  }
+  return [
+    `【${item.platform} 发布复盘】`,
+    `标题：${item.title}`,
+    `发布时间：${formatTime(item.plannedFor)}`,
+    `阅读：${score.views}`,
+    `互动：${score.engagements}`,
+    `收藏：${score.saves}`,
+    `评论：${score.comments}`,
+    `互动率：${score.engagementRate}%`,
+    `表现分：${score.score}/100`,
+    `复用判断：${reuseMap[item.reuseAction] || '待观察'}`,
+    '',
+    `复盘备注：${item.reviewNote || '暂未记录'}`,
+  ].join('\n')
+}
+
+async function copyReviewBrief(item) {
+  try {
+    await navigator.clipboard.writeText(buildReviewBrief(item))
+    composeMessage.value = `已复制复盘：${item.platform}`
+    composeError.value = false
+  } catch {
+    composeMessage.value = '复制复盘失败，请手动选中内容'
+    composeError.value = true
+  }
+}
+
 function selectContentType(type) {
   if (!type) return
   store.composeForm.contentType = type.id
@@ -2468,6 +2565,77 @@ function isRunSuccess(run) {
   font-weight: inherit;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.post-review-panel {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid rgba(245, 158, 11, 0.16);
+  border-radius: 16px;
+  background: rgba(255, 247, 237, 0.66);
+}
+
+.post-review-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.post-review-panel__head strong {
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 950;
+}
+
+.post-review-panel__head span {
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.post-review-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.post-review-metrics label {
+  display: grid;
+  gap: 4px;
+}
+
+.post-review-metrics span {
+  color: var(--text-tertiary);
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.post-review-metrics input,
+.post-review-note,
+.post-review-select {
+  width: 100%;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.82);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.post-review-metrics input {
+  padding: 6px 7px;
+}
+
+.post-review-note {
+  min-height: 58px;
+  padding: 8px 9px;
+  resize: vertical;
+}
+
+.post-review-select {
+  padding: 7px 9px;
 }
 
 .publish-schedule-actions {

@@ -64,12 +64,14 @@ const scheduleStats = computed(() => {
   const published = items.filter(item => item.status === 'published').length
   const planned = items.length - published
   const readiness = store.publishScheduleReadiness
+  const review = store.publishReviewSummary
   return {
     items,
     preview: items.slice(0, 4),
     published,
     planned,
     readiness,
+    review,
     next: store.nextPublishScheduleItem,
   }
 })
@@ -280,7 +282,7 @@ function handleVisualSlot(slot) {
         <div>
           <p class="kicker">Publishing Calendar</p>
           <h2 class="section-title">本周发布排期</h2>
-          <p class="dashboard__copy">承接流水线里的平台稿，先排队、做发布前质检，再人工发布，避免素材生成后散落在剪贴板里。</p>
+          <p class="dashboard__copy">承接流水线里的平台稿，先排队、做发布前质检，再把发布后的阅读和互动回收到下一轮选题。</p>
         </div>
         <div class="dashboard__schedule-score">
           <strong>{{ scheduleStats.readiness.percent }}</strong>
@@ -301,6 +303,7 @@ function handleVisualSlot(slot) {
             <strong>{{ item.title }}</strong>
             <p>{{ formatTime(item.plannedFor) }}</p>
             <small>质检 {{ store.getPublishChecklistProgress(item).done }}/{{ store.publishCheckItems.length }}</small>
+            <small v-if="item.status === 'published'">复盘 {{ store.getScheduleReviewScore(item).score }}/100</small>
           </div>
           <em>{{ item.status === 'published' ? '已发布' : '待发布' }}</em>
         </article>
@@ -314,6 +317,24 @@ function handleVisualSlot(slot) {
       <div class="dashboard__workflow-actions">
         <button class="btn-primary" type="button" @click="ws.setPage('pipeline')">打开发布排期</button>
         <span>{{ scheduleStats.planned }} 个待发布 · {{ scheduleStats.published }} 个已发布</span>
+      </div>
+      <div class="dashboard__review-strip">
+        <article>
+          <span>复盘率</span>
+          <strong>{{ scheduleStats.review.reviewRate }}%</strong>
+        </article>
+        <article>
+          <span>总阅读</span>
+          <strong>{{ scheduleStats.review.totalViews }}</strong>
+        </article>
+        <article>
+          <span>总互动</span>
+          <strong>{{ scheduleStats.review.totalEngagements }}</strong>
+        </article>
+        <article>
+          <span>最佳内容</span>
+          <strong>{{ scheduleStats.review.best?.title || '等待发布后复盘' }}</strong>
+        </article>
       </div>
     </GlassCard>
 
@@ -731,6 +752,7 @@ function handleVisualSlot(slot) {
   display: inline-flex;
   width: max-content;
   margin-top: 9px;
+  margin-right: 5px;
   padding: 3px 8px;
   border: 1px solid rgba(20, 184, 166, 0.16);
   border-radius: 999px;
@@ -738,6 +760,39 @@ function handleVisualSlot(slot) {
   color: #0f766e;
   font-size: 11px;
   font-weight: 950;
+}
+
+.dashboard__review-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+  margin-top: 14px;
+}
+
+.dashboard__review-strip article {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid rgba(245, 158, 11, 0.14);
+  border-radius: 18px;
+  background: rgba(255, 247, 237, 0.7);
+}
+
+.dashboard__review-strip span {
+  display: block;
+  color: rgba(120, 53, 15, 0.6);
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.dashboard__review-strip strong {
+  display: block;
+  margin-top: 6px;
+  overflow: hidden;
+  color: #111827;
+  font-size: 16px;
+  font-weight: 950;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dashboard__schedule-list em {
@@ -1002,6 +1057,7 @@ function handleVisualSlot(slot) {
   .dashboard__metrics,
   .dashboard__workflow-steps,
   .dashboard__schedule-list,
+  .dashboard__review-strip,
   .dashboard__visual-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1021,6 +1077,7 @@ function handleVisualSlot(slot) {
   .dashboard__workflow-steps,
   .dashboard__material-grid,
   .dashboard__schedule-list,
+  .dashboard__review-strip,
   .dashboard__visual-grid {
     grid-template-columns: 1fr;
   }

@@ -38,6 +38,13 @@ const PUBLISH_CHECK_ITEMS = [
   { key: 'assets', label: '封面/配图/口播物料就绪' },
 ]
 
+const REVIEW_METRIC_KEYS = ['views', 'engagements', 'saves', 'comments']
+
+function toMetricNumber(value) {
+  const number = Number(value)
+  return Number.isFinite(number) && number > 0 ? Math.round(number) : 0
+}
+
 function getSuggestedPublishTime(platform = '', sequence = 0) {
   const slot = PLATFORM_PUBLISH_SLOTS[platform] || { days: 1, hour: 19, minute: 30 }
   const date = new Date()
@@ -52,6 +59,9 @@ function normalizePublishScheduleItem(input = {}) {
   const checks = typeof input.checks === 'object' && input.checks
     ? input.checks
     : {}
+  const metrics = typeof input.metrics === 'object' && input.metrics
+    ? input.metrics
+    : {}
   return {
     id: input.id || createWorkflowId('schedule'),
     platform: platform || '待定渠道',
@@ -64,6 +74,12 @@ function normalizePublishScheduleItem(input = {}) {
       return acc
     }, {}),
     packageNote: String(input.packageNote || '').trim(),
+    metrics: REVIEW_METRIC_KEYS.reduce((acc, key) => {
+      acc[key] = toMetricNumber(metrics[key])
+      return acc
+    }, {}),
+    reviewNote: String(input.reviewNote || '').trim(),
+    reuseAction: input.reuseAction || '',
     sourceDraftPlatform: input.sourceDraftPlatform || platform || '',
     createdAt: input.createdAt || new Date().toISOString(),
     updatedAt: input.updatedAt || input.createdAt || new Date().toISOString(),
@@ -77,6 +93,30 @@ function getPublishChecklistProgress(item = {}) {
     done,
     total: PUBLISH_CHECK_ITEMS.length,
     percent: Math.round((done / PUBLISH_CHECK_ITEMS.length) * 100),
+  }
+}
+
+function getScheduleReviewScore(item = {}) {
+  const metrics = item.metrics || {}
+  const views = toMetricNumber(metrics.views)
+  const engagements = toMetricNumber(metrics.engagements)
+  const saves = toMetricNumber(metrics.saves)
+  const comments = toMetricNumber(metrics.comments)
+  const engagementRate = views > 0 ? Math.round(((engagements + saves + comments) / views) * 1000) / 10 : 0
+  const score = Math.min(100, Math.round(
+    Math.min(views / 1000, 1) * 35 +
+    Math.min((engagements + comments) / 80, 1) * 35 +
+    Math.min(saves / 40, 1) * 20 +
+    (item.reviewNote ? 10 : 0)
+  ))
+  return {
+    views,
+    engagements,
+    saves,
+    comments,
+    engagementRate,
+    score,
+    hasMetrics: views + engagements + saves + comments > 0,
   }
 }
 
@@ -191,6 +231,26 @@ export const useAppStore = defineStore('app', () => {
   const nextPublishScheduleItem = computed(() =>
     publishScheduleSorted.value.find(item => item.status !== 'published') || null
   )
+  const publishReviewSummary = computed(() => {
+    const published = publishSchedule.value.filter(item => item.status === 'published')
+    const reviewed = published.filter(item => getScheduleReviewScore(item).hasMetrics || item.reviewNote)
+    const totalViews = published.reduce((sum, item) => sum + getScheduleReviewScore(item).views, 0)
+    const totalEngagements = published.reduce((sum, item) => {
+      const score = getScheduleReviewScore(item)
+      return sum + score.engagements + score.saves + score.comments
+    }, 0)
+    const best = published
+      .slice()
+      .sort((a, b) => getScheduleReviewScore(b).score - getScheduleReviewScore(a).score)[0] || null
+    return {
+      published: published.length,
+      reviewed: reviewed.length,
+      totalViews,
+      totalEngagements,
+      best,
+      reviewRate: published.length ? Math.round((reviewed.length / published.length) * 100) : 0,
+    }
+  })
 
   const sessionStatus = computed(() => serverState.value?.wechatSession ?? '未准备')
   const browserChannel = computed(() => serverState.value?.browserChannel ?? '-')
@@ -406,6 +466,15 @@ export const useAppStore = defineStore('app', () => {
     return item
   }
 
+  function updatePublishScheduleMetric(id, key, value) {
+    const item = publishSchedule.value.find(entry => entry.id === id)
+    if (!item || !REVIEW_METRIC_KEYS.includes(key)) return null
+    item.metrics = { ...(item.metrics || {}), [key]: toMetricNumber(value) }
+    item.updatedAt = new Date().toISOString()
+    saveCreatorWorkflow()
+    return item
+  }
+
   function removePublishScheduleItem(id) {
     publishSchedule.value = publishSchedule.value.filter(item => item.id !== id)
     saveCreatorWorkflow()
@@ -417,7 +486,7 @@ export const useAppStore = defineStore('app', () => {
     batchQueue, batchRunning, batchStopRequested, batchSequence,
     composeForm, publishForm, gptImagePrompt, packageResult,
     hotMaterials, activeHotMaterialId, activeHotMaterial, platformDrafts,
-    publishSchedule, publishScheduleSorted, publishScheduleReadiness, nextPublishScheduleItem,
+    publishSchedule, publishScheduleSorted, publishScheduleReadiness, publishReviewSummary, nextPublishScheduleItem,
     publishCheckItems: PUBLISH_CHECK_ITEMS,
     history,
     activeTask, isRunning, sessionStatus, browserChannel,
@@ -430,7 +499,7 @@ export const useAppStore = defineStore('app', () => {
     loadCreatorWorkflow, saveCreatorWorkflow,
     addHotMaterial, removeHotMaterial, selectHotMaterial, applyHotMaterialToCompose, setPlatformDrafts,
     addPublishScheduleItem, addPlatformDraftToSchedule,
-    updatePublishScheduleItem, updatePublishScheduleCheck, removePublishScheduleItem,
-    getPublishChecklistProgress,
+    updatePublishScheduleItem, updatePublishScheduleCheck, updatePublishScheduleMetric, removePublishScheduleItem,
+    getPublishChecklistProgress, getScheduleReviewScore,
   }
 })
