@@ -367,6 +367,142 @@ export const useAppStore = defineStore('app', () => {
       }))
       .sort((a, b) => b.gap - a.gap || a.count - b.count)
   )
+  const creatorNextActions = computed(() => {
+    const actions = []
+    const hasBrief = Boolean(composeForm.value.theme?.trim())
+    const hasDraft = Boolean(publishForm.value.content?.trim())
+    const hasPlatformDrafts = platformDrafts.value.length > 0
+    const activeMaterial = activeHotMaterial.value
+    const scheduleToCheck = publishScheduleSorted.value.find(item =>
+      item.status !== 'published' && getPublishChecklistProgress(item).done < PUBLISH_CHECK_ITEMS.length
+    )
+    const reviewTarget = publishScheduleSorted.value.find(item =>
+      item.status === 'published' && !getScheduleReviewScore(item).hasMetrics && !item.reviewNote
+    )
+    const reuseTarget = publishReuseCandidates.value[0]
+    const gapTarget = contentPillarGaps.value[0]
+
+    if (!hotMaterials.value.length) {
+      actions.push({
+        key: 'collect-material',
+        stage: '素材',
+        title: '先补一条热点素材',
+        detail: '把链接、评论区观点或市场线索放进素材箱，后续 Brief 才有燃料。',
+        actionLabel: '去素材箱',
+        targetPage: 'pipeline',
+        priority: 10,
+      })
+    }
+
+    if (activeMaterial && (!hasBrief || activeMaterial.status !== 'briefed')) {
+      actions.push({
+        key: 'generate-brief',
+        stage: 'Brief',
+        title: `提炼选题：${activeMaterial.title}`,
+        detail: '把当前素材转成主题、角度、受众和资料边界。',
+        actionLabel: '生成 Brief',
+        targetPage: 'pipeline',
+        priority: 20,
+        payload: { materialId: activeMaterial.id },
+      })
+    }
+
+    if (hasBrief && !hasDraft) {
+      actions.push({
+        key: 'compose-main-draft',
+        stage: '主稿',
+        title: `生成主稿：${composeForm.value.theme}`,
+        detail: 'Brief 已经就绪，下一步进入选题策划台生成公众号长文。',
+        actionLabel: '去生成主稿',
+        targetPage: 'pipeline',
+        priority: 30,
+      })
+    }
+
+    if ((hasDraft || hasBrief || activeMaterial?.rawText) && !hasPlatformDrafts) {
+      actions.push({
+        key: 'split-platforms',
+        stage: '分发',
+        title: '拆成多平台文案',
+        detail: '把主稿或 Brief 改写成公众号摘要、视频号口播、小红书笔记和朋友圈短文。',
+        actionLabel: '拆稿',
+        targetPage: 'pipeline',
+        priority: 40,
+      })
+    }
+
+    if (hasPlatformDrafts) {
+      const unscheduled = platformDrafts.value.filter(draft =>
+        !publishSchedule.value.some(item => item.sourceDraftPlatform === draft.platform && item.title === draft.title)
+      )
+      if (unscheduled.length) {
+        actions.push({
+          key: 'schedule-drafts',
+          stage: '排期',
+          title: `${unscheduled.length} 个平台稿待排期`,
+          detail: '把已经拆好的平台稿加入发布排期，再做发布前质检。',
+          actionLabel: '加入排期',
+          targetPage: 'pipeline',
+          priority: 50,
+        })
+      }
+    }
+
+    if (scheduleToCheck) {
+      const progress = getPublishChecklistProgress(scheduleToCheck)
+      actions.push({
+        key: 'prepublish-check',
+        stage: '质检',
+        title: `补齐发布包：${scheduleToCheck.title}`,
+        detail: `还差 ${progress.total - progress.done} 项检查，先核对事实、风险提示、互动和视觉物料。`,
+        actionLabel: '去质检',
+        targetPage: 'pipeline',
+        priority: 60,
+        payload: { scheduleId: scheduleToCheck.id },
+      })
+    }
+
+    if (reviewTarget) {
+      actions.push({
+        key: 'review-published',
+        stage: '复盘',
+        title: `补复盘：${reviewTarget.title}`,
+        detail: '录入阅读、互动、收藏、评论和复盘备注，为下一轮复用提供依据。',
+        actionLabel: '去复盘',
+        targetPage: 'pipeline',
+        priority: 70,
+        payload: { scheduleId: reviewTarget.id },
+      })
+    }
+
+    if (reuseTarget) {
+      actions.push({
+        key: 'reuse-candidate',
+        stage: '复用',
+        title: `回流高潜内容：${reuseTarget.title}`,
+        detail: `复盘分 ${reuseTarget.reviewScore}/100，适合扩写、短视频或系列选题。`,
+        actionLabel: '生成复用 Brief',
+        targetPage: 'pipeline',
+        priority: 80,
+        payload: { scheduleId: reuseTarget.id },
+      })
+    }
+
+    if (gapTarget) {
+      actions.push({
+        key: 'fill-pillar-gap',
+        stage: '补位',
+        title: `补齐${gapTarget.label}`,
+        detail: `本周还差 ${gapTarget.gap} 条，建议先做：${gapTarget.ideas[0]?.title || `${gapTarget.label}补位选题`}。`,
+        actionLabel: '生成补位 Brief',
+        targetPage: 'pipeline',
+        priority: 90,
+        payload: { pillarKey: gapTarget.key },
+      })
+    }
+
+    return actions.sort((a, b) => a.priority - b.priority).slice(0, 6)
+  })
 
   const sessionStatus = computed(() => serverState.value?.wechatSession ?? '未准备')
   const browserChannel = computed(() => serverState.value?.browserChannel ?? '-')
@@ -661,7 +797,7 @@ export const useAppStore = defineStore('app', () => {
     composeForm, publishForm, gptImagePrompt, packageResult,
     hotMaterials, activeHotMaterialId, activeHotMaterial, platformDrafts,
     publishSchedule, publishScheduleSorted, publishScheduleReadiness,
-    publishReviewSummary, publishReuseCandidates, contentPillarCoverage, contentPillarGaps, nextPublishScheduleItem,
+    publishReviewSummary, publishReuseCandidates, contentPillarCoverage, contentPillarGaps, creatorNextActions, nextPublishScheduleItem,
     publishCheckItems: PUBLISH_CHECK_ITEMS,
     contentPillars: CONTENT_PILLARS,
     history,

@@ -47,6 +47,26 @@
           <span class="meta-pill">{{ store.hotMaterials.length }} 条素材</span>
         </div>
 
+        <div v-if="nextActionList.length" class="next-action-card">
+          <div class="next-action-card__head">
+            <div>
+              <strong>下一步执行队列</strong>
+              <span>按素材、Brief、拆稿、排期、质检、复盘和补位自动排序</span>
+            </div>
+            <em>{{ nextActionList.length }} 个动作</em>
+          </div>
+          <div class="next-action-list">
+            <article v-for="action in nextActionList" :key="action.key">
+              <span>{{ action.stage }}</span>
+              <div>
+                <strong>{{ action.title }}</strong>
+                <p>{{ action.detail }}</p>
+              </div>
+              <button type="button" @click="runNextAction(action)">{{ action.actionLabel }}</button>
+            </article>
+          </div>
+        </div>
+
         <div class="creator-flow-grid">
           <section class="creator-flow-panel">
             <div class="creator-flow-panel__title">
@@ -819,6 +839,7 @@ const followupMessage = ref('')
 const followupError = ref(false)
 
 const statusMap = { pending: '待处理', running: '进行中', done: '已完成', failed: '失败' }
+const nextActionList = computed(() => store.creatorNextActions)
 const visualAspectOptions = [
   { value: '9:16', label: '9:16 公众号封面' },
   { value: '1:1', label: '1:1 社交卡片' },
@@ -1799,6 +1820,79 @@ function schedulePlatformDraft(draft) {
   if (!item) return
   composeMessage.value = `已加入排期：${item.platform} · ${formatTime(item.plannedFor)}`
   composeError.value = false
+}
+
+function scrollToCreatorWorkflow() {
+  document.querySelector('.creator-flow-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+function scrollToPublishSchedule() {
+  document.querySelector('.publish-schedule-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+function runNextAction(action) {
+  if (!action) return
+
+  if (action.key === 'collect-material') {
+    scrollToCreatorWorkflow()
+    composeMessage.value = '先把热点、链接或评论区观点放进素材箱'
+    composeError.value = false
+    return
+  }
+
+  if (action.key === 'generate-brief') {
+    if (action.payload?.materialId) store.selectHotMaterial(action.payload.materialId)
+    applyActiveMaterial()
+    return
+  }
+
+  if (action.key === 'compose-main-draft') {
+    scrollToComposeStudio()
+    composeMessage.value = 'Brief 已就绪，可以在选题策划台生成主稿'
+    composeError.value = false
+    return
+  }
+
+  if (action.key === 'split-platforms') {
+    generatePlatformDrafts()
+    return
+  }
+
+  if (action.key === 'schedule-drafts') {
+    const unscheduled = store.platformDrafts.filter(draft =>
+      !store.publishSchedule.some(item => item.sourceDraftPlatform === draft.platform && item.title === draft.title)
+    )
+    unscheduled.forEach(draft => store.addPlatformDraftToSchedule(draft))
+    composeMessage.value = unscheduled.length
+      ? `已把 ${unscheduled.length} 个平台稿加入排期`
+      : '平台稿已经在排期里了'
+    composeError.value = false
+    scrollToPublishSchedule()
+    return
+  }
+
+  if (action.key === 'prepublish-check' || action.key === 'review-published') {
+    scrollToPublishSchedule()
+    composeMessage.value = action.key === 'prepublish-check'
+      ? '请在排期卡片里补齐发布前检查'
+      : '请在发布后复盘区录入阅读、互动和备注'
+    composeError.value = false
+    return
+  }
+
+  if (action.key === 'reuse-candidate') {
+    const item = store.publishSchedule.find(entry => entry.id === action.payload?.scheduleId)
+    backflowScheduleItem(item, true)
+    return
+  }
+
+  if (action.key === 'fill-pillar-gap') {
+    const gap = store.contentPillarGaps.find(item => item.key === action.payload?.pillarKey) || store.contentPillarGaps[0]
+    createPillarGapMaterial(gap, true)
+    return
+  }
+
+  scrollToCreatorWorkflow()
 }
 
 function createPillarGapMaterial(gap, applyToCompose = false) {
@@ -3318,6 +3412,101 @@ function isRunSuccess(run) {
     linear-gradient(135deg, rgba(240, 253, 250, 0.9), rgba(255, 251, 235, 0.82));
 }
 
+.next-action-card {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 20px;
+  padding: 18px;
+  border: 1px solid rgba(245, 158, 11, 0.22);
+  border-radius: 24px;
+  background:
+    radial-gradient(circle at 6% 0%, rgba(245, 158, 11, 0.18), transparent 34%),
+    linear-gradient(135deg, rgba(255, 251, 235, 0.92), rgba(240, 253, 250, 0.86));
+}
+
+.next-action-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.next-action-card__head strong {
+  color: #111827;
+  font-size: 16px;
+  font-weight: 950;
+}
+
+.next-action-card__head span {
+  display: block;
+  margin-top: 4px;
+  color: rgba(71, 85, 105, 0.76);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.next-action-card__head em {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+  color: #b45309;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 950;
+}
+
+.next-action-list {
+  display: grid;
+  gap: 10px;
+}
+
+.next-action-list article {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 13px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.86);
+}
+
+.next-action-list span {
+  min-width: 48px;
+  padding: 6px 9px;
+  border-radius: 999px;
+  background: rgba(20, 184, 166, 0.1);
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 950;
+  text-align: center;
+}
+
+.next-action-list strong {
+  color: #111827;
+  font-size: 15px;
+  font-weight: 950;
+}
+
+.next-action-list p {
+  margin-top: 4px;
+  color: rgba(71, 85, 105, 0.76);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.5;
+}
+
+.next-action-list button {
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f59e0b, #14b8a6);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 950;
+  box-shadow: 0 12px 24px rgba(20, 184, 166, 0.18);
+}
+
 .pillar-gap-card__head {
   display: flex;
   align-items: center;
@@ -3412,21 +3601,29 @@ function isRunSuccess(run) {
 }
 
 @media (max-width: 760px) {
+  .next-action-card__head,
   .pillar-gap-card__head,
+  .next-action-list article,
   .pillar-gap-list article {
     grid-template-columns: 1fr;
   }
 
+  .next-action-card__head,
   .pillar-gap-card__head {
     align-items: flex-start;
   }
 
+  .next-action-list article,
   .pillar-gap-list article {
     display: grid;
   }
 
   .pillar-gap-actions {
     justify-content: flex-start;
+  }
+
+  .next-action-list button {
+    width: max-content;
   }
 }
 </style>

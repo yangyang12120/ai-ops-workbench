@@ -59,6 +59,7 @@ const workflowStats = computed(() => {
   }
 })
 const workflowProgress = computed(() => Math.round((workflowStats.value.readyCount / workflowStats.value.total) * 100))
+const nextActionQueue = computed(() => store.creatorNextActions.slice(0, 3))
 const scheduleStats = computed(() => {
   const items = store.publishScheduleSorted
   const published = items.filter(item => item.status === 'published').length
@@ -110,6 +111,10 @@ const visualReadinessLabel = computed(() => {
 function createPillarGapBrief(gap) {
   store.addPillarGapMaterial(gap.key, 0, { applyToCompose: true })
   ws.setPage('pipeline')
+}
+
+function openNextAction(action) {
+  ws.setPage(action.targetPage || 'pipeline')
 }
 
 const visualDistributionSlots = computed(() => {
@@ -279,6 +284,20 @@ function handleVisualSlot(slot) {
           <span>{{ step.label }}</span>
           <strong>{{ step.ready ? '已就绪' : '待处理' }}</strong>
           <p>{{ step.detail }}</p>
+        </article>
+      </div>
+      <div v-if="nextActionQueue.length" class="dashboard__next-queue">
+        <div class="dashboard__next-queue-head">
+          <strong>今天先做这几件</strong>
+          <span>系统按当前流水线状态自动排序</span>
+        </div>
+        <article v-for="action in nextActionQueue" :key="action.key">
+          <em>{{ action.stage }}</em>
+          <div>
+            <strong>{{ action.title }}</strong>
+            <p>{{ action.detail }}</p>
+          </div>
+          <button type="button" @click="openNextAction(action)">{{ action.actionLabel }}</button>
         </article>
       </div>
       <div class="dashboard__workflow-actions">
@@ -697,6 +716,86 @@ function handleVisualSlot(slot) {
   color: rgba(71, 85, 105, 0.74);
   font-size: 12px;
   line-height: 1.45;
+}
+
+.dashboard__next-queue {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid rgba(20, 184, 166, 0.2);
+  border-radius: 22px;
+  background:
+    linear-gradient(135deg, rgba(240, 253, 250, 0.88), rgba(255, 251, 235, 0.82));
+}
+
+.dashboard__next-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dashboard__next-queue-head strong {
+  color: #111827;
+  font-size: 14px;
+  font-weight: 950;
+}
+
+.dashboard__next-queue-head span {
+  color: rgba(71, 85, 105, 0.7);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.dashboard__next-queue article {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.84);
+}
+
+.dashboard__next-queue em {
+  display: inline-grid;
+  place-items: center;
+  min-width: 48px;
+  padding: 6px 9px;
+  border-radius: 999px;
+  background: rgba(20, 184, 166, 0.1);
+  color: #0f766e;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 950;
+}
+
+.dashboard__next-queue article strong {
+  display: block;
+  color: #111827;
+  font-size: 14px;
+  font-weight: 950;
+}
+
+.dashboard__next-queue article p {
+  margin-top: 4px;
+  color: rgba(71, 85, 105, 0.72);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.5;
+}
+
+.dashboard__next-queue button {
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #14b8a6, #f59e0b);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 950;
+  box-shadow: 0 12px 24px rgba(20, 184, 166, 0.18);
 }
 
 .dashboard__workflow-actions {
