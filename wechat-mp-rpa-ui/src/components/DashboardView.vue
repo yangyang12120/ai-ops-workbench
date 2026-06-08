@@ -78,6 +78,7 @@ const scheduleStats = computed(() => {
   }
 })
 const pillarCoverage = computed(() => store.contentPillarCoverage)
+const pillarGaps = computed(() => store.contentPillarGaps.slice(0, 3))
 const imageFiles = computed(() => (ws.files || []).filter((file) => {
   const name = String(file?.name || '').toLowerCase()
   const type = String(file?.type || '').toLowerCase()
@@ -105,6 +106,12 @@ const visualReadinessLabel = computed(() => {
   if (visualReadinessScore.value >= 48) return '待补视觉'
   return '待成稿'
 })
+
+function createPillarGapBrief(gap) {
+  store.addPillarGapMaterial(gap.key, 0, { applyToCompose: true })
+  ws.setPage('pipeline')
+}
+
 const visualDistributionSlots = computed(() => {
   const draftLength = store.publishForm.content?.trim().length || 0
   const hasCover = Boolean(store.publishForm.generatedCoverPath || store.coverPreviewSrc)
@@ -374,6 +381,20 @@ function handleVisualSlot(slot) {
           </div>
           <i><b :style="{ width: `${pillar.percent}%` }" /></i>
           <em>{{ pillar.published }} 个已发布</em>
+        </article>
+      </div>
+      <div v-if="pillarGaps.length" class="dashboard__pillar-gapbox">
+        <div class="dashboard__pillar-gapbox-head">
+          <strong>本周优先补位</strong>
+          <span>按目标缺口自动推荐，点击后进入选题策划台</span>
+        </div>
+        <article v-for="gap in pillarGaps" :key="gap.key">
+          <div>
+            <span>{{ gap.label }} · 还差 {{ gap.gap }} 条</span>
+            <strong>{{ gap.ideas[0]?.title || `${gap.label}补位选题` }}</strong>
+            <em>{{ gap.ideas[0]?.angle || '补齐栏目覆盖，形成稳定内容矩阵' }}</em>
+          </div>
+          <button type="button" @click="createPillarGapBrief(gap)">生成 Brief</button>
         </article>
       </div>
     </GlassCard>
@@ -987,6 +1008,90 @@ function handleVisualSlot(slot) {
   font-size: 11px;
   font-style: normal;
   font-weight: 900;
+}
+
+.dashboard__pillar-gapbox {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid rgba(245, 158, 11, 0.22);
+  border-radius: 22px;
+  background:
+    linear-gradient(135deg, rgba(255, 251, 235, 0.92), rgba(240, 253, 250, 0.86));
+}
+
+.dashboard__pillar-gapbox-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dashboard__pillar-gapbox-head strong {
+  color: #111827;
+  font-size: 14px;
+  font-weight: 950;
+}
+
+.dashboard__pillar-gapbox-head span {
+  color: rgba(71, 85, 105, 0.72);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.dashboard__pillar-gapbox article {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.82);
+}
+
+.dashboard__pillar-gapbox article span {
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 950;
+}
+
+.dashboard__pillar-gapbox article strong {
+  display: block;
+  margin-top: 4px;
+  color: #111827;
+  font-size: 14px;
+  font-weight: 950;
+}
+
+.dashboard__pillar-gapbox article em {
+  display: block;
+  margin-top: 4px;
+  color: rgba(71, 85, 105, 0.78);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.dashboard__pillar-gapbox button {
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f59e0b, #14b8a6);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 950;
+  box-shadow: 0 12px 24px rgba(20, 184, 166, 0.18);
+}
+
+@media (max-width: 760px) {
+  .dashboard__pillar-gapbox-head,
+  .dashboard__pillar-gapbox article {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 
 .dashboard__schedule-list em {

@@ -46,6 +46,74 @@ const CONTENT_PILLARS = [
   { key: 'community-story', label: '社群故事', target: 1 },
 ]
 
+const PILLAR_GAP_IDEAS = {
+  'market-hotspot': [
+    {
+      title: '本周市场最值得拆的一个变化',
+      angle: '先讲发生了什么，再给普通读者一个可复用的判断框架',
+      prompt: '梳理事件背景、影响对象、关键变量和风险提示，避免只追热点不解释原因。',
+    },
+    {
+      title: '一个热搜财经话题的冷静解读',
+      angle: '用三问三答拆掉情绪化观点',
+      prompt: '列出争议点、事实边界和读者最需要知道的行动提醒。',
+    },
+  ],
+  'ai-tools': [
+    {
+      title: '一个 AI 工具如何进入内容工作流',
+      angle: '从真实任务出发，说明能省哪一步、不能替代哪一步',
+      prompt: '写清工具适用场景、输入素材、产出检查点和人工复核边界。',
+    },
+    {
+      title: 'AI 生成内容的发布前质检清单',
+      angle: '把工具效率转成可执行 SOP',
+      prompt: '围绕事实核查、语气统一、平台改写和风险提示展开。',
+    },
+  ],
+  'commodity-research': [
+    {
+      title: '一个期货品种的供需矛盾快读',
+      angle: '把专业信息翻译成普通读者能理解的变量表',
+      prompt: '包含价格驱动、库存/需求、政策或季节因素，并补充非投资建议提醒。',
+    },
+    {
+      title: '从一张产业链图看品种机会',
+      angle: '用上中下游关系解释波动，不直接给交易结论',
+      prompt: '拆成产业链位置、关键成本、需求端变化和观察指标。',
+    },
+  ],
+  'creator-method': [
+    {
+      title: '一套可复用的新媒体选题方法',
+      angle: '把经验沉淀成团队每天都能照着跑的流程',
+      prompt: '包含输入来源、筛选标准、标题角度、复盘动作和负责人。',
+    },
+    {
+      title: '从一条爆款拆出下周内容计划',
+      angle: '用复盘结果反推系列化选题',
+      prompt: '拆标题、开头、评论区反馈、可复用素材和二次分发版本。',
+    },
+  ],
+  'community-story': [
+    {
+      title: '一个社群问题背后的真实用户需求',
+      angle: '从具体提问切入，提炼出内容产品可以回应的痛点',
+      prompt: '保留用户原始问题、场景、误区和可交付的解决建议。',
+    },
+    {
+      title: '本周社群里最值得回答的一问',
+      angle: '把答疑做成有传播价值的公开内容',
+      prompt: '先回应问题，再补背景知识，最后给读者一个互动问题。',
+    },
+  ],
+}
+
+const PILLAR_CONTENT_TYPE = {
+  'ai-tools': 'ai-explainer',
+  'commodity-research': 'commodity-analysis',
+}
+
 const REVIEW_METRIC_KEYS = ['views', 'engagements', 'saves', 'comments']
 
 function toMetricNumber(value) {
@@ -289,6 +357,16 @@ export const useAppStore = defineStore('app', () => {
       percent: Math.round((covered / rows.length) * 100),
     }
   })
+  const contentPillarGaps = computed(() =>
+    contentPillarCoverage.value.rows
+      .filter(pillar => pillar.count < pillar.target)
+      .map(pillar => ({
+        ...pillar,
+        gap: pillar.target - pillar.count,
+        ideas: PILLAR_GAP_IDEAS[pillar.key] || [],
+      }))
+      .sort((a, b) => b.gap - a.gap || a.count - b.count)
+  )
 
   const sessionStatus = computed(() => serverState.value?.wechatSession ?? '未准备')
   const browserChannel = computed(() => serverState.value?.browserChannel ?? '-')
@@ -485,6 +563,40 @@ export const useAppStore = defineStore('app', () => {
     return material
   }
 
+  function addPillarGapMaterial(pillarKey, ideaIndex = 0, { applyToCompose = false } = {}) {
+    const pillar = CONTENT_PILLARS.find(item => item.key === pillarKey)
+    if (!pillar) return null
+
+    const gap = contentPillarGaps.value.find(item => item.key === pillarKey)
+    const ideas = PILLAR_GAP_IDEAS[pillar.key] || []
+    const idea = ideas[ideaIndex] || ideas[0] || {
+      title: `${pillar.label}补位选题`,
+      angle: '补齐栏目覆盖，形成更稳定的内容矩阵',
+      prompt: '围绕栏目目标补一条可发布内容，并写清事实边界、读者价值和分发平台。',
+    }
+    const material = addHotMaterial({
+      title: idea.title,
+      source: `内容支柱缺口 · ${pillar.label}`,
+      rawText: [
+        `栏目：${pillar.label}`,
+        `当前排期：${gap?.count ?? 0}/${pillar.target}`,
+        gap ? `还差：${gap.gap} 条` : '',
+        `建议角度：${idea.angle}`,
+        '',
+        `执行提示：${idea.prompt}`,
+      ].filter(Boolean).join('\n'),
+      tags: ['栏目补位', pillar.label],
+      status: 'gap-fill',
+    })
+
+    if (material && applyToCompose) {
+      composeForm.value.contentType = PILLAR_CONTENT_TYPE[pillar.key] || 'hot-commentary'
+      composeForm.value.angle = idea.angle
+      applyHotMaterialToCompose(material)
+    }
+    return material
+  }
+
   function setPlatformDrafts(drafts) {
     platformDrafts.value = Array.isArray(drafts) ? drafts.slice(0, 12) : []
     saveCreatorWorkflow()
@@ -549,7 +661,7 @@ export const useAppStore = defineStore('app', () => {
     composeForm, publishForm, gptImagePrompt, packageResult,
     hotMaterials, activeHotMaterialId, activeHotMaterial, platformDrafts,
     publishSchedule, publishScheduleSorted, publishScheduleReadiness,
-    publishReviewSummary, publishReuseCandidates, contentPillarCoverage, nextPublishScheduleItem,
+    publishReviewSummary, publishReuseCandidates, contentPillarCoverage, contentPillarGaps, nextPublishScheduleItem,
     publishCheckItems: PUBLISH_CHECK_ITEMS,
     contentPillars: CONTENT_PILLARS,
     history,
@@ -562,7 +674,7 @@ export const useAppStore = defineStore('app', () => {
     fetchTemplates, fetchHistory, taskStatusLabel, taskLabelText,
     loadCreatorWorkflow, saveCreatorWorkflow,
     addHotMaterial, removeHotMaterial, selectHotMaterial,
-    applyHotMaterialToCompose, backflowScheduleItemToMaterial, setPlatformDrafts,
+    applyHotMaterialToCompose, backflowScheduleItemToMaterial, addPillarGapMaterial, setPlatformDrafts,
     addPublishScheduleItem, addPlatformDraftToSchedule,
     updatePublishScheduleItem, updatePublishScheduleCheck, updatePublishScheduleMetric, removePublishScheduleItem,
     getPublishChecklistProgress, getScheduleReviewScore,

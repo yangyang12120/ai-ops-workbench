@@ -126,6 +126,29 @@
           </article>
         </div>
 
+        <div v-if="pillarGapPreview.length" class="pillar-gap-card">
+          <div class="pillar-gap-card__head">
+            <div>
+              <strong>栏目缺口补位</strong>
+              <span>根据发布排期的内容支柱覆盖率，补齐本周内容矩阵</span>
+            </div>
+            <em>{{ pillarGapPreview.length }} 个缺口</em>
+          </div>
+          <div class="pillar-gap-list">
+            <article v-for="gap in pillarGapPreview" :key="gap.key">
+              <div>
+                <span>{{ gap.label }} · {{ gap.count }}/{{ gap.target }}</span>
+                <strong>{{ gap.ideas[0]?.title || `${gap.label}补位选题` }}</strong>
+                <p>{{ gap.ideas[0]?.angle || '补齐栏目覆盖，形成稳定内容矩阵' }}</p>
+              </div>
+              <div class="pillar-gap-actions">
+                <button type="button" @click="createPillarGapMaterial(gap)">加入素材箱</button>
+                <button type="button" @click="createPillarGapMaterial(gap, true)">生成补位 Brief</button>
+              </div>
+            </article>
+          </div>
+        </div>
+
         <div class="publish-schedule-card">
           <div class="publish-schedule-card__head">
             <div>
@@ -933,6 +956,7 @@ const canSplitPlatforms = computed(() =>
   Boolean(store.publishForm.content?.trim() || store.composeForm.theme?.trim() || store.activeHotMaterial?.rawText)
 )
 const publishSchedulePreview = computed(() => store.publishScheduleSorted.slice(0, 6))
+const pillarGapPreview = computed(() => store.contentPillarGaps.slice(0, 5))
 const briefChecklist = computed(() => [
   { label: '主题已确定', ready: Boolean(store.composeForm.theme?.trim()) },
   { label: '受众已填写', ready: Boolean(store.composeForm.audience?.trim()) },
@@ -1774,6 +1798,23 @@ function schedulePlatformDraft(draft) {
   const item = store.addPlatformDraftToSchedule(draft)
   if (!item) return
   composeMessage.value = `已加入排期：${item.platform} · ${formatTime(item.plannedFor)}`
+  composeError.value = false
+}
+
+function createPillarGapMaterial(gap, applyToCompose = false) {
+  const material = store.addPillarGapMaterial(gap.key, 0, { applyToCompose })
+  if (!material) {
+    composeMessage.value = '生成补位素材失败，请稍后重试'
+    composeError.value = true
+    return
+  }
+
+  if (applyToCompose) {
+    scrollToComposeStudio()
+    composeMessage.value = `已生成补位 Brief：${material.title}`
+  } else {
+    composeMessage.value = `已加入素材箱：${material.title}`
+  }
   composeError.value = false
 }
 
@@ -3263,6 +3304,129 @@ function isRunSuccess(run) {
   .pipeline__main .glass-card,
   .pipeline .glass-card {
     padding: 16px !important;
+  }
+}
+.pillar-gap-card {
+  display: grid;
+  gap: 14px;
+  margin-top: 20px;
+  padding: 18px;
+  border: 1px solid rgba(20, 184, 166, 0.2);
+  border-radius: 24px;
+  background:
+    radial-gradient(circle at 8% 8%, rgba(20, 184, 166, 0.16), transparent 34%),
+    linear-gradient(135deg, rgba(240, 253, 250, 0.9), rgba(255, 251, 235, 0.82));
+}
+
+.pillar-gap-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pillar-gap-card__head strong {
+  color: #111827;
+  font-size: 16px;
+  font-weight: 950;
+}
+
+.pillar-gap-card__head span {
+  display: block;
+  margin-top: 4px;
+  color: rgba(71, 85, 105, 0.76);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.pillar-gap-card__head em {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.8);
+  color: #0f766e;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 950;
+}
+
+.pillar-gap-list {
+  display: grid;
+  gap: 10px;
+}
+
+.pillar-gap-list article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  padding: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.84);
+}
+
+.pillar-gap-list span {
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 950;
+}
+
+.pillar-gap-list strong {
+  display: block;
+  margin-top: 4px;
+  color: #111827;
+  font-size: 15px;
+  font-weight: 950;
+}
+
+.pillar-gap-list p {
+  margin-top: 5px;
+  color: rgba(71, 85, 105, 0.78);
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.55;
+}
+
+.pillar-gap-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.pillar-gap-actions button {
+  padding: 8px 12px;
+  border: 1px solid rgba(20, 184, 166, 0.22);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.86);
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 950;
+}
+
+.pillar-gap-actions button:last-child {
+  border-color: transparent;
+  background: linear-gradient(135deg, #14b8a6, #f59e0b);
+  color: #fff;
+  box-shadow: 0 12px 24px rgba(20, 184, 166, 0.18);
+}
+
+@media (max-width: 760px) {
+  .pillar-gap-card__head,
+  .pillar-gap-list article {
+    grid-template-columns: 1fr;
+  }
+
+  .pillar-gap-card__head {
+    align-items: flex-start;
+  }
+
+  .pillar-gap-list article {
+    display: grid;
+  }
+
+  .pillar-gap-actions {
+    justify-content: flex-start;
   }
 }
 </style>
