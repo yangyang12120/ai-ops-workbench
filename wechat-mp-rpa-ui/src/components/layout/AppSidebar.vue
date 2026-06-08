@@ -549,6 +549,12 @@ body.scene-operation .app-sidebar {
 
 body.scene-operation .app-sidebar__item {
   color: var(--text-secondary);
+  transition:
+    transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    background 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 body.scene-operation .app-sidebar__group-label {
   color: rgba(71, 85, 105, 0.58);
@@ -559,12 +565,14 @@ body.scene-operation .app-sidebar__group-label::after {
 body.scene-operation .app-sidebar__item:hover {
   color: var(--text-primary);
   background: rgba(0, 0, 0, 0.04);
+  transform: translateX(3px);
 }
 body.scene-operation .app-sidebar__item--active {
   color: var(--text-primary) !important;
   background: rgba(14, 203, 129, 0.08) !important;
   border-color: rgba(14, 203, 129, 0.12) !important;
   box-shadow: 0 0 16px rgba(14, 203, 129, 0.06) !important;
+  transform: translateX(2px);
 }
 body.scene-operation .app-sidebar__footer {
   border-top-color: rgba(15, 23, 42, 0.1);
@@ -573,10 +581,16 @@ body.scene-operation .app-sidebar__ai-entry {
   color: #0ab874;
   background: rgba(14, 203, 129, 0.06);
   border-color: rgba(14, 203, 129, 0.12);
+  transition:
+    transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    background 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 body.scene-operation .app-sidebar__ai-entry:hover {
   background: rgba(14, 203, 129, 0.12);
   border-color: rgba(14, 203, 129, 0.2);
+  transform: translateX(3px);
   box-shadow: none;
 }
 body.scene-operation .app-sidebar__ai-arrow {

@@ -309,6 +309,62 @@ body.scene-operation .glass-input:focus {
 }
 
 /* 亮色模式 — 主按钮 */
+body.scene-operation .btn-primary,
+body.scene-operation .btn-secondary,
+body.scene-operation .btn-ghost,
+body.scene-operation .btn-ghost-sm {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  transform: translateZ(0);
+  transition:
+    transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    background 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+body.scene-operation .btn-primary::after,
+body.scene-operation .btn-secondary::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 0%, rgba(255, 255, 255, 0.32) 44%, transparent 68%);
+  transform: translateX(-135%);
+  transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+  mix-blend-mode: screen;
+}
+
+body.scene-operation .btn-primary:hover:not(:disabled),
+body.scene-operation .btn-secondary:hover:not(:disabled),
+body.scene-operation .btn-ghost:hover:not(:disabled),
+body.scene-operation .btn-ghost-sm:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+
+body.scene-operation .btn-primary:hover:not(:disabled)::after,
+body.scene-operation .btn-secondary:hover:not(:disabled)::after {
+  transform: translateX(135%);
+}
+
+body.scene-operation .btn-primary:active:not(:disabled),
+body.scene-operation .btn-secondary:active:not(:disabled),
+body.scene-operation .btn-ghost:active:not(:disabled),
+body.scene-operation .btn-ghost-sm:active:not(:disabled) {
+  transform: translateY(0) scale(0.985);
+}
+
+body.scene-operation .btn-primary:focus-visible,
+body.scene-operation .btn-secondary:focus-visible,
+body.scene-operation .btn-ghost:focus-visible,
+body.scene-operation .btn-ghost-sm:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 4px rgba(14, 203, 129, 0.16), 0 12px 26px rgba(14, 203, 129, 0.12);
+}
+
 body.scene-operation .btn-primary {
   background: linear-gradient(135deg, #0ecb81 0%, #0ab874 100%);
   color: #fff;
@@ -360,16 +416,24 @@ body.scene-operation .app-sidebar {
 }
 body.scene-operation .app-sidebar__item {
   color: var(--text-secondary);
+  transition:
+    transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    background 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 body.scene-operation .app-sidebar__item:hover {
   color: var(--text-primary);
   background: rgba(0, 0, 0, 0.04);
+  transform: translateX(3px);
 }
 body.scene-operation .app-sidebar__item--active {
   color: var(--text-primary) !important;
   background: rgba(14, 203, 129, 0.08) !important;
   border-color: rgba(14, 203, 129, 0.12) !important;
   box-shadow: 0 0 16px rgba(14, 203, 129, 0.06) !important;
+  transform: translateX(2px);
 }
 
 /* 亮色模式 — 文件列表组件 */
@@ -439,10 +503,16 @@ body.scene-operation .app-sidebar__ai-entry {
   color: #0ab874;
   background: rgba(14, 203, 129, 0.06);
   border-color: rgba(14, 203, 129, 0.12);
+  transition:
+    transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    background 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 body.scene-operation .app-sidebar__ai-entry:hover {
   background: rgba(14, 203, 129, 0.12);
   border-color: rgba(14, 203, 129, 0.2);
+  transform: translateX(3px);
   box-shadow: none;
 }
 

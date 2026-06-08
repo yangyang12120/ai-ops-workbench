@@ -1775,9 +1775,127 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 
+.dashboard-op__hero-actions .btn-primary,
+.dashboard-op__hero-actions .btn-secondary,
+.dashboard-op__metric-card,
+.dashboard-op__pipeline-card,
+.dashboard-op__command-card,
+.dashboard-op__fold-btn,
+.dashboard-op__next-list button {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  transform: translateZ(0);
+  will-change: transform, border-color, box-shadow;
+  transition:
+    transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    background 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dashboard-op__metric-card::after,
+.dashboard-op__pipeline-card::after,
+.dashboard-op__command-card::after,
+.dashboard-op__next-list button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(115deg, transparent 0%, rgba(255, 255, 255, 0.76) 48%, transparent 70%),
+    radial-gradient(circle at 20% 0%, rgba(14, 203, 129, 0.08), transparent 34%);
+  opacity: 0;
+  transform: translateX(-120%);
+  transition:
+    opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.46s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dashboard-op__metric-card > *,
+.dashboard-op__pipeline-card > *,
+.dashboard-op__command-card > *,
+.dashboard-op__fold-btn > *,
+.dashboard-op__next-list button > * {
+  position: relative;
+  z-index: 1;
+}
+
+.dashboard-op__metric-card:hover,
+.dashboard-op__pipeline-card:hover,
+.dashboard-op__command-card:hover,
+.dashboard-op__fold-btn:hover,
+.dashboard-op__next-list button:hover {
+  transform: translateY(-3px);
+}
+
+.dashboard-op__metric-card:hover::after,
+.dashboard-op__pipeline-card:hover::after,
+.dashboard-op__command-card:hover::after,
+.dashboard-op__next-list button:hover::after {
+  opacity: 1;
+  transform: translateX(120%);
+}
+
+.dashboard-op__metric-card:active,
+.dashboard-op__pipeline-card:active,
+.dashboard-op__command-card:active,
+.dashboard-op__fold-btn:active,
+.dashboard-op__next-list button:active {
+  transform: translateY(0) scale(0.986);
+}
+
+.dashboard-op__metric-card:focus-visible,
+.dashboard-op__pipeline-card:focus-visible,
+.dashboard-op__command-card:focus-visible,
+.dashboard-op__fold-btn:focus-visible,
+.dashboard-op__next-list button:focus-visible {
+  outline: none;
+  border-color: rgba(14, 203, 129, 0.44);
+  box-shadow: 0 0 0 4px rgba(14, 203, 129, 0.14), 0 16px 36px rgba(15, 23, 42, 0.08);
+}
+
+.dashboard-op__metric-card:hover .dashboard-op__metric-icon,
+.dashboard-op__pipeline-card:hover .dashboard-op__pipeline-icon,
+.dashboard-op__command-card:hover .dashboard-op__command-icon {
+  transform: translateY(-1px) scale(1.06);
+}
+
+.dashboard-op__metric-icon,
+.dashboard-op__pipeline-icon,
+.dashboard-op__command-icon {
+  transition:
+    transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dashboard-op__metric-card {
+  animation: op-soft-rise 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.dashboard-op__metric-card:nth-child(2) { animation-delay: 0.03s; }
+.dashboard-op__metric-card:nth-child(3) { animation-delay: 0.06s; }
+.dashboard-op__metric-card:nth-child(4) { animation-delay: 0.09s; }
+.dashboard-op__metric-card:nth-child(5) { animation-delay: 0.12s; }
+.dashboard-op__metric-card:nth-child(6) { animation-delay: 0.15s; }
+.dashboard-op__metric-card:nth-child(7) { animation-delay: 0.18s; }
+.dashboard-op__metric-card:nth-child(8) { animation-delay: 0.21s; }
+
 @keyframes op-pillar-float {
   0%, 100% { transform: translateZ(58px) translateY(0); }
   50% { transform: translateZ(64px) translateY(-4px); }
+}
+
+@keyframes op-soft-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 @media (max-width: 1360px) {
@@ -1856,7 +1974,8 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dashboard-op__iso-pillar {
+  .dashboard-op__iso-pillar,
+  .dashboard-op__metric-card {
     animation: none !important;
   }
 }

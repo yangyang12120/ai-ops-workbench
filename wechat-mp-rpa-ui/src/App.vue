@@ -24,7 +24,7 @@
     />
 
     <!-- 主内容区 -->
-    <Transition name="shared-axis-x" mode="out-in">
+    <Transition name="workspace-switch" mode="out-in">
       <div
         v-if="isAuthenticated"
         :key="`${ws.activeScene}-${ws.activePage}`"
@@ -194,6 +194,48 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   transition: padding var(--duration-standard, 0.25s) var(--ease-emphasis, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.workspace-switch-enter-active {
+  transition:
+    opacity 0.26s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.26s cubic-bezier(0.16, 1, 0.3, 1),
+    filter 0.26s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform, filter;
+}
+
+.workspace-switch-leave-active {
+  transition:
+    opacity 0.1s cubic-bezier(0.4, 0, 1, 1),
+    transform 0.1s cubic-bezier(0.4, 0, 1, 1),
+    filter 0.1s cubic-bezier(0.4, 0, 1, 1);
+  will-change: opacity, transform, filter;
+}
+
+.workspace-switch-enter-from {
+  opacity: 0;
+  transform: translate3d(14px, 0, 0) scale(0.996);
+  filter: blur(2px);
+}
+
+.workspace-switch-leave-to {
+  opacity: 0;
+  transform: translate3d(-8px, 0, 0) scale(0.998);
+  filter: blur(1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-switch-enter-active,
+  .workspace-switch-leave-active {
+    transition: none !important;
+  }
+
+  .workspace-switch-enter-from,
+  .workspace-switch-leave-to {
+    opacity: 1 !important;
+    transform: none !important;
+    filter: none !important;
+  }
 }
 
 /* 移动端：底部导航栏留白 */
