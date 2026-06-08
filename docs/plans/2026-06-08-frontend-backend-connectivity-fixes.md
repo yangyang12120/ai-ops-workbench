@@ -339,11 +339,12 @@ Select-String -Path .\cloudflare\api-proxy-worker.js -Pattern "api/v1/ai/extract
 git diff --check
 ```
 
-Remaining external/deployment work:
+External/deployment status after execution:
 
-- Sync/restart the backend runtime after review.
-- Fix and verify `https://api.xiaoyingying.top/api/state` TLS/reverse-proxy health on the server.
-- Run authenticated browser checks for AI streaming, Codx health, and Feishu SSE after deployment.
+- Worker was deployed and smoke tested.
+- Backend runtime was patched and PM2 was restarted through Tencent Cloud TAT.
+- `https://api.xiaoyingying.top/api/state` TLS/reverse-proxy health was fixed on the server and verified from this workstation.
+- Remaining manual browser checks: AI streaming and Feishu SSE should be clicked through with a logged-in browser session and any required AI/image quota.
 
 Worker deployment completed on 2026-06-08:
 
@@ -352,35 +353,16 @@ Worker deployment completed on 2026-06-08:
 - Verified `https://www.xiaoyingying.top/api/state` returned HTTP 200.
 - Verified direct backend `http://YOUR_SERVER_IP:3088/api/state` returned HTTP 200.
 - Verified login smoke check through Worker returned HTTP 200 and follow-up state showed `loggedIn:true`.
-- Confirmed `https://api.xiaoyingying.top/api/state` still fails TLS trust and remains a server-side fix.
+- At this point `https://api.xiaoyingying.top/api/state` still failed TLS trust; the server-side TLS fix is recorded below.
 
-Backend deployment status on 2026-06-08:
+Backend access/deployment notes on 2026-06-08:
 
 - Remote backend runtime is on the production server, not this workstation.
 - Direct backend API `http://YOUR_SERVER_IP:3088/api/state` is reachable.
 - SSH `22`, WinRM `5985/5986`, and SMB `445` were not reachable from this workstation.
-- RDP `3389` is reachable, but no safe automated command channel was available in this session.
-- Tencent Cloud API credentials from the local credentials note failed TC3 signature validation, so TAT/cloud assistant was not usable.
-
-Run on the production server after opening an RDP/cloud command channel:
-
-```powershell
-git -C C:\www\shared pull --ff-only origin master
-powershell -ExecutionPolicy Bypass -File C:\www\shared\backend\sync-backend-to-runtime.ps1 `
-  -RuntimeBackendDir C:\www\wechat-mp-rpa\backend
-cd C:\www\wechat-mp-rpa
-npm install --omit=dev
-pm2 restart xiaoyingying-api
-Invoke-WebRequest -UseBasicParsing http://127.0.0.1:3088/api/state | Select-Object StatusCode,Content
-Invoke-WebRequest -UseBasicParsing http://127.0.0.1:3088/api/codx/health | Select-Object StatusCode,Content
-```
-
-Then verify from this workstation:
-
-```powershell
-Invoke-WebRequest -UseBasicParsing https://www.xiaoyingying.top/api/state | Select-Object StatusCode,Content
-Invoke-WebRequest -UseBasicParsing https://www.xiaoyingying.top/api/codx/health | Select-Object StatusCode,Content
-```
+- RDP `3389` is reachable.
+- Tencent Cloud TAT was available after using the current Tencent Cloud credentials, so server-side checks and minimal patches were performed without RDP.
+- Because `C:\www\shared` had server-local uncommitted changes and was behind `origin/master`, no full `git pull` was performed during this fix.
 
 Backend Codx health deployment completed on 2026-06-08:
 
@@ -407,3 +389,30 @@ Current Codx result:
 
 - Frontend/backend route is now wired and no longer 404s.
 - The remaining broken function is the Codx upstream service itself, expected at `CODX_BASE_URL` default `http://127.0.0.1:3001`.
+
+API origin TLS fix completed on 2026-06-08:
+
+- Root cause: `api.xiaoyingying.top` was still presenting a Cloudflare Origin certificate, so normal clients failed with `SELF_SIGNED_CERT_IN_CHAIN` / untrusted root.
+- Updated `C:\BtSoft\nginx\conf\vhost\api.xiaoyingying.top.conf` to use:
+  - `C:/BtSoft/nginx/conf/cert/api.xiaoyingying.top/fullchain.pem`
+  - `C:/BtSoft/nginx/conf/cert/api.xiaoyingying.top/privkey.pem`
+- Removed a UTF-8 BOM introduced during config editing after `nginx -t` reported `unknown directive "server"`.
+- Found duplicate Nginx master/worker groups; the stale group was still returning the old Cloudflare Origin certificate.
+- Performed a controlled Nginx restart after `nginx -t` passed, then verified local SNI returned:
+  - Subject: `CN=api.xiaoyingying.top`
+  - Issuer: `CN=E8, O=Let's Encrypt, C=US`
+  - Expiry: `2026-08-14T18:38:42`
+- Verified from this workstation:
+  - `https://api.xiaoyingying.top/api/state` returned HTTP 200 with normal TLS trust.
+  - Node TLS strict verification returned `authorized: true`.
+  - `https://www.xiaoyingying.top/api/state` still returned HTTP 200.
+
+Final regression status on 2026-06-08:
+
+- `node --check .\backend\server.mjs` passed.
+- `npm.cmd run build` from `wechat-mp-rpa-ui` passed.
+- Worker route smoke checks passed for `/api/state` and login state through `https://www.xiaoyingying.top`.
+- Direct backend `http://YOUR_SERVER_IP:3088/api/state` returned HTTP 200.
+- Official API origin `https://api.xiaoyingying.top/api/state` returned HTTP 200 with trusted TLS.
+- Authenticated `https://www.xiaoyingying.top/api/codx/health` returned HTTP 503 with `{"ok":false,"data":{"ok":false,"configured":true,"error":"fetch failed"}}`, which confirms the route is wired and `127.0.0.1:3001` is the remaining unavailable upstream.
+- `resourceApi.js` removal was verified by source search and frontend build.
