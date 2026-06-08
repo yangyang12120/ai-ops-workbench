@@ -60,6 +60,18 @@ The PR scene should feel like a calm command center for crisis response: informa
 - Long names must truncate gracefully with title text or a detail panel.
 - Motion should clarify state changes only. Avoid continuous decorative animation in dense PR views.
 
+## Dashboard Concision Pattern
+
+When polishing the PR operations home/dashboard, optimize for a calm working surface instead of a descriptive landing page:
+
+- Keep the hero title stable and short, such as `公关运营工作台`; move greeting or freshness cues into small supporting text.
+- Keep hero support copy to one sentence under 24 Chinese characters when possible.
+- Use one primary CTA in the hero. Secondary CTAs should be visually lighter and limited to two.
+- Avoid route-list labels such as `任务 / 客户 / 排班 / SOP` when nearby buttons or cards already provide the same navigation.
+- Keep visible weights mostly 400/500/700; avoid oversized bold Chinese text inside compact panels.
+- Reduce green glow, border strength, and decorative 3D scale before adding new content. Atmosphere should support the task, not explain the product.
+- For metric and command cards, prefer smaller icons, 10-14px gaps, 10-14px radii, and one-line descriptions with truncation.
+
 ## Acceptance Checklist
 
 - The PR scene fits above-the-fold better than before without hiding primary actions.

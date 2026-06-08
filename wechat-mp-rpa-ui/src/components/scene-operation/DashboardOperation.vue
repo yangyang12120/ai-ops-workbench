@@ -149,17 +149,17 @@ onBeforeUnmount(() => {
       <div class="dashboard-op__hero">
         <div class="dashboard-op__hero-copy">
           <div class="dashboard-op__phase-label">
-            <span>公关运营台</span>
-            <b>任务 / 客户 / 排班 / SOP</b>
+            <span>公关运营</span>
+            <b>{{ greeting }} · 今日重点</b>
           </div>
-          <h1>{{ greeting }}，公关运营工作台</h1>
+          <h1>公关运营工作台</h1>
           <p>
-            聚合客户跟进、监测排班、资料归档和 SOP 流程，先把今天要处理的运营事项收口。
+            客户、排班、资料与 SOP，一屏处理今日重点。
           </p>
           <div class="dashboard-op__hero-actions">
-            <button class="btn-primary" @click="ws.setPage('products')">查看业务管理</button>
-            <button class="btn-secondary" @click="ws.setPage('monitoring')">监测排班</button>
-            <button class="btn-secondary" @click="ws.setPage('customers')">客户跟进</button>
+            <button class="btn-primary" @click="ws.setPage('kanban')">处理今日任务</button>
+            <button class="btn-secondary dashboard-op__link-btn" @click="ws.setPage('monitoring')">监测排班</button>
+            <button class="btn-secondary dashboard-op__link-btn" @click="ws.setPage('customers')">客户跟进</button>
           </div>
         </div>
         <div class="dashboard-op__hero-visual" aria-hidden="true">
@@ -247,9 +247,9 @@ onBeforeUnmount(() => {
 
     <section class="dashboard-op__situation">
       <div class="dashboard-op__situation-copy">
-        <p class="kicker">3D 态势总览</p>
-        <h2>三维态势视图</h2>
-        <p>3D 关系图、运营地形和风险柱状图已折叠，首屏优先保留任务、客户、监测排班和 SOP 操作入口。</p>
+        <p class="kicker">态势视图</p>
+        <h2>3D 态势</h2>
+        <p>关系、地形、风险图已折叠，需要时展开查看。</p>
       </div>
       <div class="dashboard-op__situation-visual" aria-hidden="true">
         <div class="dashboard-op__city-plane">
@@ -329,16 +329,16 @@ onBeforeUnmount(() => {
         <h2>AI 建议动作</h2>
         <div class="dashboard-op__next-list">
           <button @click="ws.setPage('customers')">
-            <span>优先检查续费意向低的客户</span>
-            <small>发现 2 个续费风险客户，建议跟进</small>
+            <span>跟进续费风险客户</span>
+            <small>2 个客户需要确认下一步</small>
           </button>
           <button @click="ws.setPage('monitoring')">
-            <span>同步本周监测排班和交接摘要</span>
-            <small>把值班变更写回任务看板</small>
+            <span>复核本周监测排班</span>
+            <small>同步值班变化和交接摘要</small>
           </button>
           <button @click="ws.setPage('sop-engine')">
-            <span>把高频问题生成 SOP 草案</span>
-            <small>适合沉淀为标准处理动作</small>
+            <span>沉淀高频问题 SOP</span>
+            <small>生成可复用处理动作</small>
           </button>
         </div>
       </GlassCard>
@@ -1251,21 +1251,21 @@ onBeforeUnmount(() => {
 
 .dashboard-op__top-grid {
   display: grid;
-  grid-template-columns: minmax(420px, 0.56fr) minmax(560px, 1fr);
-  gap: 22px;
+  grid-template-columns: minmax(400px, 0.52fr) minmax(560px, 1fr);
+  gap: 18px;
   align-items: stretch;
 }
 
 .dashboard-op__hero {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 210px;
+  grid-template-columns: minmax(0, 1fr) 190px;
   align-items: center;
-  min-height: 262px;
-  padding: 28px 28px 24px;
-  border: 1px solid rgba(14, 203, 129, 0.16);
-  border-radius: 18px;
+  min-height: 236px;
+  padding: 26px 26px 22px;
+  border: 1px solid rgba(14, 203, 129, 0.12);
+  border-radius: 16px;
   background:
-    radial-gradient(circle at 92% 30%, rgba(14, 203, 129, 0.18), transparent 34%),
+    radial-gradient(circle at 92% 30%, rgba(14, 203, 129, 0.12), transparent 34%),
     linear-gradient(135deg, rgba(241, 253, 248, 0.98), rgba(255, 255, 255, 0.94) 62%);
   box-shadow: var(--op-shadow);
 }
@@ -1276,7 +1276,7 @@ onBeforeUnmount(() => {
 }
 
 .dashboard-op__phase-label {
-  gap: 12px;
+  gap: 10px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -1284,50 +1284,52 @@ onBeforeUnmount(() => {
 }
 
 .dashboard-op__phase-label span {
-  padding: 8px 14px;
+  padding: 7px 12px;
   border-radius: 999px;
   background: linear-gradient(135deg, #08b978, #0ecb81);
-  box-shadow: 0 10px 20px rgba(14, 203, 129, 0.24);
+  box-shadow: 0 8px 16px rgba(14, 203, 129, 0.18);
   color: #fff;
-  font-size: 13px;
+  font-size: 12px;
+  font-weight: 700;
   letter-spacing: 0;
 }
 
 .dashboard-op__phase-label b {
-  color: #0aa56f;
-  font-size: 13px;
-  font-weight: 700;
+  color: #0a9f6c;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .dashboard-op__hero-copy h1,
 .dashboard-op__hero-grid--compact .dashboard-op__hero-copy h1 {
-  max-width: 520px;
-  margin: 24px 0 0;
+  max-width: 420px;
+  margin: 20px 0 0;
   color: #0f172a;
-  font-size: 30px;
-  line-height: 1.18;
+  font-size: 29px;
+  line-height: 1.14;
+  font-weight: 700;
   letter-spacing: 0;
 }
 
 .dashboard-op__hero-copy p:not(.kicker),
 .dashboard-op__hero-grid--compact .dashboard-op__hero-copy p:not(.kicker) {
   max-width: 510px;
-  margin: 14px 0 0;
+  margin: 12px 0 0;
   color: #667085;
   font-size: 14px;
-  line-height: 1.8;
+  line-height: 1.58;
 }
 
 .dashboard-op__hero-actions,
 .dashboard-op__hero-grid--compact .dashboard-op__hero-actions {
-  gap: 14px;
-  margin-top: 30px;
+  gap: 10px;
+  margin-top: 26px;
 }
 
 .dashboard-op__hero-actions .btn-primary,
 .dashboard-op__hero-actions .btn-secondary {
   min-height: 42px;
-  padding: 0 22px;
+  padding: 0 20px;
   border-radius: 999px;
   font-weight: 700;
 }
@@ -1339,22 +1341,30 @@ onBeforeUnmount(() => {
 
 .dashboard-op__hero-actions .btn-secondary {
   border-color: rgba(14, 203, 129, 0.36);
-  background: rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.66);
   color: #0a9f6c;
+}
+
+.dashboard-op__hero-actions .dashboard-op__link-btn {
+  min-height: 38px;
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: none;
 }
 
 .dashboard-op__hero-visual {
   position: relative;
-  min-height: 190px;
+  min-height: 172px;
   perspective: 900px;
 }
 
 .dashboard-op__iso-board {
   position: absolute;
-  right: -8px;
-  bottom: 12px;
-  width: 220px;
-  height: 150px;
+  right: -12px;
+  bottom: 16px;
+  width: 196px;
+  height: 134px;
   transform: rotateX(58deg) rotateZ(-35deg);
   transform-style: preserve-3d;
   border: 1px solid rgba(14, 203, 129, 0.22);
@@ -1363,7 +1373,7 @@ onBeforeUnmount(() => {
     linear-gradient(135deg, rgba(255, 255, 255, 0.94), rgba(218, 252, 238, 0.82)),
     linear-gradient(90deg, rgba(14, 203, 129, 0.08) 1px, transparent 1px);
   background-size: auto, 32px 32px;
-  box-shadow: 0 34px 48px rgba(14, 203, 129, 0.16);
+  box-shadow: 0 28px 42px rgba(14, 203, 129, 0.12);
 }
 
 .dashboard-op__iso-board::before {
@@ -1410,20 +1420,20 @@ onBeforeUnmount(() => {
 .dashboard-op__metric-stack {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
 .dashboard-op__metric-card {
   display: grid;
-  grid-template-columns: 52px minmax(0, 1fr);
-  gap: 14px;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 12px;
   align-items: center;
-  min-height: 96px;
-  padding: 18px 20px;
+  min-height: 88px;
+  padding: 16px 18px;
   border: 1px solid var(--op-line);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--op-card);
-  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.035);
   text-align: left;
   cursor: pointer;
   transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
@@ -1432,7 +1442,7 @@ onBeforeUnmount(() => {
 .dashboard-op__metric-card:hover {
   transform: translateY(-2px);
   border-color: rgba(14, 203, 129, 0.28);
-  box-shadow: 0 18px 38px rgba(15, 23, 42, 0.07);
+  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.06);
 }
 
 .dashboard-op__metric-icon,
@@ -1445,14 +1455,14 @@ onBeforeUnmount(() => {
 }
 
 .dashboard-op__metric-icon {
-  width: 46px;
-  height: 46px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
 }
 
 .dashboard-op__metric-icon svg {
-  width: 22px;
-  height: 22px;
+  width: 19px;
+  height: 19px;
 }
 
 .dashboard-op__metric-copy span,
@@ -1463,23 +1473,23 @@ onBeforeUnmount(() => {
 
 .dashboard-op__metric-copy span {
   color: #475467;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
 }
 
 .dashboard-op__metric-copy strong {
-  margin-top: 5px;
+  margin-top: 4px;
   color: #0f172a;
-  font-size: 24px;
+  font-size: 23px;
   line-height: 1;
   font-weight: 700;
 }
 
 .dashboard-op__metric-copy small {
-  margin-top: 8px;
+  margin-top: 6px;
   color: #7b8494;
   font-size: 12px;
-  line-height: 1.35;
+  line-height: 1.3;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1503,9 +1513,9 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   border: 1px solid var(--op-line);
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--op-card);
-  box-shadow: 0 12px 34px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.035);
   overflow: hidden;
 }
 
@@ -1513,8 +1523,8 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 16px;
-  min-height: 72px;
+  gap: 14px;
+  min-height: 66px;
   border: 0;
   border-right: 1px solid rgba(15, 23, 42, 0.07);
   background: transparent;
@@ -1526,14 +1536,14 @@ onBeforeUnmount(() => {
 }
 
 .dashboard-op__pipeline-icon {
-  width: 42px;
-  height: 42px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
 }
 
 .dashboard-op__pipeline-icon svg {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
 }
 
 .dashboard-op__pipeline-card small,
@@ -1549,41 +1559,41 @@ onBeforeUnmount(() => {
 .dashboard-op__pipeline-card strong {
   margin-top: 4px;
   color: #0f172a;
-  font-size: 24px;
+  font-size: 22px;
   line-height: 1;
   font-weight: 700;
 }
 
 .dashboard-op__quick {
-  padding: 16px 20px 14px;
+  padding: 14px 18px;
   border: 1px solid var(--op-line);
-  border-radius: 16px;
+  border-radius: 14px;
   background: var(--op-card);
-  box-shadow: 0 12px 34px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.035);
 }
 
 .dashboard-op__section-title {
-  margin-bottom: 14px;
+  margin-bottom: 12px;
   color: #0f172a;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
 }
 
 .dashboard-op__command-grid {
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 14px;
+  gap: 12px;
 }
 
 .dashboard-op__command-card,
 .dashboard-op__command-grid .dashboard-op__command-card {
   display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
+  grid-template-columns: 52px minmax(0, 1fr);
   align-items: center;
-  min-height: 82px;
-  gap: 16px;
-  padding: 16px;
+  min-height: 76px;
+  gap: 13px;
+  padding: 14px;
   border: 1px solid var(--op-line);
-  border-radius: 12px;
+  border-radius: 10px;
   background: rgba(255, 255, 255, 0.9);
   box-shadow: none;
 }
@@ -1600,84 +1610,85 @@ onBeforeUnmount(() => {
 
 .dashboard-op__command-icon,
 .dashboard-op__command-grid .dashboard-op__command-icon {
-  width: 54px;
-  height: 54px;
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
-  box-shadow: 0 12px 24px rgba(14, 203, 129, 0.12);
+  box-shadow: 0 10px 18px rgba(14, 203, 129, 0.1);
 }
 
 .dashboard-op__command-icon svg {
-  width: 25px;
-  height: 25px;
+  width: 22px;
+  height: 22px;
 }
 
 .dashboard-op__command-card b {
   color: #0f172a;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
 }
 
 .dashboard-op__command-card small {
   color: #667085;
   font-size: 12px;
+  line-height: 1.35;
 }
 
 .dashboard-op__situation {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(280px, 0.55fr) minmax(360px, 1fr) auto;
+  grid-template-columns: minmax(240px, 0.46fr) minmax(300px, 1fr) auto;
   align-items: center;
-  gap: 20px;
-  min-height: 118px;
-  padding: 20px 48px 20px 24px;
+  gap: 18px;
+  min-height: 104px;
+  padding: 18px 40px 18px 22px;
   overflow: hidden;
   border: 1px solid var(--op-line);
-  border-radius: 16px;
+  border-radius: 14px;
   background:
-    radial-gradient(circle at 74% 38%, rgba(14, 203, 129, 0.18), transparent 28%),
+    radial-gradient(circle at 74% 38%, rgba(14, 203, 129, 0.1), transparent 28%),
     linear-gradient(90deg, rgba(255, 255, 255, 0.98), rgba(245, 255, 250, 0.94));
-  box-shadow: 0 12px 34px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.035);
 }
 
 .dashboard-op__situation-copy .kicker {
-  margin: 0 0 6px;
+  margin: 0 0 5px;
   color: #0ab874;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
 }
 
 .dashboard-op__situation-copy h2 {
   margin: 0;
   color: #0f172a;
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 700;
   letter-spacing: 0;
 }
 
 .dashboard-op__situation-copy p:not(.kicker) {
   max-width: 520px;
-  margin: 8px 0 0;
+  margin: 6px 0 0;
   color: #667085;
   font-size: 13px;
-  line-height: 1.65;
+  line-height: 1.52;
 }
 
 .dashboard-op__situation-visual {
-  min-height: 92px;
+  min-height: 82px;
   perspective: 900px;
 }
 
 .dashboard-op__city-plane {
   position: relative;
-  width: min(100%, 520px);
-  height: 96px;
+  width: min(100%, 460px);
+  height: 84px;
   margin: 0 auto;
   transform: rotateX(58deg) rotateZ(-24deg);
   transform-style: preserve-3d;
   border: 1px solid rgba(14, 203, 129, 0.22);
   border-radius: 28px;
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.92), rgba(220, 252, 238, 0.74));
-  box-shadow: 0 28px 42px rgba(14, 203, 129, 0.12);
+  box-shadow: 0 22px 34px rgba(14, 203, 129, 0.09);
 }
 
 .dashboard-op__city-block,
@@ -1712,30 +1723,30 @@ onBeforeUnmount(() => {
 
 .dashboard-op__fold-btn {
   min-width: 116px;
-  min-height: 40px;
-  padding: 0 16px;
-  border: 1px solid rgba(14, 203, 129, 0.36);
+  min-height: 38px;
+  padding: 0 15px;
+  border: 1px solid rgba(14, 203, 129, 0.28);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.82);
+  background: rgba(255, 255, 255, 0.78);
   color: #0ab874;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
   box-shadow: none;
 }
 
 .dashboard-op__bottom-grid {
-  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1fr);
   gap: 16px;
 }
 
 .dashboard-op__activity-card,
 .dashboard-op__strategy-card {
-  min-height: 210px;
-  padding: 20px 24px !important;
-  border-radius: 16px !important;
+  min-height: 196px;
+  padding: 18px 22px !important;
+  border-radius: 14px !important;
   border-color: var(--op-line) !important;
   background: var(--op-card) !important;
-  box-shadow: 0 12px 34px rgba(15, 23, 42, 0.04) !important;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.035) !important;
 }
 
 .dashboard-op__strategy-card {
@@ -1753,9 +1764,9 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 16px 18px;
-  border-radius: 12px;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 10px;
   background: rgba(255, 255, 255, 0.86);
 }
 
@@ -1766,13 +1777,15 @@ onBeforeUnmount(() => {
 
 .dashboard-op__next-list button span {
   color: #0f172a;
+  font-size: 14px;
   font-weight: 700;
 }
 
 .dashboard-op__next-list button small {
-  margin-top: 4px;
+  margin-top: 3px;
   color: #667085;
   font-size: 12px;
+  line-height: 1.35;
 }
 
 .dashboard-op__hero-actions .btn-primary,
