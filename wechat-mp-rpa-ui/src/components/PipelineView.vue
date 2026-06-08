@@ -1,5 +1,5 @@
 ﻿<template>
-  <div class="pipeline anim-fade-up">
+  <div class="pipeline anim-fade-up" :class="{ 'pipeline--focus': !showPipelineRightRail }">
     <!-- ═══ 左栏：系统状态 + 配置 ═══ -->
     <aside class="pipeline__sidebar anim-stagger">
       <GlassCard class="!p-5 hover-lift card-accent-top">
@@ -37,7 +37,41 @@
 
     <!-- ═══ 中栏：选题 + 模板 + 批量 + 排版 ═══ -->
     <section class="pipeline__main anim-stagger">
-      <GlassCard class="!p-6 hover-lift creator-flow-card card-accent-top">
+      <GlassCard class="!p-5 hover-lift pipeline-focus-map card-accent-top">
+        <div class="pipeline-focus-map__hero">
+          <div>
+            <p class="kicker">Creator Workspace</p>
+            <span class="pipeline-focus-map__eyebrow">{{ activePipelineWorkspaceMeta.kicker }}</span>
+            <h2>{{ activePipelineWorkspaceMeta.title }}</h2>
+            <p>{{ activePipelineWorkspaceMeta.description }}</p>
+          </div>
+          <div class="pipeline-focus-map__signal">
+            <span>当前聚焦</span>
+            <strong>{{ activePipelineWorkspaceMeta.label }}</strong>
+            <em>{{ activePipelineWorkspaceMeta.badge }}</em>
+          </div>
+        </div>
+        <div class="pipeline-focus-tabs" role="tablist" aria-label="新媒体工作区">
+          <button
+            v-for="workspace in pipelineWorkspaceTabs"
+            :key="workspace.key"
+            type="button"
+            role="tab"
+            :aria-selected="activePipelineWorkspace === workspace.key"
+            :class="{ 'is-active': activePipelineWorkspace === workspace.key }"
+            @click="setPipelineWorkspace(workspace.key)"
+          >
+            <span>{{ workspace.kicker }}</span>
+            <strong>{{ workspace.label }}</strong>
+            <em>{{ workspace.badge }}</em>
+          </button>
+        </div>
+      </GlassCard>
+
+      <GlassCard
+        v-show="isPipelineWorkspaceVisible('overview', 'research', 'schedule', 'growth')"
+        class="!p-6 hover-lift creator-flow-card card-accent-top"
+      >
         <div class="creator-flow-card__head">
           <div>
             <p class="kicker">Hotdesk Workflow</p>
@@ -47,7 +81,7 @@
           <span class="meta-pill">{{ materialLibrarySummary.total }} 条素材 · {{ materialLibrarySummary.highValue }} 条高价值</span>
         </div>
 
-        <div v-if="nextActionList.length" class="next-action-card">
+        <div v-if="isPipelineWorkspaceVisible('overview') && nextActionList.length" class="next-action-card">
           <div class="next-action-card__head">
             <div>
               <strong>下一步执行队列</strong>
@@ -67,7 +101,7 @@
           </div>
         </div>
 
-        <div v-if="recentActionLogs.length" class="action-log-card">
+        <div v-if="isPipelineWorkspaceVisible('overview') && recentActionLogs.length" class="action-log-card">
           <div class="action-log-card__head">
             <div>
               <strong>今日行动结果</strong>
@@ -90,7 +124,40 @@
           </div>
         </div>
 
-        <div class="material-library-card">
+        <div v-show="isPipelineWorkspaceVisible('overview')" class="pipeline-overview-grid">
+          <article>
+            <span>素材研究</span>
+            <strong>{{ materialLibrarySummary.total }} 条素材</strong>
+            <p>{{ materialLibrarySummary.highValue }} 条高价值，{{ materialLibrarySummary.readyBriefs }} 条可成稿线索。</p>
+            <button type="button" @click="setPipelineWorkspace('research')">进入素材台</button>
+          </article>
+          <article>
+            <span>排期发布</span>
+            <strong>{{ weeklyScheduleStats.total }} 个计划</strong>
+            <p>{{ weeklyScheduleStats.ready }} 个质检完成，{{ weeklyScheduleStats.needsReview }} 个待复盘。</p>
+            <button type="button" @click="setPipelineWorkspace('schedule')">查看周视图</button>
+          </article>
+          <article>
+            <span>复盘增长</span>
+            <strong>{{ secondTopicPreview.length }} 条二次选题</strong>
+            <p>从发布表现回流到新选题，减少从零开始找角度。</p>
+            <button type="button" @click="setPipelineWorkspace('growth')">看复盘候选</button>
+          </article>
+          <article>
+            <span>创作生产</span>
+            <strong>{{ store.platformDrafts.length }} 个拆稿</strong>
+            <p>选题 Brief、模板、批量队列和多平台拆稿集中处理。</p>
+            <button type="button" @click="setPipelineWorkspace('compose')">进入创作台</button>
+          </article>
+          <article>
+            <span>资产分发</span>
+            <strong>{{ store.coverPreviewSrc ? '封面已就绪' : '待封面' }}</strong>
+            <p>封面、社交卡片、交付文件和后续增强独立处理，发布前再回到排期。</p>
+            <button type="button" @click="setPipelineWorkspace('assets')">进入资产台</button>
+          </article>
+        </div>
+
+        <div v-show="isPipelineWorkspaceVisible('research')" class="material-library-card">
           <div class="material-library-card__head">
             <div>
               <strong>内容素材库结构化</strong>
@@ -217,7 +284,7 @@
           />
         </div>
 
-        <div class="hotspot-ai-card">
+        <div v-show="isPipelineWorkspaceVisible('research')" class="hotspot-ai-card">
           <div class="hotspot-ai-card__head">
             <div>
               <strong>真实热点抓取 / AI 推荐</strong>
@@ -432,7 +499,7 @@
           </article>
         </div>
 
-        <div v-if="pillarGapPreview.length" class="pillar-gap-card">
+        <div v-if="isPipelineWorkspaceVisible('research') && pillarGapPreview.length" class="pillar-gap-card">
           <div class="pillar-gap-card__head">
             <div>
               <strong>栏目缺口补位</strong>
@@ -455,7 +522,7 @@
           </div>
         </div>
 
-        <div class="publish-schedule-card">
+        <div v-show="isPipelineWorkspaceVisible('schedule')" class="publish-schedule-card">
           <div class="publish-schedule-card__head">
             <div>
               <strong>发布排期周视图</strong>
@@ -720,7 +787,7 @@
           />
         </div>
 
-        <div v-if="secondTopicPreview.length" class="second-topic-card">
+        <div v-if="isPipelineWorkspaceVisible('growth') && secondTopicPreview.length" class="second-topic-card">
           <div class="second-topic-card__head">
             <div>
               <strong>复盘自动生成二次选题</strong>
@@ -742,10 +809,17 @@
             </article>
           </div>
         </div>
+        <div v-if="isPipelineWorkspaceVisible('growth') && !secondTopicPreview.length" class="second-topic-card">
+          <EmptyState
+            compact
+            title="还没有二次选题候选"
+            description="先在发布排期里填写表现数据和复用判断，系统会从复盘里长出下一轮选题。"
+          />
+        </div>
       </GlassCard>
 
       <!-- 选题策划台 -->
-      <GlassCard class="!p-6 hover-lift card-accent-top" id="composeStudio">
+      <GlassCard v-show="isPipelineWorkspaceVisible('compose')" class="!p-6 hover-lift card-accent-top" id="composeStudio">
         <p class="kicker">Compose</p>
         <h2 class="section-title mb-1">选题策划台</h2>
         <p class="section-copy mb-4">先确认内容类型，再固定资料要求、事实边界和写作角度。</p>
@@ -907,7 +981,7 @@
       </GlassCard>
 
       <!-- 创作增强器 -->
-      <GlassCard class="!p-5 hover-lift creator-enhancer card-accent-top">
+      <GlassCard v-show="isPipelineWorkspaceVisible('compose')" class="!p-5 hover-lift creator-enhancer card-accent-top">
         <div class="creator-enhancer__head">
           <div>
             <p class="kicker">Creator Skills</p>
@@ -934,7 +1008,7 @@
       </GlassCard>
 
       <!-- 模板库 + 生成摘要 -->
-      <div class="grid grid-cols-2 gap-4">
+      <div v-show="isPipelineWorkspaceVisible('compose')" class="grid grid-cols-2 gap-4">
         <GlassCard class="!p-5 hover-lift" id="templateSection">
           <div class="flex items-center justify-between mb-3">
             <div>
@@ -1004,7 +1078,7 @@
       </div>
 
       <!-- 批量队列 -->
-      <GlassCard class="!p-6 hover-lift card-accent-top card-accent-warning" id="batchSection">
+      <GlassCard v-show="isPipelineWorkspaceVisible('compose')" class="!p-6 hover-lift card-accent-top card-accent-warning" id="batchSection">
         <p class="kicker">Batch Queue</p>
         <h2 class="section-title mb-1">多主题批量生成队列</h2>
         <p class="section-copy mb-4">每行一个主题，入队时冻结当前模板和模型配置。</p>
@@ -1048,7 +1122,7 @@
       </GlassCard>
 
       <!-- 排版发布 -->
-      <GlassCard class="!p-6 hover-lift card-accent-top card-accent-success" id="publishStudio">
+      <GlassCard v-show="isPipelineWorkspaceVisible('schedule')" class="!p-6 hover-lift card-accent-top card-accent-success" id="publishStudio">
         <p class="kicker">Publish</p>
         <h2 class="section-title mb-1">排版与发布</h2>
         <p class="section-copy mb-4">标题、摘要、正文和封面统一核对后提交。</p>
@@ -1110,8 +1184,8 @@
     </section>
 
     <!-- ═══ 右栏：运行追踪 ═══ -->
-    <aside class="pipeline__right anim-stagger">
-      <GlassCard class="!p-5 hover-lift card-accent-top visual-distribution-card" id="visualStudio">
+    <aside v-show="showPipelineRightRail" class="pipeline__right anim-stagger">
+      <GlassCard v-show="isPipelineWorkspaceVisible('assets')" class="!p-5 hover-lift card-accent-top visual-distribution-card" id="visualStudio">
         <div class="visual-distribution-card__head">
           <div>
             <p class="kicker">Visual Distribution</p>
@@ -1166,7 +1240,7 @@
         </div>
       </GlassCard>
 
-      <GlassCard class="!p-5 hover-lift card-accent-top followup-enhancer-card" id="followupStudio">
+      <GlassCard v-show="isPipelineWorkspaceVisible('assets', 'growth')" class="!p-5 hover-lift card-accent-top followup-enhancer-card" id="followupStudio">
         <div class="followup-enhancer-card__head">
           <div>
             <p class="kicker">Follow-up</p>
@@ -1210,7 +1284,7 @@
         </div>
       </GlassCard>
 
-      <GlassCard class="!p-5 hover-lift card-accent-top card-accent-info" id="opsStudio">
+      <GlassCard v-show="isPipelineWorkspaceVisible('overview')" class="!p-5 hover-lift card-accent-top card-accent-info" id="opsStudio">
         <div class="flex items-center justify-between mb-3">
           <div>
             <p class="kicker">Operations</p>
@@ -1324,6 +1398,7 @@ const publishMessage = ref('')
 const publishError = ref(false)
 const followupMessage = ref('')
 const followupError = ref(false)
+const activePipelineWorkspace = ref('overview')
 
 const statusMap = { pending: '待处理', running: '进行中', done: '已完成', failed: '失败' }
 const nextActionList = computed(() => store.creatorNextActions)
@@ -1452,6 +1527,62 @@ watch(selectedQuickScheduleSource, source => {
 })
 const secondTopicPreview = computed(() => store.reviewSecondTopicCandidates.slice(0, 4))
 const aiRecommendationPreview = computed(() => store.aiRecommendationDrafts.slice(0, 6))
+const pipelineWorkspaceTabs = computed(() => [
+  {
+    key: 'overview',
+    kicker: 'Overview',
+    label: '总览',
+    title: '一个人用的内容总控台',
+    description: '先看下一步动作、今日执行结果和各工作区状态，再进入具体工作台处理。',
+    badge: `${nextActionList.value.length} 个动作`,
+  },
+  {
+    key: 'research',
+    kicker: 'Research',
+    label: '素材研究',
+    title: '素材、热点和 AI 推荐集中处理',
+    description: '结构化真实来源，筛出高价值素材，再把热点和栏目缺口转成可写选题。',
+    badge: `${materialLibrarySummary.value.highValue} 条高价值`,
+  },
+  {
+    key: 'compose',
+    kicker: 'Compose',
+    label: '创作生产',
+    title: '从 Brief 到多平台拆稿',
+    description: '选题策划、创作增强器、模板库、生成摘要和批量队列放在同一条生产线上。',
+    badge: store.composeForm.theme ? 'Brief 就绪' : `${store.platformDrafts.length} 个拆稿`,
+  },
+  {
+    key: 'schedule',
+    kicker: 'Calendar',
+    label: '排期发布',
+    title: '发布排期和提交发布合并查看',
+    description: '用周视图安排平台内容、补齐质检，再把排版发布表单放在同一个节奏里。',
+    badge: `${weeklyScheduleStats.value.total} 个计划`,
+  },
+  {
+    key: 'growth',
+    kicker: 'Review',
+    label: '复盘增长',
+    title: '复盘结果自动回流二次选题',
+    description: '看发布后表现、复用判断和二次选题候选，让好内容继续长出下一篇。',
+    badge: `${secondTopicPreview.value.length} 条候选`,
+  },
+  {
+    key: 'assets',
+    kicker: 'Assets',
+    label: '资产分发',
+    title: '视觉、交付文件和后续策略独立处理',
+    description: '封面、社交卡片、可交付文件和后续增强不再挤在主创作页面里。',
+    badge: store.coverPreviewSrc ? '封面就绪' : '待视觉',
+  },
+])
+const activePipelineWorkspaceMeta = computed(() =>
+  pipelineWorkspaceTabs.value.find(item => item.key === activePipelineWorkspace.value) || pipelineWorkspaceTabs.value[0]
+)
+const showPipelineRightRail = computed(() =>
+  ['overview', 'growth', 'assets'].includes(activePipelineWorkspace.value)
+)
 const crawlerArticles = computed(() => crawlerResult.value?.articles ?? [])
 const crawlerAccounts = computed(() => crawlerResult.value?.accounts ?? [])
 const crawlerSelectedAccount = computed(() => crawlerResult.value?.selectedAccount ?? null)
@@ -2835,8 +2966,24 @@ function applyActiveMaterial() {
   composeError.value = false
 }
 
+function setPipelineWorkspace(key) {
+  if (!pipelineWorkspaceTabs.value.some(item => item.key === key)) return
+  activePipelineWorkspace.value = key
+}
+
+function isPipelineWorkspaceVisible(...keys) {
+  return keys.includes(activePipelineWorkspace.value)
+}
+
+function scrollToWorkspaceTarget(key, selector) {
+  setPipelineWorkspace(key)
+  nextTick(() => {
+    document.querySelector(selector)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  })
+}
+
 function scrollToComposeStudio() {
-  document.getElementById('composeStudio')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  scrollToWorkspaceTarget('compose', '#composeStudio')
 }
 
 function summarizeForPlatform(content, limit = 90) {
@@ -2910,11 +3057,11 @@ function schedulePlatformDraft(draft) {
 }
 
 function scrollToCreatorWorkflow() {
-  document.querySelector('.creator-flow-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  scrollToWorkspaceTarget('research', '.creator-flow-card')
 }
 
 function scrollToPublishSchedule() {
-  document.querySelector('.publish-schedule-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  scrollToWorkspaceTarget('schedule', '.publish-schedule-card')
 }
 
 function recordActionResult(action, detail) {
@@ -3449,9 +3596,218 @@ function isRunSuccess(run) {
   gap: 16px;
   align-items: start;
 }
+.pipeline--focus {
+  grid-template-columns: 260px minmax(0, 1fr);
+}
 .pipeline__sidebar { display: flex; flex-direction: column; gap: 16px; }
 .pipeline__main   { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .pipeline__right  { display: flex; flex-direction: column; gap: 16px; }
+
+.pipeline-focus-map {
+  overflow: hidden;
+  position: sticky;
+  top: 12px;
+  z-index: 5;
+  background:
+    radial-gradient(circle at 6% 0%, rgba(245, 158, 11, 0.2), transparent 34%),
+    radial-gradient(circle at 92% 16%, rgba(20, 184, 166, 0.18), transparent 32%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.94), rgba(240, 253, 250, 0.82));
+}
+
+.pipeline-focus-map__hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 18px;
+  align-items: stretch;
+  margin-bottom: 16px;
+}
+
+.pipeline-focus-map__eyebrow {
+  display: inline-flex;
+  width: max-content;
+  margin-bottom: 6px;
+  padding: 3px 9px;
+  border: 1px solid rgba(20, 184, 166, 0.22);
+  border-radius: 999px;
+  background: rgba(20, 184, 166, 0.1);
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 950;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.pipeline-focus-map__hero h2 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: clamp(20px, 2vw, 28px);
+  font-weight: 950;
+  letter-spacing: -0.04em;
+}
+
+.pipeline-focus-map__hero p {
+  max-width: 720px;
+  margin: 6px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.65;
+}
+
+.pipeline-focus-map__signal {
+  min-width: 172px;
+  padding: 14px;
+  border: 1px solid rgba(245, 158, 11, 0.24);
+  border-radius: 22px;
+  background:
+    radial-gradient(circle at 80% 0%, rgba(245, 158, 11, 0.2), transparent 36%),
+    rgba(255, 255, 255, 0.74);
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.08);
+}
+
+.pipeline-focus-map__signal span,
+.pipeline-focus-map__signal em {
+  display: block;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 900;
+  font-style: normal;
+}
+
+.pipeline-focus-map__signal strong {
+  display: block;
+  margin: 4px 0;
+  color: var(--text-primary);
+  font-size: 18px;
+  font-weight: 950;
+}
+
+.pipeline-focus-tabs {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pipeline-focus-tabs button {
+  display: grid;
+  gap: 2px;
+  min-height: 86px;
+  padding: 12px;
+  text-align: left;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--text-secondary);
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+}
+
+.pipeline-focus-tabs button:hover,
+.pipeline-focus-tabs button.is-active {
+  transform: translateY(-2px);
+  border-color: rgba(245, 158, 11, 0.42);
+  background:
+    radial-gradient(circle at 12% 0%, rgba(245, 158, 11, 0.18), transparent 40%),
+    rgba(255, 255, 255, 0.94);
+  box-shadow: 0 18px 36px rgba(245, 158, 11, 0.13);
+}
+
+.pipeline-focus-tabs span {
+  color: #0f766e;
+  font-size: 10px;
+  font-weight: 950;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.pipeline-focus-tabs strong {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 950;
+}
+
+.pipeline-focus-tabs em {
+  align-self: end;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 900;
+}
+
+.pipeline-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.pipeline-overview-grid article {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 168px;
+  padding: 16px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 22px;
+  background:
+    radial-gradient(circle at 10% 0%, rgba(20, 184, 166, 0.12), transparent 36%),
+    rgba(255, 255, 255, 0.76);
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.06);
+  animation: pipelineOverviewRise 0.34s ease both;
+}
+
+.pipeline-overview-grid article:nth-child(2) { animation-delay: 0.04s; }
+.pipeline-overview-grid article:nth-child(3) { animation-delay: 0.08s; }
+.pipeline-overview-grid article:nth-child(4) { animation-delay: 0.12s; }
+
+.pipeline-overview-grid span {
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 950;
+}
+
+.pipeline-overview-grid strong {
+  color: var(--text-primary);
+  font-size: 18px;
+  font-weight: 950;
+  letter-spacing: -0.03em;
+}
+
+.pipeline-overview-grid p {
+  flex: 1;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.55;
+}
+
+.pipeline-overview-grid button {
+  width: max-content;
+  padding: 7px 12px;
+  border: 1px solid rgba(245, 158, 11, 0.34);
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.1);
+  color: #b45309;
+  font-size: 12px;
+  font-weight: 950;
+  transition: transform 0.18s ease, background 0.18s ease;
+}
+
+.pipeline-overview-grid button:hover {
+  transform: translateY(-1px);
+  background: rgba(245, 158, 11, 0.17);
+}
+
+@keyframes pipelineOverviewRise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
 
 .content-type-grid,
 .research-options-grid {
@@ -5249,11 +5605,30 @@ function isRunSuccess(run) {
   .pipeline {
     grid-template-columns: 1fr;
   }
+  .pipeline--focus {
+    grid-template-columns: 1fr;
+  }
   .pipeline__sidebar,
   .pipeline__right {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 16px;
+  }
+  .pipeline-focus-map {
+    position: relative;
+    top: auto;
+  }
+  .pipeline-focus-map__hero {
+    grid-template-columns: 1fr;
+  }
+  .pipeline-focus-map__signal {
+    min-width: 0;
+  }
+  .pipeline-focus-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .pipeline-overview-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .content-type-grid,
   .research-options-grid,
@@ -5295,11 +5670,38 @@ function isRunSuccess(run) {
     grid-template-columns: 1fr;
     gap: 12px;
   }
+  .pipeline--focus {
+    grid-template-columns: 1fr;
+  }
   .pipeline__sidebar,
   .pipeline__right {
     display: flex;
     flex-direction: column;
     gap: 12px;
+  }
+  .pipeline-focus-map {
+    position: relative;
+    top: auto;
+  }
+  .pipeline-focus-map__hero {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .pipeline-focus-tabs {
+    display: flex;
+    gap: 8px;
+    margin: 0 -4px;
+    overflow-x: auto;
+    padding: 0 4px 4px;
+    scroll-snap-type: x proximity;
+  }
+  .pipeline-focus-tabs button {
+    flex: 0 0 156px;
+    min-height: 82px;
+    scroll-snap-align: start;
+  }
+  .pipeline-overview-grid {
+    grid-template-columns: 1fr;
   }
   /* 表单内网格：2列 → 1列 */
   .pipeline__main .grid.grid-cols-2 {

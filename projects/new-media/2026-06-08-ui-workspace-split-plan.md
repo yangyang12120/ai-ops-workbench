@@ -1,0 +1,64 @@
+# New Media UI Workspace Split Implementation Plan
+
+> **For Codex:** REQUIRED SUB-SKILL: use the project skill loop, new-media UI guardrails, and verification-before-completion before reporting done.
+
+## Goal
+
+Turn the current single long new-media pipeline page into a clearer creator workspace without adding task-card overhead. The page should feel like a real solo-operator workflow: find material, turn it into content, schedule publishing, review performance, and reuse the result for second topics.
+
+## Design Direction
+
+- Keep one deployable frontend and one `PipelineView.vue` entry for now.
+- Add a focus workspace layer before extracting components.
+- Preserve all existing store actions and backend routes.
+- Make tabs switch the visible work context instead of adding another task-management system.
+- Keep strong links between related tools: material to brief, brief to schedule, schedule to review, review to second topic.
+
+## Phase 1 - Focus Workspace Shell
+
+Files:
+
+- `wechat-mp-rpa-ui/src/components/PipelineView.vue`
+
+Tasks:
+
+- Add top-level workspace tabs: overview, material research, content creation, schedule publishing, review growth, assets distribution.
+- Add overview cards that summarize each work area and jump into the related workspace.
+- Hide detailed sections outside the active workspace with `v-show`, preserving component state and existing forms.
+- Update scroll helpers so automatic next actions switch to the correct workspace before scrolling.
+- Add responsive styling and intentional motion for the workspace shell.
+
+Verification:
+
+- `npm run build` from `wechat-mp-rpa-ui`
+- `git diff --check`
+- `scripts/check-project-scope.ps1 -Scope new-media -Staged`
+
+## Phase 2 - Internal Component Boundaries
+
+After Phase 1 is stable, extract only the most independent visual groups:
+
+- `pipeline/MaterialResearchWorkspace.vue`
+- `pipeline/ContentCreationWorkspace.vue`
+- `pipeline/PublishScheduleWorkspace.vue`
+- `pipeline/ReviewGrowthWorkspace.vue`
+- `pipeline/AssetDistributionRail.vue`
+
+Keep `PipelineView.vue` as the orchestration layer until the workflow proves stable.
+
+## Phase 3 - Workflow Link Polish
+
+- Add stronger "send to next step" actions between workspaces.
+- Show source lineage on generated briefs and second-topic drafts.
+- Add empty states that suggest the next practical action instead of generic placeholders.
+- Add lightweight visual progress between material, brief, schedule, publish, review, and reuse.
+
+## Phase 4 - Visual Refinement
+
+- Keep the existing glass/operations atmosphere, but reduce vertical density.
+- Use sticky workspace context, gradient section headers, and subtle reveal motion.
+- Tune mobile layout so tabs become horizontal chips and dense cards stack cleanly.
+
+## Current First Step
+
+Implement Phase 1 only. This keeps risk low, avoids backend changes, and directly fixes the pain point that one page has too many blocks at once.
