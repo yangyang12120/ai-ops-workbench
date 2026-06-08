@@ -161,11 +161,33 @@
             </section>
             <section class="hotspot-ai-prompt">
               <strong>AI 推荐上下文</strong>
-              <p>把素材库高价值条目、栏目缺口、本周排期和复盘二次选题一起发送给 AI 助手，适合做“今天写什么”。</p>
+              <p>把素材库高价值条目、栏目缺口、本周排期和复盘二次选题一起发送给 AI，直接生成可入库的选题草案。</p>
               <div class="hotspot-ai-actions">
+                <button type="button" :disabled="aiRecommendBusy" @click="generateAiRecommendations">
+                  {{ aiRecommendBusy ? '生成中...' : '生成推荐草案' }}
+                </button>
                 <button type="button" @click="runHotspotAiRecommendation">打开 AI 推荐</button>
                 <button type="button" @click="copyHotspotAiPrompt">复制提示词</button>
               </div>
+              <p v-if="aiRecommendError" class="hotspot-crawler-error">{{ aiRecommendError }}</p>
+              <div v-if="aiRecommendationPreview.length" class="ai-topic-draft-list">
+                <article v-for="draft in aiRecommendationPreview" :key="draft.id">
+                  <div>
+                    <span>{{ pillarLabel(draft.pillar) }} · {{ draft.platform }} · {{ draft.sourceType }}</span>
+                    <strong>{{ draft.title }}</strong>
+                    <p>{{ draft.angle || draft.reason }}</p>
+                  </div>
+                  <div class="ai-topic-draft-actions">
+                    <button type="button" @click="addAiRecommendationDraft(draft)">入库</button>
+                    <button type="button" @click="addAiRecommendationDraft(draft, true)">Brief</button>
+                  </div>
+                </article>
+                <button type="button" class="ai-topic-clear" @click="store.clearAiRecommendationDrafts()">清空草案</button>
+              </div>
+              <details v-if="aiRecommendRawText" class="ai-topic-raw">
+                <summary>查看 AI 原始输出</summary>
+                <pre>{{ aiRecommendRawText }}</pre>
+              </details>
             </section>
           </div>
         </div>
@@ -983,6 +1005,7 @@ import WechatSessionPanel from './WechatSessionPanel.vue'
 import { useAppStore } from '../stores/app.js'
 import { findStrategyPreset } from '../services/aiStrategies.js'
 import { authorizedFetch } from '../services/http.js'
+import { openAiExtractStream } from '../services/aiStream.js'
 
 const store = useAppStore()
 onMounted(() => {
@@ -1008,6 +1031,9 @@ const crawlerIncludeContent = ref(false)
 const crawlerLoading = ref(false)
 const crawlerResult = ref(null)
 const crawlerError = ref('')
+const aiRecommendBusy = ref(false)
+const aiRecommendRawText = ref('')
+const aiRecommendError = ref('')
 const composeMessage = ref('')
 const composeError = ref(false)
 const coverBusy = ref(false)
@@ -1025,6 +1051,7 @@ const materialLibrarySummary = computed(() => store.materialLibrarySummary)
 const structuredMaterialPreview = computed(() => store.structuredHotMaterials.slice(0, 8))
 const weekScheduleView = computed(() => store.publishScheduleWeekView)
 const secondTopicPreview = computed(() => store.reviewSecondTopicCandidates.slice(0, 4))
+const aiRecommendationPreview = computed(() => store.aiRecommendationDrafts.slice(0, 6))
 const crawlerArticles = computed(() => crawlerResult.value?.articles ?? [])
 const crawlerAccounts = computed(() => crawlerResult.value?.accounts ?? [])
 const crawlerSelectedAccount = computed(() => crawlerResult.value?.selectedAccount ?? null)
@@ -1209,6 +1236,76 @@ function materialValueLabel(value) {
 
 function formatWeekDay(day) {
   return `${day.label} ${day.day}日`
+}
+
+function extractJsonArrayFromText(text) {
+  const raw = String(text || '').trim()
+  if (!raw) return []
+  const fenceMatch = raw.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  const candidates = [
+    raw,
+    fenceMatch?.[1],
+    raw.match(/\[[\s\S]*\]/)?.[0],
+  ].filter(Boolean)
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate)
+      if (Array.isArray(parsed)) return parsed
+      if (Array.isArray(parsed?.topics)) return parsed.topics
+      if (Array.isArray(parsed?.items)) return parsed.items
+    } catch { /* try next */ }
+  }
+  return []
+}
+
+function parseAiRecommendationText(text) {
+  const jsonItems = extractJsonArrayFromText(text)
+  if (jsonItems.length) return jsonItems
+  const lines = String(text || '')
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(Boolean)
+  const items = []
+  for (const line of lines) {
+    const match = line.match(/^(?:[-*]|\d+[\.、\)])\s*(.+)$/)
+    if (!match) continue
+    const content = match[1].replace(/\*\*/g, '').trim()
+    if (content.length < 6) continue
+    const [titlePart, ...rest] = content.split(/[｜|]/).map(part => part.trim()).filter(Boolean)
+    items.push({
+      title: titlePart.replace(/^标题[:：]/, '').slice(0, 80),
+      angle: rest.join('；') || content,
+      reason: rest.join('；') || '来自 AI 推荐结果，请人工核验事实后再发布。',
+      sourceType: 'AI 推荐',
+      valueScore: 4,
+    })
+    if (items.length >= 8) break
+  }
+  return items
+}
+
+async function readAiTextStream(res) {
+  if (!res?.body) return ''
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let output = ''
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() || ''
+    for (const line of lines) {
+      const trimmed = line.trim()
+      if (!trimmed || trimmed === 'data: [DONE]' || !trimmed.startsWith('data: ')) continue
+      try {
+        const json = JSON.parse(trimmed.slice(6))
+        output += json.text ?? json.content ?? ''
+      } catch { /* skip malformed chunks */ }
+    }
+  }
+  return output
 }
 
 const packageContentTypeLabel = computed(() => {
@@ -2041,6 +2138,46 @@ async function copyHotspotAiPrompt() {
   }
 }
 
+async function generateAiRecommendations() {
+  if (aiRecommendBusy.value) return
+  aiRecommendBusy.value = true
+  aiRecommendError.value = ''
+  aiRecommendRawText.value = ''
+  composeMessage.value = '正在生成 AI 推荐草案...'
+  composeError.value = false
+  try {
+    const prompt = [
+      store.hotspotAiRecommendationPrompt,
+      '',
+      '请只输出 JSON 数组，不要输出 Markdown。数组元素字段：',
+      '{ "title": "选题标题", "pillar": "market-hotspot|ai-tools|commodity-research|creator-method|community-story", "platform": "公众号摘要|视频号口播|小红书笔记|朋友圈短文", "angle": "切入角度", "reason": "推荐理由", "sourceType": "真实素材|复盘推断|栏目缺口", "factNeeds": ["待核验事实1"], "tags": ["标签"], "valueScore": 1-5 }',
+    ].join('\n')
+    const res = await openAiExtractStream({
+      prompt,
+      context: {
+        scene: 'investment',
+        activePage: 'pipeline',
+        pageLabel: '发布流水线',
+        strategy: { id: 'creator-ai-trend-frame', label: 'AI 热点推荐入库' },
+      },
+    })
+    const text = await readAiTextStream(res)
+    aiRecommendRawText.value = text
+    const drafts = parseAiRecommendationText(text)
+    store.setAiRecommendationDrafts(drafts.map(item => ({ ...item, rawText: text })))
+    composeMessage.value = drafts.length
+      ? `已生成 ${drafts.length} 条 AI 推荐草案，可入库或生成 Brief`
+      : 'AI 已返回内容，但未解析出结构化候选，可复制原文查看'
+    composeError.value = drafts.length === 0
+  } catch (error) {
+    aiRecommendError.value = error.message || String(error)
+    composeMessage.value = `AI 推荐生成失败：${aiRecommendError.value}`
+    composeError.value = true
+  } finally {
+    aiRecommendBusy.value = false
+  }
+}
+
 function runHotspotAiRecommendation() {
   if (typeof window === 'undefined') return
   window.dispatchEvent(new CustomEvent('copilot:feed-strategy', {
@@ -2050,6 +2187,22 @@ function runHotspotAiRecommendation() {
     },
   }))
   composeMessage.value = '已把素材库、排期和复盘数据发送给 AI 助手'
+  composeError.value = false
+}
+
+function addAiRecommendationDraft(draft, applyToCompose = false) {
+  const material = store.addAiRecommendationToMaterial(draft?.id, { applyToCompose })
+  if (!material) {
+    composeMessage.value = '推荐草案入库失败，请重新生成或手动添加'
+    composeError.value = true
+    return
+  }
+  if (applyToCompose) {
+    scrollToComposeStudio()
+    composeMessage.value = `已生成 AI 推荐 Brief：${material.title}`
+  } else {
+    composeMessage.value = `已加入素材库：${material.title}`
+  }
   composeError.value = false
 }
 
@@ -2972,12 +3125,14 @@ function isRunSuccess(run) {
 }
 
 .hotspot-crawler-results,
+.ai-topic-draft-list,
 .second-topic-list {
   display: grid;
   gap: 8px;
 }
 
 .hotspot-crawler-results article,
+.ai-topic-draft-list article,
 .second-topic-list article {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -3008,8 +3163,38 @@ function isRunSuccess(run) {
   white-space: nowrap;
 }
 
+.ai-topic-draft-list span {
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 950;
+}
+
+.ai-topic-draft-list strong {
+  display: block;
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 950;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-topic-draft-list p {
+  display: -webkit-box;
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 .hotspot-crawler-results button,
 .hotspot-ai-actions button,
+.ai-topic-draft-actions button,
+.ai-topic-clear,
 .second-topic-actions button {
   width: max-content;
   padding: 7px 11px;
@@ -3035,6 +3220,7 @@ function isRunSuccess(run) {
 }
 
 .hotspot-ai-actions,
+.ai-topic-draft-actions,
 .second-topic-actions {
   display: flex;
   flex-wrap: wrap;
@@ -3043,11 +3229,48 @@ function isRunSuccess(run) {
 }
 
 .hotspot-ai-actions button:first-child,
+.ai-topic-draft-actions button:last-child,
 .second-topic-actions button:last-child {
   border-color: transparent;
   background: linear-gradient(135deg, #14b8a6, #f59e0b);
   color: #fff;
   box-shadow: 0 12px 24px rgba(20, 184, 166, 0.14);
+}
+
+.hotspot-ai-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.56;
+}
+
+.ai-topic-clear {
+  justify-self: end;
+  border-color: rgba(245, 158, 11, 0.22);
+  background: rgba(255, 247, 237, 0.9);
+  color: #b45309;
+}
+
+.ai-topic-raw {
+  padding: 10px;
+  border: 1px dashed rgba(15, 23, 42, 0.12);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.62);
+}
+
+.ai-topic-raw summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.ai-topic-raw pre {
+  max-height: 220px;
+  overflow: auto;
+  margin-top: 8px;
+  white-space: pre-wrap;
+  color: var(--text-primary);
+  font-size: 11px;
+  line-height: 1.55;
 }
 
 .material-structure-row {
@@ -4149,6 +4372,7 @@ function isRunSuccess(run) {
   .publish-schedule-list article,
   .hotspot-crawler-row,
   .hotspot-crawler-results article,
+  .ai-topic-draft-list article,
   .second-topic-list article {
     grid-template-columns: 1fr;
   }

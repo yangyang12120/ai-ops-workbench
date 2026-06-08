@@ -103,6 +103,33 @@ function normalizeCreatorActionLog(input = {}) {
   }
 }
 
+function normalizeAiRecommendationDraft(input = {}) {
+  const title = String(input.title || input.topic || '').trim()
+  const angle = String(input.angle || input.summary || input.reason || '').trim()
+  const platform = String(input.platform || input.channel || '公众号摘要').trim()
+  const tags = Array.isArray(input.tags) ? input.tags.slice(0, 6).map(item => String(item).trim()).filter(Boolean) : []
+  const sourceType = String(input.sourceType || input.source_type || input.source || '').trim()
+  const factNeeds = Array.isArray(input.factNeeds)
+    ? input.factNeeds.map(item => String(item).trim()).filter(Boolean).slice(0, 5)
+    : String(input.factNeeds || input.fact_needs || input.needVerify || '').split(/[;；\n]/).map(item => item.trim()).filter(Boolean).slice(0, 5)
+  const text = [title, angle, platform, sourceType, ...tags, ...factNeeds].join(' ')
+  return {
+    id: input.id || createWorkflowId('ai-topic'),
+    title: title || angle.slice(0, 36) || 'AI 推荐选题',
+    angle,
+    platform,
+    pillar: inferMaterialPillar(input.pillar, tags, text),
+    reason: String(input.reason || '').trim(),
+    sourceType: sourceType || 'AI 推荐',
+    factNeeds,
+    tags,
+    valueScore: normalizeMaterialValueScore(input.valueScore ?? input.score ?? 4),
+    status: input.status || 'draft',
+    rawText: String(input.rawText || input.raw || '').trim(),
+    createdAt: input.createdAt || new Date().toISOString(),
+  }
+}
+
 const PLATFORM_PUBLISH_SLOTS = {
   '公众号摘要': { days: 1, hour: 20, minute: 30 },
   '视频号口播': { days: 2, hour: 12, minute: 20 },
@@ -445,6 +472,7 @@ export const useAppStore = defineStore('app', () => {
   const platformDrafts = ref([])
   const publishSchedule = ref([])
   const creatorActionLogs = ref([])
+  const aiRecommendationDrafts = ref([])
   const pendingCreatorAction = ref(null)
 
   const activeTask = computed(() => serverState.value?.activeTask ?? serverState.value?.task ?? null)
@@ -954,12 +982,16 @@ export const useAppStore = defineStore('app', () => {
       creatorActionLogs.value = Array.isArray(saved.creatorActionLogs)
         ? saved.creatorActionLogs.map(normalizeCreatorActionLog).slice(0, 20)
         : []
+      aiRecommendationDrafts.value = Array.isArray(saved.aiRecommendationDrafts)
+        ? saved.aiRecommendationDrafts.map(normalizeAiRecommendationDraft).slice(0, 12)
+        : []
     } catch {
       hotMaterials.value = []
       activeHotMaterialId.value = ''
       platformDrafts.value = []
       publishSchedule.value = []
       creatorActionLogs.value = []
+      aiRecommendationDrafts.value = []
     }
   }
 
@@ -971,6 +1003,7 @@ export const useAppStore = defineStore('app', () => {
         platformDrafts: platformDrafts.value,
         publishSchedule: publishSchedule.value,
         creatorActionLogs: creatorActionLogs.value,
+        aiRecommendationDrafts: aiRecommendationDrafts.value,
       }))
     } catch { /* ignore */ }
   }
@@ -1008,6 +1041,20 @@ export const useAppStore = defineStore('app', () => {
     saveCreatorWorkflow()
   }
 
+  function setAiRecommendationDrafts(items = []) {
+    aiRecommendationDrafts.value = (Array.isArray(items) ? items : [])
+      .map(normalizeAiRecommendationDraft)
+      .filter(item => item.title || item.angle)
+      .slice(0, 12)
+    saveCreatorWorkflow()
+    return aiRecommendationDrafts.value
+  }
+
+  function clearAiRecommendationDrafts() {
+    aiRecommendationDrafts.value = []
+    saveCreatorWorkflow()
+  }
+
   function addHotMaterial(input) {
     const rawTitle = String(input?.title || '').trim()
     const rawText = String(input?.rawText || input?.text || input?.summary || '').trim()
@@ -1018,6 +1065,31 @@ export const useAppStore = defineStore('app', () => {
     hotMaterials.value = hotMaterials.value.slice(0, 40)
     activeHotMaterialId.value = material.id
     saveCreatorWorkflow()
+    return material
+  }
+
+  function addAiRecommendationToMaterial(draftId, { applyToCompose = false } = {}) {
+    const draft = aiRecommendationDrafts.value.find(item => item.id === draftId)
+    if (!draft) return null
+    const material = addHotMaterial({
+      title: draft.title,
+      source: draft.sourceType || 'AI 推荐',
+      rawText: [
+        draft.reason ? `推荐理由：${draft.reason}` : '',
+        draft.angle ? `切入角度：${draft.angle}` : '',
+        draft.platform ? `推荐平台：${draft.platform}` : '',
+        draft.factNeeds?.length ? `待核验事实：${draft.factNeeds.join('；')}` : '',
+        draft.rawText,
+      ].filter(Boolean).join('\n'),
+      tags: ['AI 推荐', draft.platform, ...draft.tags].filter(Boolean),
+      status: applyToCompose ? 'briefed' : 'inbox',
+      category: draft.sourceType?.includes('复盘') ? 'review' : 'hotspot',
+      pillar: draft.pillar,
+      valueScore: draft.valueScore,
+    })
+    if (material && applyToCompose) {
+      applyHotMaterialToCompose(material)
+    }
     return material
   }
 
@@ -1257,7 +1329,7 @@ export const useAppStore = defineStore('app', () => {
     hotMaterials, activeHotMaterialId, activeHotMaterial, structuredHotMaterials, materialLibrarySummary, platformDrafts,
     publishSchedule, publishScheduleSorted, publishScheduleWeekView, publishScheduleReadiness, creatorActionLogs,
     publishReviewSummary, publishReuseCandidates, reviewSecondTopicCandidates, contentPillarCoverage, contentPillarGaps,
-    creatorNextActions, creatorHandoffText, hotspotAiRecommendationPrompt,
+    creatorNextActions, creatorHandoffText, hotspotAiRecommendationPrompt, aiRecommendationDrafts,
     pendingCreatorAction, nextPublishScheduleItem,
     publishCheckItems: PUBLISH_CHECK_ITEMS,
     contentPillars: CONTENT_PILLARS,
@@ -1274,8 +1346,8 @@ export const useAppStore = defineStore('app', () => {
     fetchTemplates, fetchHistory, taskStatusLabel, taskLabelText,
     loadCreatorWorkflow, saveCreatorWorkflow,
     queueCreatorAction, consumeQueuedCreatorAction,
-    addCreatorActionLog, clearCreatorActionLogs,
-    addHotMaterial, removeHotMaterial, selectHotMaterial, updateHotMaterial,
+    addCreatorActionLog, clearCreatorActionLogs, setAiRecommendationDrafts, clearAiRecommendationDrafts,
+    addHotMaterial, addAiRecommendationToMaterial, removeHotMaterial, selectHotMaterial, updateHotMaterial,
     applyHotMaterialToCompose, backflowScheduleItemToMaterial, addPillarGapMaterial, createSecondTopicFromReview,
     addWechatArticlesToMaterials, setPlatformDrafts,
     addPublishScheduleItem, addPlatformDraftToSchedule,
