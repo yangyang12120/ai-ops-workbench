@@ -2,7 +2,7 @@
 
 This is the stable startup context for AI agents working on this project. Read this file first, then open only the specific plan, file, or skill needed for the current task. Do not use the full chat history as the project database.
 
-Last updated: 2026-05-30
+Last updated: 2026-06-08
 
 ## Why This File Exists
 
@@ -138,15 +138,23 @@ Backend deployment still needs server sync/restart according to `backend\README.
 
 At task start:
 
-- Use `task-skill-reuse-loop`.
+- Use `task-skill-reuse-loop` for every substantive development, design, deployment, debugging, or planning task.
+- Name the selected skill or skills in the first working update, with a short reason for each.
 - Read `PROJECT_CONTEXT.md`, then the active board README such as `projects/new-media/README.md` or `projects/pr-ops/README.md`.
 - Choose only 1 to 3 relevant skills.
 - Prefer project-specific skills such as `ops-dashboard-ui`, `scene-login-ui`, `new-media-ops-ui`, `operation-light-3d-ui`.
 - For login loops or Cloudflare Worker API proxy failures, use `xiaoyingying-cloudflare-api-proxy`.
 
+During task:
+
+- Reuse the selected skill's workflow and guardrails instead of improvising a fresh process each time.
+- If the codebase proves a skill stale or incomplete, adapt to the code first and record the reusable correction before final delivery.
+- Keep skill usage scoped: do not load loosely related skills just to appear thorough.
+
 At task end:
 
-- Update an existing skill only if the work fixes a recurring trap or creates a reusable pattern.
+- Do a short skill loop closeout: skills used, pattern reused, whether a skill/project memory was updated, and one retrospective note.
+- Update an existing skill only if the work fixes a recurring trap or creates a reusable pattern; otherwise explicitly note that no skill update was needed.
 - Do not create vague one-off skills.
 - Do not report completion until verification, scope check, commit, push, and reusable learning capture are complete, or clearly state which step is blocked.
 
