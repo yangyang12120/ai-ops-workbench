@@ -17,6 +17,7 @@ const uploadFeedback = ref('')
 const generateFeedback = ref('')
 const selectedFileIds = ref([])
 const activeSopId = ref(null)
+const syncedSopId = ref('')
 
 const reportSopTemplates = [
   {
@@ -92,12 +93,54 @@ const sops = ref([...reportSopTemplates])
 const activeSop = computed(() => sops.value.find((item) => item.id === activeSopId.value) || sops.value[0] || null)
 const availableFiles = computed(() => [...ws.files].sort((a, b) => (b.mtime || 0) - (a.mtime || 0)))
 const selectedFiles = computed(() => availableFiles.value.filter((file) => selectedFileIds.value.includes(file.id)))
+const activeSopSynced = computed(() => Boolean(activeSop.value?.id && syncedSopId.value === activeSop.value.id))
 const sopStats = computed(() => ({
   total: sops.value.length,
   files: availableFiles.value.length,
   selected: selectedFiles.value.length,
   steps: activeSop.value?.stepsList?.length || 0,
 }))
+const generationHint = computed(() => {
+  if (activeSopSynced.value) return '已同步到任务看板，可以继续分派负责人'
+  if (generating.value) return 'AI 正在清洗资料、抽取步骤和责任人'
+  if (selectedFiles.value.length) return `已选择 ${selectedFiles.value.length} 个资料源，可以生成草案`
+  if (availableFiles.value.length) return '勾选源文件后开始生成 SOP 草案'
+  return '先上传客户资料、报送样例或历史复盘文件'
+})
+const generationFlowSteps = computed(() => [
+  {
+    key: 'source',
+    label: '资料接入',
+    meta: sopStats.value.files ? `${sopStats.value.files} 个文件可用` : '等待上传',
+    state: sopStats.value.files ? 'complete' : 'active',
+  },
+  {
+    key: 'select',
+    label: '选择样本',
+    meta: sopStats.value.selected ? `${sopStats.value.selected} 个已选` : '尚未选择',
+    state: sopStats.value.selected ? 'complete' : sopStats.value.files ? 'active' : 'idle',
+  },
+  {
+    key: 'draft',
+    label: '生成草案',
+    meta: generating.value ? '分析中' : activeSop.value?.status === 'draft' ? '已有新草案' : `${sopStats.value.steps} 个步骤`,
+    state: generating.value ? 'running' : activeSop.value?.status === 'draft' ? 'complete' : sopStats.value.selected ? 'active' : 'idle',
+  },
+  {
+    key: 'handoff',
+    label: '同步看板',
+    meta: activeSopSynced.value ? '已进入看板' : activeSop.value?.stepsList?.length ? `可拆 ${activeSop.value.stepsList.length} 张卡` : '等待草案',
+    state: activeSopSynced.value ? 'complete' : activeSop.value?.stepsList?.length ? 'active' : 'idle',
+  },
+])
+const activeSopMeta = computed(() => {
+  if (!activeSop.value) return []
+  return [
+    AREA_LABELS[activeSop.value.area] || '运营工作',
+    `${activeSop.value.stepsList?.length || 0} 个步骤`,
+    activeSop.value.updated,
+  ].filter(Boolean)
+})
 
 function toggleFile(id) {
   const next = new Set(selectedFileIds.value)
@@ -114,6 +157,7 @@ function applyReportTemplate(templateId) {
   const template = reportSopTemplates.find((item) => item.id === templateId)
   if (!template) return
   activeSopId.value = template.id
+  syncedSopId.value = ''
   generateFeedback.value = `已选用「${template.name}」，可直接导入任务看板或结合文件继续生成。`
 }
 
@@ -225,6 +269,7 @@ async function generateFromFiles() {
     const sop = normalizeGeneratedSop(json.data?.draft)
     sops.value.unshift(sop)
     activeSopId.value = sop.id
+    syncedSopId.value = ''
     generateFeedback.value = `已根据 ${selectedFiles.value.length} 个文件生成 SOP 草案`
   } catch (error) {
     generateFeedback.value = error.message || '生成失败，请稍后重试'
@@ -250,7 +295,12 @@ function importToKanban() {
     })),
     { source: 'sop' },
   )
+  syncedSopId.value = activeSop.value.id
   generateFeedback.value = '已同步到任务看板，可在任务看板统一分配负责人和优先级'
+}
+
+function stepDelay(index) {
+  return `${Math.min(index, 8) * 44}ms`
 }
 
 onMounted(async () => {
@@ -261,9 +311,9 @@ onMounted(async () => {
 
 <template>
   <div class="sop-engine anim-fade-up">
-    <header class="sop-engine__hero glass-card hover-lift card-accent-left card-gradient-overlay">
+    <header class="sop-engine__hero glass-card card-accent-left">
       <div class="sop-engine__hero-copy">
-        <p class="sop-engine__eyebrow">AI Workflow Engine</p>
+        <p class="sop-engine__eyebrow">SOP 指挥台</p>
         <h2>AI 流程引擎</h2>
         <p>把上传文档、飞书资料和工作经验转成 SOP，再拆成可执行任务，后续由任务看板统一调度。</p>
         <div class="sop-engine__chips">
@@ -293,13 +343,33 @@ onMounted(async () => {
             <strong>{{ sopStats.steps }}</strong>
           </article>
         </div>
+        <div class="sop-engine__hero-status">
+          <span :class="{ 'is-running': generating }"></span>
+          <p>{{ generationHint }}</p>
+        </div>
       </div>
     </header>
 
-    <section class="sop-engine__generator glass-card hover-lift card-accent-top card-accent-info">
-        <div class="sop-engine__dropzone">
+    <section class="sop-engine__flow glass-card" aria-label="SOP 生成流程">
+      <article
+        v-for="(step, index) in generationFlowSteps"
+        :key="step.key"
+        class="sop-engine__flow-step"
+        :class="`is-${step.state}`"
+        :style="{ '--entry-delay': stepDelay(index) }"
+      >
+        <span class="sop-engine__flow-index">{{ index + 1 }}</span>
+        <div>
+          <strong>{{ step.label }}</strong>
+          <p>{{ step.meta }}</p>
+        </div>
+      </article>
+    </section>
+
+    <section class="sop-engine__generator glass-card card-accent-top card-accent-info">
+        <div class="sop-engine__dropzone" :class="{ 'is-ready': selectedFileIds.length, 'is-generating': generating }">
           <div class="sop-engine__drop-icon">SOP</div>
-          <p class="sop-engine__eyebrow">Upload & Analyze</p>
+          <p class="sop-engine__eyebrow">资料接入</p>
           <h3>上传文件，自动生成流程草案</h3>
           <p>支持文档、表格、Markdown、TXT、JSON、PDF。系统会先清洗文件名和文本，再抽取步骤、责任人、输出物。</p>
           <div class="sop-engine__generator-actions">
@@ -311,25 +381,29 @@ onMounted(async () => {
               {{ generating ? '分析生成中...' : '生成 SOP 草案' }}
             </button>
           </div>
-          <p v-if="uploadFeedback" class="sop-engine__feedback">{{ uploadFeedback }}</p>
-          <p v-if="generateFeedback" class="sop-engine__feedback">{{ generateFeedback }}</p>
+          <Transition name="sop-feedback">
+            <p v-if="uploadFeedback || generateFeedback" class="sop-engine__feedback">
+              {{ generateFeedback || uploadFeedback }}
+            </p>
+          </Transition>
         </div>
 
         <div class="sop-engine__template-panel">
           <div class="sop-engine__source-head">
             <div>
-              <p class="sop-engine__eyebrow">Report Templates</p>
+              <p class="sop-engine__eyebrow">模板调用</p>
               <h3>报送 / SOP 模板</h3>
             </div>
             <span>{{ reportSopTemplates.length }} 套</span>
           </div>
           <div class="sop-engine__template-grid">
             <button
-              v-for="template in reportSopTemplates"
+              v-for="(template, index) in reportSopTemplates"
               :key="template.id"
               type="button"
               class="sop-engine__template-card"
               :class="{ active: activeSop?.id === template.id }"
+              :style="{ '--entry-delay': stepDelay(index) }"
               @click="applyReportTemplate(template.id)"
             >
               <span>{{ template.tag }}</span>
@@ -342,17 +416,25 @@ onMounted(async () => {
         <div class="sop-engine__source-panel">
           <div class="sop-engine__source-head">
             <div>
-              <p class="sop-engine__eyebrow">Source Files</p>
+              <p class="sop-engine__eyebrow">源文件</p>
               <h3>选择分析资料</h3>
             </div>
             <span>{{ sopStats.selected }} / {{ sopStats.files }}</span>
           </div>
-          <div v-if="selectedFiles.length" class="sop-engine__selected-strip">
-            <span v-for="file in selectedFiles.slice(0, 3)" :key="file.id">{{ displayFileName(file) }}</span>
-            <span v-if="selectedFiles.length > 3">+{{ selectedFiles.length - 3 }}</span>
-          </div>
+          <Transition name="sop-feedback">
+            <div v-if="selectedFiles.length" class="sop-engine__selected-strip">
+              <span v-for="file in selectedFiles.slice(0, 3)" :key="file.id">{{ displayFileName(file) }}</span>
+              <span v-if="selectedFiles.length > 3">+{{ selectedFiles.length - 3 }}</span>
+            </div>
+          </Transition>
           <div class="sop-engine__file-list">
-            <label v-for="file in availableFiles" :key="file.id" class="sop-engine__file-item">
+            <label
+              v-for="(file, index) in availableFiles"
+              :key="file.id"
+              class="sop-engine__file-item"
+              :class="{ 'is-selected': selectedFileIds.includes(file.id) }"
+              :style="{ '--entry-delay': stepDelay(index) }"
+            >
               <input type="checkbox" :checked="selectedFileIds.includes(file.id)" @change="toggleFile(file.id)" />
               <div>
                 <strong>{{ displayFileName(file) }}</strong>
@@ -371,10 +453,11 @@ onMounted(async () => {
             <h3>SOP 草案库</h3>
           </div>
           <button
-            v-for="sop in sops"
+            v-for="(sop, index) in sops"
             :key="sop.id"
-            class="sop-engine__item hover-lift"
+            class="sop-engine__item"
             :class="{ active: activeSop?.id === sop.id }"
+            :style="{ '--entry-delay': stepDelay(index) }"
             @click="selectSop(sop.id)"
           >
             <div class="sop-engine__item-top">
@@ -386,13 +469,16 @@ onMounted(async () => {
           </button>
         </aside>
 
-        <main class="sop-engine__detail glass-card hover-lift card-accent-top card-accent-success">
+        <main class="sop-engine__detail glass-card card-accent-top card-accent-success">
           <template v-if="activeSop">
             <div class="sop-engine__detail-head">
               <div>
                 <p class="sop-engine__eyebrow">{{ activeSop.tag }}</p>
                 <h3>{{ activeSop.name }}</h3>
                 <p>{{ activeSop.summary }}</p>
+                <div class="sop-engine__detail-meta">
+                  <span v-for="meta in activeSopMeta" :key="meta">{{ meta }}</span>
+                </div>
               </div>
               <button class="sop-engine__primary-btn" :disabled="!activeSop.stepsList.length" @click="importToKanban">导入任务看板</button>
             </div>
@@ -402,7 +488,12 @@ onMounted(async () => {
             </div>
 
             <div class="sop-engine__steps">
-              <article v-for="step in activeSop.stepsList" :key="`${activeSop.id}-${step.n}`" class="sop-engine__step">
+              <article
+                v-for="(step, index) in activeSop.stepsList"
+                :key="`${activeSop.id}-${step.n}`"
+                class="sop-engine__step"
+                :style="{ '--entry-delay': stepDelay(index) }"
+              >
                 <div class="sop-engine__step-num">{{ step.n }}</div>
                 <div>
                   <strong>{{ step.text }}</strong>
@@ -421,44 +512,51 @@ onMounted(async () => {
 .sop-engine {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
+  --sop-accent: #0f9f6e;
+  --sop-accent-strong: #087a52;
+  --sop-accent-soft: rgba(14, 203, 129, 0.1);
+  --sop-blue: #2563eb;
+  --sop-amber: #d97706;
+  --sop-border: rgba(15, 23, 42, 0.08);
+  --sop-shadow: 0 14px 34px rgba(15, 23, 42, 0.07);
   color: #111827;
 }
 .sop-engine__hero,
+.sop-engine__flow,
 .sop-engine__generator,
 .sop-engine__item,
 .sop-engine__detail {
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  background: rgba(255, 255, 255, 0.94);
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.06);
-  border-radius: 20px;
+  border: 1px solid var(--sop-border);
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: var(--sop-shadow);
+  border-radius: 18px;
 }
 /* glass-card 兼容 */
 .sop-engine__hero.glass-card {
   background:
-    radial-gradient(circle at 18% 0%, rgba(14, 203, 129, 0.2), transparent 34%),
-    radial-gradient(circle at 94% 24%, rgba(96, 165, 250, 0.16), transparent 28%),
-    linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(238, 253, 247, 0.92)) !important;
-  backdrop-filter: blur(16px) saturate(140%) !important;
-  -webkit-backdrop-filter: blur(16px) saturate(140%) !important;
+    linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(246, 253, 250, 0.94)),
+    radial-gradient(circle at 16% 0%, rgba(14, 203, 129, 0.12), transparent 32%) !important;
+  backdrop-filter: blur(12px) saturate(125%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(125%) !important;
 }
+.sop-engine__flow.glass-card,
 .sop-engine__generator.glass-card,
 .sop-engine__detail.glass-card {
-  background: rgba(255, 255, 255, 0.92) !important;
-  backdrop-filter: blur(12px) saturate(130%) !important;
-  -webkit-backdrop-filter: blur(12px) saturate(130%) !important;
+  background: rgba(255, 255, 255, 0.95) !important;
+  backdrop-filter: blur(10px) saturate(120%) !important;
+  -webkit-backdrop-filter: blur(10px) saturate(120%) !important;
 }
 .sop-engine__hero {
   position: relative;
   overflow: hidden;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-columns: minmax(0, 1fr) 360px;
   gap: 16px;
-  padding: 20px;
+  padding: 18px;
   background:
-    radial-gradient(circle at 18% 0%, rgba(14, 203, 129, 0.2), transparent 34%),
-    radial-gradient(circle at 94% 24%, rgba(96, 165, 250, 0.16), transparent 28%),
-    linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(238, 253, 247, 0.92));
+    linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(246, 253, 250, 0.94)),
+    radial-gradient(circle at 16% 0%, rgba(14, 203, 129, 0.12), transparent 32%);
 }
 .sop-engine__hero h2,
 .sop-engine__hero h3,
@@ -469,10 +567,10 @@ onMounted(async () => {
   margin: 0;
 }
 .sop-engine__hero h2 {
-  margin-top: 6px;
-  font-size: clamp(24px, 2.6vw, 32px);
+  margin-top: 4px;
+  font-size: 27px;
   line-height: 1.15;
-  letter-spacing: -0.035em;
+  letter-spacing: 0;
 }
 .sop-engine__hero p,
 .sop-engine__generator p,
@@ -482,7 +580,7 @@ onMounted(async () => {
   color: #5e6673;
 }
 .sop-engine__hero-copy > p:not(.sop-engine__eyebrow) {
-  max-width: 620px;
+  max-width: 680px;
   margin: 8px 0 0;
   font-size: 14px;
   line-height: 1.65;
@@ -492,6 +590,7 @@ onMounted(async () => {
 .sop-engine__generator-actions,
 .sop-engine__item-top,
 .sop-engine__detail-head,
+.sop-engine__detail-meta,
 .sop-engine__sources,
 .sop-engine__selected-strip {
   display: flex;
@@ -504,26 +603,27 @@ onMounted(async () => {
 }
 .sop-engine__chips span,
 .sop-engine__source-pill,
-.sop-engine__selected-strip span {
+.sop-engine__selected-strip span,
+.sop-engine__detail-meta span {
   display: inline-flex;
   align-items: center;
   border-radius: 999px;
-  background: rgba(14, 203, 129, 0.1);
-  color: #087a52;
+  background: var(--sop-accent-soft);
+  color: var(--sop-accent-strong);
   font-size: 12px;
-  font-weight: 800;
-  padding: 7px 11px;
+  font-weight: 700;
+  padding: 6px 10px;
 }
 .sop-engine__hero-panel {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 14px;
-  padding: 14px;
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.72);
+  gap: 12px;
+  padding: 12px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.78);
   border: 1px solid rgba(14, 203, 129, 0.12);
-  backdrop-filter: blur(20px);
+  backdrop-filter: blur(16px);
 }
 .sop-engine__stats {
   display: grid;
@@ -531,9 +631,9 @@ onMounted(async () => {
   gap: 8px;
 }
 .sop-engine__stats article {
-  min-height: 66px;
+  min-height: 62px;
   padding: 12px;
-  border-radius: 14px;
+  border-radius: 12px;
   background: rgba(255, 255, 255, 0.86);
   border: 1px solid rgba(15, 23, 42, 0.06);
 }
@@ -553,8 +653,35 @@ onMounted(async () => {
 .sop-engine__stats strong {
   display: block;
   margin-top: 6px;
-  font-size: 26px;
+  font-size: 24px;
   line-height: 1;
+}
+.sop-engine__hero-status {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 40px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: rgba(14, 203, 129, 0.08);
+  border: 1px solid rgba(14, 203, 129, 0.16);
+}
+.sop-engine__hero-status span {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--sop-accent);
+  box-shadow: 0 0 0 5px rgba(14, 203, 129, 0.12);
+}
+.sop-engine__hero-status span.is-running {
+  animation: sopPulse 1.2s ease-in-out infinite;
+}
+.sop-engine__hero-status p {
+  margin: 0;
+  color: #234339;
+  font-size: 13px;
+  font-weight: 700;
 }
 .sop-engine__switch {
   padding: 4px;
@@ -578,35 +705,129 @@ onMounted(async () => {
 }
 .sop-engine__switch button.active {
   background: #fff;
-  color: #0f9f6e;
+  color: var(--sop-accent);
   box-shadow: 0 8px 22px rgba(15, 23, 42, 0.08);
+}
+.sop-engine__flow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px;
+}
+.sop-engine__flow-step {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 72px;
+  padding: 12px;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  background: #f8fafc;
+  opacity: 0;
+  transform: translateY(8px);
+  animation: sopRise 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation-delay: var(--entry-delay, 0ms);
+}
+.sop-engine__flow-step::after {
+  content: "";
+  position: absolute;
+  inset: auto 12px 0;
+  height: 3px;
+  border-radius: 999px 999px 0 0;
+  background: transparent;
+}
+.sop-engine__flow-step.is-complete {
+  background: linear-gradient(135deg, rgba(14, 203, 129, 0.12), rgba(255, 255, 255, 0.94));
+  border-color: rgba(14, 203, 129, 0.24);
+}
+.sop-engine__flow-step.is-complete::after {
+  background: var(--sop-accent);
+}
+.sop-engine__flow-step.is-active {
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.1), rgba(255, 255, 255, 0.94));
+  border-color: rgba(37, 99, 235, 0.22);
+}
+.sop-engine__flow-step.is-active::after {
+  background: var(--sop-blue);
+}
+.sop-engine__flow-step.is-running {
+  background: linear-gradient(135deg, rgba(217, 119, 6, 0.12), rgba(255, 255, 255, 0.95));
+  border-color: rgba(217, 119, 6, 0.24);
+}
+.sop-engine__flow-step.is-running::after {
+  background: var(--sop-amber);
+  animation: sopProgress 1.2s ease-in-out infinite;
+}
+.sop-engine__flow-index {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  color: #0f172a;
+  background: #fff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  font-size: 13px;
+  font-weight: 800;
+}
+.sop-engine__flow-step strong {
+  display: block;
+  color: #111827;
+  font-size: 14px;
+}
+.sop-engine__flow-step p {
+  margin: 4px 0 0;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.45;
 }
 .sop-engine__generator {
   display: grid;
-  grid-template-columns: minmax(0, 0.78fr) minmax(280px, 0.86fr) minmax(320px, 1fr);
+  grid-template-columns: minmax(270px, 0.82fr) minmax(320px, 1fr) minmax(340px, 1.12fr);
   gap: 14px;
   padding: 16px;
   background:
-    linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(247, 250, 252, 0.92)),
-    radial-gradient(circle at bottom left, rgba(14, 203, 129, 0.12), transparent 30%);
+    linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(247, 250, 252, 0.94)),
+    radial-gradient(circle at bottom left, rgba(14, 203, 129, 0.08), transparent 30%);
 }
 .sop-engine__dropzone,
 .sop-engine__template-panel,
 .sop-engine__source-panel {
   min-height: 230px;
-  padding: 18px;
-  border-radius: 18px;
+  padding: 16px;
+  border-radius: 16px;
   border: 1px solid rgba(15, 23, 42, 0.07);
-  background: rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.82);
 }
 .sop-engine__dropzone {
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: center;
+  overflow: hidden;
   border-style: dashed;
   background:
-    radial-gradient(circle at 18% 20%, rgba(14, 203, 129, 0.14), transparent 26%),
+    radial-gradient(circle at 18% 20%, rgba(14, 203, 129, 0.1), transparent 26%),
     rgba(255, 255, 255, 0.8);
+}
+.sop-engine__dropzone::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 0%, rgba(14, 203, 129, 0.08) 42%, transparent 72%);
+  opacity: 0;
+  transform: translateX(-28%);
+}
+.sop-engine__dropzone.is-ready {
+  border-color: rgba(14, 203, 129, 0.3);
+}
+.sop-engine__dropzone.is-generating::before {
+  opacity: 1;
+  animation: sopScan 1.5s ease-in-out infinite;
 }
 .sop-engine__drop-icon {
   width: 52px;
@@ -615,10 +836,10 @@ onMounted(async () => {
   place-items: center;
   margin-bottom: 14px;
   border-radius: 16px;
-  color: #0f9f6e;
+  color: var(--sop-accent);
   font-size: 19px;
   font-weight: 900;
-  letter-spacing: -0.04em;
+  letter-spacing: 0;
   background: linear-gradient(135deg, rgba(14, 203, 129, 0.18), rgba(96, 165, 250, 0.12));
   border: 1px solid rgba(14, 203, 129, 0.18);
 }
@@ -626,9 +847,9 @@ onMounted(async () => {
   margin: 0;
   font-size: 12px;
   font-weight: 900;
-  letter-spacing: 0.18em;
+  letter-spacing: 0;
   text-transform: uppercase;
-  color: #0f9f6e;
+  color: var(--sop-accent);
 }
 .sop-engine__generator-actions {
   flex-wrap: wrap;
@@ -656,12 +877,26 @@ onMounted(async () => {
 .sop-engine__upload-btn:hover,
 .sop-engine__primary-btn:not(:disabled):hover {
   transform: translateY(-1px);
+  box-shadow: 0 12px 24px rgba(14, 203, 129, 0.14);
+}
+.sop-engine__upload-btn:focus-visible,
+.sop-engine__primary-btn:focus-visible,
+.sop-engine__template-card:focus-visible,
+.sop-engine__item:focus-visible {
+  outline: 3px solid rgba(14, 203, 129, 0.2);
+  outline-offset: 2px;
 }
 .sop-engine__feedback {
   margin: 12px 0 0;
+  width: fit-content;
+  max-width: 100%;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(14, 203, 129, 0.1);
+  border: 1px solid rgba(14, 203, 129, 0.16);
   font-size: 13px;
   font-weight: 700;
-  color: #087a52;
+  color: var(--sop-accent-strong);
 }
 .sop-engine__source-head {
   display: flex;
@@ -671,7 +906,7 @@ onMounted(async () => {
 }
 .sop-engine__selected-strip {
   flex-wrap: wrap;
-  margin: 14px 0;
+  margin: 12px 0;
 }
 .sop-engine__template-grid {
   display: grid;
@@ -681,20 +916,24 @@ onMounted(async () => {
 }
 .sop-engine__template-card {
   display: flex;
-  min-height: 116px;
+  min-height: 108px;
   flex-direction: column;
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
   padding: 13px 14px;
   border: 1px solid rgba(14, 203, 129, 0.14);
-  border-radius: 18px;
+  border-radius: 14px;
   background:
-    radial-gradient(circle at 0% 0%, rgba(14, 203, 129, 0.13), transparent 38%),
+    radial-gradient(circle at 0% 0%, rgba(14, 203, 129, 0.1), transparent 38%),
     rgba(255, 255, 255, 0.84);
   color: #111827;
   cursor: pointer;
   text-align: left;
+  opacity: 0;
+  transform: translateY(8px);
+  animation: sopRise 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation-delay: var(--entry-delay, 0ms);
   transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
 }
 .sop-engine__template-card:hover,
@@ -704,10 +943,10 @@ onMounted(async () => {
   transform: translateY(-1px);
 }
 .sop-engine__template-card span {
-  color: #0f9f6e;
+  color: var(--sop-accent);
   font-size: 11px;
   font-weight: 900;
-  letter-spacing: 0.08em;
+  letter-spacing: 0;
 }
 .sop-engine__template-card strong {
   font-size: 14px;
@@ -720,24 +959,50 @@ onMounted(async () => {
 .sop-engine__file-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   max-height: 236px;
   overflow: auto;
   padding-right: 4px;
 }
 .sop-engine__file-item {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 12px 14px;
-  border-radius: 18px;
+  padding: 11px 12px;
+  overflow: hidden;
+  border-radius: 14px;
   border: 1px solid rgba(15, 23, 42, 0.08);
   background: rgba(255, 255, 255, 0.9);
   cursor: pointer;
+  opacity: 0;
+  transform: translateY(8px);
+  animation: sopRise 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation-delay: var(--entry-delay, 0ms);
+  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+}
+.sop-engine__file-item::before {
+  content: "";
+  width: 3px;
+  align-self: stretch;
+  margin: -11px 0 -11px -12px;
+  background: transparent;
 }
 .sop-engine__file-item input {
   margin-top: 3px;
-  accent-color: #0f9f6e;
+  accent-color: var(--sop-accent);
+}
+.sop-engine__file-item:hover {
+  transform: translateY(-1px);
+  border-color: rgba(15, 159, 110, 0.24);
+}
+.sop-engine__file-item.is-selected {
+  background: rgba(14, 203, 129, 0.12);
+  border-color: rgba(14, 203, 129, 0.42);
+  box-shadow: inset 3px 0 0 var(--sop-accent), 0 10px 22px rgba(14, 203, 129, 0.1);
+}
+.sop-engine__file-item.is-selected::before {
+  background: var(--sop-accent);
 }
 .sop-engine__file-item strong,
 .sop-engine__item strong,
@@ -753,7 +1018,7 @@ onMounted(async () => {
 }
 .sop-engine__layout {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-columns: 312px minmax(0, 1fr);
   gap: 14px;
 }
 .sop-engine__list {
@@ -765,13 +1030,26 @@ onMounted(async () => {
   padding: 0 4px 4px;
 }
 .sop-engine__item {
-  padding: 16px;
+  position: relative;
+  padding: 14px;
+  overflow: hidden;
   text-align: left;
   cursor: pointer;
+  opacity: 0;
+  transform: translateY(8px);
+  animation: sopRise 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation-delay: var(--entry-delay, 0ms);
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+}
+.sop-engine__item:hover {
+  transform: translateY(-1px);
+  border-color: rgba(15, 159, 110, 0.22);
 }
 .sop-engine__item.active {
   border-color: rgba(15, 159, 110, 0.26);
-  box-shadow: 0 0 0 2px rgba(15, 159, 110, 0.08), 0 18px 36px rgba(15, 23, 42, 0.07);
+  background:
+    linear-gradient(135deg, rgba(14, 203, 129, 0.1), rgba(255, 255, 255, 0.96));
+  box-shadow: inset 3px 0 0 var(--sop-accent), 0 0 0 2px rgba(15, 159, 110, 0.08), 0 18px 36px rgba(15, 23, 42, 0.07);
 }
 .sop-engine__item-top {
   justify-content: space-between;
@@ -780,8 +1058,8 @@ onMounted(async () => {
   flex-shrink: 0;
   padding: 4px 8px;
   border-radius: 999px;
-  background: rgba(14, 203, 129, 0.1);
-  color: #0f9f6e;
+  background: var(--sop-accent-soft);
+  color: var(--sop-accent);
   font-size: 12px;
   font-weight: 800;
 }
@@ -799,6 +1077,10 @@ onMounted(async () => {
 .sop-engine__detail-head > div {
   max-width: 720px;
 }
+.sop-engine__detail-meta {
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
 .sop-engine__sources {
   flex-wrap: wrap;
 }
@@ -806,17 +1088,21 @@ onMounted(async () => {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 .sop-engine__step {
   display: grid;
   grid-template-columns: 38px minmax(0, 1fr);
   gap: 14px;
-  padding: 16px;
-  border-radius: 20px;
+  padding: 14px;
+  border-radius: 16px;
   background:
     linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(247, 250, 252, 0.94));
   border: 1px solid rgba(15, 23, 42, 0.08);
+  opacity: 0;
+  transform: translateY(8px);
+  animation: sopRise 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation-delay: var(--entry-delay, 0ms);
 }
 .sop-engine__step-num {
   width: 36px;
@@ -825,7 +1111,7 @@ onMounted(async () => {
   display: grid;
   place-items: center;
   background: rgba(15, 159, 110, 0.12);
-  color: #0f9f6e;
+  color: var(--sop-accent);
   font-size: 14px;
   font-weight: 900;
 }
@@ -835,19 +1121,75 @@ onMounted(async () => {
   min-height: 180px;
   color: #5e6673;
 }
+.sop-feedback-enter-active,
+.sop-feedback-leave-active {
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.sop-feedback-enter-from,
+.sop-feedback-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+@keyframes sopRise {
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes sopPulse {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 5px rgba(14, 203, 129, 0.12);
+  }
+  50% {
+    transform: scale(1.14);
+    box-shadow: 0 0 0 8px rgba(14, 203, 129, 0.08);
+  }
+}
+@keyframes sopScan {
+  0% {
+    transform: translateX(-45%);
+  }
+  100% {
+    transform: translateX(45%);
+  }
+}
+@keyframes sopProgress {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scaleX(0.35);
+  }
+  50% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
 @media (max-width: 1023px) {
   .sop-engine__hero,
   .sop-engine__generator,
-  .sop-engine__layout {
+  .sop-engine__layout,
+  .sop-engine__flow {
     grid-template-columns: 1fr;
+  }
+  .sop-engine__flow {
+    gap: 8px;
+  }
+  .sop-engine__flow-step {
+    min-height: 62px;
   }
 }
 @media (max-width: 767px) {
   .sop-engine__hero,
   .sop-engine__generator,
-  .sop-engine__detail {
+  .sop-engine__detail,
+  .sop-engine__flow {
     padding: 14px;
     border-radius: 16px;
+  }
+  .sop-engine__hero h2 {
+    font-size: 24px;
   }
   .sop-engine__stats {
     grid-template-columns: 1fr 1fr;
@@ -863,6 +1205,27 @@ onMounted(async () => {
   }
   .sop-engine__file-item strong {
     max-width: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sop-engine__flow-step,
+  .sop-engine__template-card,
+  .sop-engine__file-item,
+  .sop-engine__item,
+  .sop-engine__step,
+  .sop-engine__hero-status span.is-running,
+  .sop-engine__dropzone.is-generating::before,
+  .sop-engine__flow-step.is-running::after {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+  .sop-engine__upload-btn,
+  .sop-engine__primary-btn,
+  .sop-engine__template-card,
+  .sop-engine__file-item,
+  .sop-engine__item {
+    transition: none;
   }
 }
 </style>
