@@ -4,6 +4,25 @@ import { useWorkspaceStore } from './workspace.js'
 import { cachedJsonFetch } from '../services/requestCache.js'
 
 const SETTINGS_KEY = 'wechat-mp-rpa.api-settings.v1'
+const CREATOR_WORKFLOW_KEY = 'wechat-mp-rpa.creator-workflow.v1'
+
+function createWorkflowId(prefix = 'item') {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
+}
+
+function normalizeHotMaterial(input = {}) {
+  const title = String(input.title || '').trim()
+  const rawText = String(input.rawText || input.text || input.summary || '').trim()
+  return {
+    id: input.id || createWorkflowId('hot'),
+    title: title || rawText.slice(0, 32) || '未命名素材',
+    source: String(input.source || '').trim(),
+    rawText,
+    tags: Array.isArray(input.tags) ? input.tags.slice(0, 6) : [],
+    status: input.status || 'inbox',
+    createdAt: input.createdAt || new Date().toISOString(),
+  }
+}
 
 export const useAppStore = defineStore('app', () => {
   const serverState = ref(null)
@@ -88,9 +107,15 @@ export const useAppStore = defineStore('app', () => {
 
   const gptImagePrompt = ref('')
   const packageResult = ref({ theme: '', model: '', keywords: [], contentType: '', researchBrief: null })
+  const hotMaterials = ref([])
+  const activeHotMaterialId = ref('')
+  const platformDrafts = ref([])
 
   const activeTask = computed(() => serverState.value?.activeTask ?? serverState.value?.task ?? null)
   const isRunning = computed(() => activeTask.value?.status === 'running')
+  const activeHotMaterial = computed(() =>
+    hotMaterials.value.find(item => item.id === activeHotMaterialId.value) || hotMaterials.value[0] || null
+  )
 
   const sessionStatus = computed(() => serverState.value?.wechatSession ?? '未准备')
   const browserChannel = computed(() => serverState.value?.browserChannel ?? '-')
@@ -186,11 +211,89 @@ export const useAppStore = defineStore('app', () => {
     } catch { /* ignore */ }
   }
 
+  function loadCreatorWorkflow() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(CREATOR_WORKFLOW_KEY) || '{}')
+      hotMaterials.value = Array.isArray(saved.hotMaterials)
+        ? saved.hotMaterials.map(normalizeHotMaterial).slice(0, 40)
+        : []
+      activeHotMaterialId.value = saved.activeHotMaterialId || hotMaterials.value[0]?.id || ''
+      platformDrafts.value = Array.isArray(saved.platformDrafts) ? saved.platformDrafts.slice(0, 12) : []
+    } catch {
+      hotMaterials.value = []
+      activeHotMaterialId.value = ''
+      platformDrafts.value = []
+    }
+  }
+
+  function saveCreatorWorkflow() {
+    try {
+      localStorage.setItem(CREATOR_WORKFLOW_KEY, JSON.stringify({
+        hotMaterials: hotMaterials.value,
+        activeHotMaterialId: activeHotMaterialId.value,
+        platformDrafts: platformDrafts.value,
+      }))
+    } catch { /* ignore */ }
+  }
+
+  function addHotMaterial(input) {
+    const rawTitle = String(input?.title || '').trim()
+    const rawText = String(input?.rawText || input?.text || input?.summary || '').trim()
+    if (!rawTitle && !rawText) return null
+
+    const material = normalizeHotMaterial(input)
+    hotMaterials.value.unshift(material)
+    hotMaterials.value = hotMaterials.value.slice(0, 40)
+    activeHotMaterialId.value = material.id
+    saveCreatorWorkflow()
+    return material
+  }
+
+  function removeHotMaterial(id) {
+    hotMaterials.value = hotMaterials.value.filter(item => item.id !== id)
+    if (activeHotMaterialId.value === id) {
+      activeHotMaterialId.value = hotMaterials.value[0]?.id || ''
+    }
+    saveCreatorWorkflow()
+  }
+
+  function selectHotMaterial(id) {
+    activeHotMaterialId.value = id
+    saveCreatorWorkflow()
+  }
+
+  function applyHotMaterialToCompose(material = activeHotMaterial.value) {
+    if (!material) return
+    const text = material.rawText || material.title
+    composeForm.value.contentType = composeForm.value.contentType || 'hot-commentary'
+    composeForm.value.theme = material.title
+    composeForm.value.angle = composeForm.value.angle || '从热点事实切入，提炼对普通读者有用的判断'
+    composeForm.value.audience = composeForm.value.audience || '公众号读者、短视频财经用户'
+    composeForm.value.tone = composeForm.value.tone || '判断先行、清晰、有传播感'
+    composeForm.value.length = composeForm.value.length || '900-1300 字'
+    composeForm.value.sourceRequirement = composeForm.value.sourceRequirement || 'provided-materials'
+    composeForm.value.factRequirement = composeForm.value.factRequirement || 'source-cited'
+    composeForm.value.needsLatestNews = true
+    composeForm.value.notes = [
+      text,
+      material.source ? `来源/链接：${material.source}` : '',
+      material.tags?.length ? `标签：${material.tags.join('、')}` : '',
+    ].filter(Boolean).join('\n\n')
+    material.status = 'briefed'
+    saveCreatorWorkflow()
+  }
+
+  function setPlatformDrafts(drafts) {
+    platformDrafts.value = Array.isArray(drafts) ? drafts.slice(0, 12) : []
+    saveCreatorWorkflow()
+  }
+
   return {
     serverState, settings, coverObjectUrl, coverPreviewSrc,
     templates, activeTemplateId,
     batchQueue, batchRunning, batchStopRequested, batchSequence,
     composeForm, publishForm, gptImagePrompt, packageResult,
+    hotMaterials, activeHotMaterialId, activeHotMaterial, platformDrafts,
     history,
     activeTask, isRunning, sessionStatus, browserChannel,
     openaiModelBadge, openaiStatus,
@@ -199,5 +302,7 @@ export const useAppStore = defineStore('app', () => {
     batchPendingCount, batchRunningCount, batchDoneCount,
     loadSettings, saveSettings, fetchState, startPolling, stopPolling,
     fetchTemplates, fetchHistory, taskStatusLabel, taskLabelText,
+    loadCreatorWorkflow, saveCreatorWorkflow,
+    addHotMaterial, removeHotMaterial, selectHotMaterial, applyHotMaterialToCompose, setPlatformDrafts,
   }
 })

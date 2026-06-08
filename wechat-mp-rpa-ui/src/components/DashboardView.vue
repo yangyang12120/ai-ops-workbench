@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onMounted } from 'vue'
 import GlassCard from './ui/GlassCard.vue'
 import EmptyState from './ui/EmptyState.vue'
 import { useAppStore } from '../stores/app.js'
@@ -8,6 +8,10 @@ import { useCountUp } from '../composables/useCountUp.js'
 
 const store = useAppStore()
 const ws = useWorkspaceStore()
+
+onMounted(() => {
+  store.loadCreatorWorkflow()
+})
 
 const greeting = computed(() => {
   const h = new Date().getHours()
@@ -34,6 +38,25 @@ const runningCount = useCountUp(computed(() => taskStats.value.running))
 const pendingCount = useCountUp(computed(() => taskStats.value.pending))
 const historyCount = useCountUp(computed(() => taskStats.value.history))
 const fileCount = useCountUp(computed(() => ws.files.length))
+const workflowStats = computed(() => {
+  const hasDraft = Boolean(store.publishForm.content?.trim())
+  const hasCover = Boolean(store.publishForm.generatedCoverPath || store.coverPreviewSrc || store.gptImagePrompt?.trim())
+  const hasBrief = Boolean(store.composeForm.theme?.trim() || store.activeHotMaterial?.status === 'briefed')
+  const hasPlatformDrafts = store.platformDrafts.length > 0
+  const steps = [
+    { key: 'materials', label: '热点素材', detail: `${store.hotMaterials.length} 条素材`, ready: store.hotMaterials.length > 0 },
+    { key: 'brief', label: '选题 Brief', detail: store.composeForm.theme || store.activeHotMaterial?.title || '等待提炼角度', ready: hasBrief },
+    { key: 'draft', label: '主稿生成', detail: hasDraft ? store.publishForm.title || '草稿已回填' : '等待生成公众号长文', ready: hasDraft },
+    { key: 'cover', label: '视觉物料', detail: hasCover ? '封面或提示词已准备' : '等待封面/分镜提示词', ready: hasCover },
+    { key: 'platforms', label: '多平台拆稿', detail: hasPlatformDrafts ? `${store.platformDrafts.length} 个渠道版本` : '等待拆成视频号/小红书/朋友圈', ready: hasPlatformDrafts },
+  ]
+  return {
+    steps,
+    readyCount: steps.filter(item => item.ready).length,
+    total: steps.length,
+  }
+})
+const workflowProgress = computed(() => Math.round((workflowStats.value.readyCount / workflowStats.value.total) * 100))
 const imageFiles = computed(() => (ws.files || []).filter((file) => {
   const name = String(file?.name || '').toLowerCase()
   const type = String(file?.type || '').toLowerCase()
@@ -206,6 +229,34 @@ function handleVisualSlot(slot) {
         <strong>{{ fileCount.displayValue }}</strong>
       </article>
     </section>
+
+    <GlassCard class="!p-6 hover-lift dashboard__workflow-card">
+      <div class="dashboard__section-head">
+        <div>
+          <p class="kicker">Creator Workflow</p>
+          <h2 class="section-title">本周内容流水线</h2>
+          <p class="dashboard__copy">从热点素材到多平台分发，先看哪一环已经就绪，下一步直接进入创作台处理。</p>
+        </div>
+        <div class="dashboard__workflow-score">
+          <strong>{{ workflowProgress }}%</strong>
+          <span>{{ workflowStats.readyCount }}/{{ workflowStats.total }} 已就绪</span>
+        </div>
+      </div>
+      <div class="dashboard__workflow-track">
+        <span :style="{ width: `${workflowProgress}%` }" />
+      </div>
+      <div class="dashboard__workflow-steps">
+        <article v-for="step in workflowStats.steps" :key="step.key" :class="{ 'is-ready': step.ready }">
+          <span>{{ step.label }}</span>
+          <strong>{{ step.ready ? '已就绪' : '待处理' }}</strong>
+          <p>{{ step.detail }}</p>
+        </article>
+      </div>
+      <div class="dashboard__workflow-actions">
+        <button class="btn-primary" type="button" @click="ws.setPage('pipeline')">进入内容流水线</button>
+        <button class="btn-ghost-sm" type="button" @click="ws.setPage('files')">查看素材库</button>
+      </div>
+    </GlassCard>
 
     <GlassCard class="!p-6 hover-lift dashboard__visual-card">
       <div class="dashboard__visual-head">
@@ -420,6 +471,98 @@ function handleVisualSlot(slot) {
   font-size: 30px;
   font-weight: 950;
   letter-spacing: -0.05em;
+}
+
+.dashboard__workflow-card {
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 8% 0%, rgba(251, 191, 36, 0.26), transparent 34%),
+    radial-gradient(circle at 94% 10%, rgba(20, 184, 166, 0.18), transparent 30%),
+    rgba(255, 255, 255, 0.92);
+}
+
+.dashboard__workflow-score {
+  display: grid;
+  justify-items: end;
+  min-width: 120px;
+}
+
+.dashboard__workflow-score strong {
+  color: #111827;
+  font-size: 36px;
+  font-weight: 950;
+  letter-spacing: -0.06em;
+  line-height: 1;
+}
+
+.dashboard__workflow-score span {
+  margin-top: 5px;
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 950;
+}
+
+.dashboard__workflow-track {
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+}
+
+.dashboard__workflow-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #f59e0b, #14b8a6);
+  transition: width 0.26s ease;
+}
+
+.dashboard__workflow-steps {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.dashboard__workflow-steps article {
+  min-height: 118px;
+  padding: 13px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.76);
+}
+
+.dashboard__workflow-steps article.is-ready {
+  border-color: rgba(20, 184, 166, 0.24);
+  background: rgba(240, 253, 250, 0.84);
+}
+
+.dashboard__workflow-steps span {
+  color: rgba(71, 85, 105, 0.66);
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.dashboard__workflow-steps strong {
+  display: block;
+  margin-top: 6px;
+  color: #111827;
+  font-size: 16px;
+  font-weight: 950;
+}
+
+.dashboard__workflow-steps p {
+  margin-top: 6px;
+  color: rgba(71, 85, 105, 0.74);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.dashboard__workflow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
 }
 
 .dashboard__visual-card {
@@ -665,6 +808,7 @@ function handleVisualSlot(slot) {
   .dashboard__layout,
   .dashboard__layout--wide,
   .dashboard__metrics,
+  .dashboard__workflow-steps,
   .dashboard__visual-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -681,9 +825,14 @@ function handleVisualSlot(slot) {
   .dashboard__layout,
   .dashboard__layout--wide,
   .dashboard__metrics,
+  .dashboard__workflow-steps,
   .dashboard__material-grid,
   .dashboard__visual-grid {
     grid-template-columns: 1fr;
+  }
+
+  .dashboard__workflow-score {
+    justify-items: start;
   }
 }
 </style>

@@ -37,6 +37,93 @@
 
     <!-- ═══ 中栏：选题 + 模板 + 批量 + 排版 ═══ -->
     <section class="pipeline__main anim-stagger">
+      <GlassCard class="!p-6 hover-lift creator-flow-card card-accent-top">
+        <div class="creator-flow-card__head">
+          <div>
+            <p class="kicker">Hotdesk Workflow</p>
+            <h2 class="section-title mb-1">热点素材 → 选题 Brief → 多平台拆稿</h2>
+            <p class="section-copy">第一阶段先在前端跑通闭环：粘贴素材、沉淀选题、带入生成表单，再拆成公众号/视频号/小红书/朋友圈版本。</p>
+          </div>
+          <span class="meta-pill">{{ store.hotMaterials.length }} 条素材</span>
+        </div>
+
+        <div class="creator-flow-grid">
+          <section class="creator-flow-panel">
+            <div class="creator-flow-panel__title">
+              <strong>热点素材箱</strong>
+              <span>链接、新闻摘要、朋友圈灵感都可以先丢进来</span>
+            </div>
+            <label>
+              <span class="field-label">素材标题</span>
+              <input v-model="hotMaterialTitle" type="text" class="glass-input" placeholder="例如：上周爆火的 AI 视频工具" />
+            </label>
+            <label>
+              <span class="field-label">来源/链接</span>
+              <input v-model="hotMaterialSource" type="text" class="glass-input" placeholder="可选：文章链接、项目地址、平台来源" />
+            </label>
+            <label>
+              <span class="field-label">素材正文</span>
+              <textarea v-model="hotMaterialText" class="glass-input resize-none h-24" placeholder="粘贴热点内容、项目说明、评论区观点或你自己的判断。" />
+            </label>
+            <div class="creator-flow-actions">
+              <button class="btn-secondary text-xs" type="button" @click="addHotMaterial">加入素材箱</button>
+              <button class="btn-ghost-sm" type="button" :disabled="!store.activeHotMaterial" @click="applyActiveMaterial">生成 Brief</button>
+            </div>
+            <div class="creator-material-list">
+              <article
+                v-for="item in store.hotMaterials.slice(0, 5)"
+                :key="item.id"
+                :class="{ 'is-active': item.id === store.activeHotMaterialId }"
+                @click="store.selectHotMaterial(item.id)"
+              >
+                <div>
+                  <strong>{{ item.title }}</strong>
+                  <span>{{ item.source || formatTime(item.createdAt) }}</span>
+                </div>
+                <button type="button" @click.stop="store.removeHotMaterial(item.id)">移除</button>
+              </article>
+              <EmptyState
+                v-if="!store.hotMaterials.length"
+                compact
+                title="还没有热点素材"
+                description="先粘贴一段素材，马上就能生成选题 Brief。"
+              />
+            </div>
+          </section>
+
+          <section class="creator-flow-panel">
+            <div class="creator-flow-panel__title">
+              <strong>选题 Brief</strong>
+              <span>直接联动下方选题策划台</span>
+            </div>
+            <div class="creator-brief-preview">
+              <span>当前主题</span>
+              <strong>{{ store.composeForm.theme || '等待从素材生成 Brief' }}</strong>
+              <p>{{ store.composeForm.angle || '生成 Brief 后会自动填入角度、受众、语气和资料要求。' }}</p>
+            </div>
+            <div class="creator-brief-checklist">
+              <article v-for="item in briefChecklist" :key="item.label" :class="{ 'is-ready': item.ready }">
+                <span>{{ item.ready ? 'OK' : 'TO DO' }}</span>
+                <strong>{{ item.label }}</strong>
+              </article>
+            </div>
+            <div class="creator-flow-actions">
+              <button class="btn-primary text-xs" type="button" :disabled="!store.composeForm.theme" @click="scrollToComposeStudio">编辑并生成主稿</button>
+              <button class="btn-ghost-sm" type="button" :disabled="!canSplitPlatforms" @click="generatePlatformDrafts">拆成多平台文案</button>
+            </div>
+          </section>
+        </div>
+
+        <div class="platform-draft-grid" v-if="store.platformDrafts.length">
+          <article v-for="draft in store.platformDrafts" :key="draft.platform">
+            <span>{{ draft.platform }}</span>
+            <strong>{{ draft.title }}</strong>
+            <p>{{ draft.body }}</p>
+            <button type="button" @click="copyPlatformDraft(draft)">复制</button>
+          </article>
+        </div>
+      </GlassCard>
+
       <!-- 选题策划台 -->
       <GlassCard class="!p-6 hover-lift card-accent-top" id="composeStudio">
         <p class="kicker">Compose</p>
@@ -549,7 +636,7 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import GlassCard from './ui/GlassCard.vue'
 import EmptyState from './ui/EmptyState.vue'
 import StatusBadge from './ui/StatusBadge.vue'
@@ -558,9 +645,16 @@ import { useAppStore } from '../stores/app.js'
 import { findStrategyPreset } from '../services/aiStrategies.js'
 
 const store = useAppStore()
+onMounted(() => {
+  store.loadCreatorWorkflow()
+})
+
 const composeBusy = ref(false)
 const publishBusy = ref(false)
 const batchThemesText = ref('')
+const hotMaterialTitle = ref('')
+const hotMaterialSource = ref('')
+const hotMaterialText = ref('')
 const composeMessage = ref('')
 const composeError = ref(false)
 const coverBusy = ref(false)
@@ -705,6 +799,16 @@ const canCompose = computed(() =>
     ? Boolean(store.composeForm.commodity.trim())
     : Boolean(store.composeForm.theme.trim())
 )
+const canSplitPlatforms = computed(() =>
+  Boolean(store.publishForm.content?.trim() || store.composeForm.theme?.trim() || store.activeHotMaterial?.rawText)
+)
+const briefChecklist = computed(() => [
+  { label: '主题已确定', ready: Boolean(store.composeForm.theme?.trim()) },
+  { label: '受众已填写', ready: Boolean(store.composeForm.audience?.trim()) },
+  { label: '角度已填写', ready: Boolean(store.composeForm.angle?.trim()) },
+  { label: '事实边界已设置', ready: Boolean(store.composeForm.factRequirement || store.composeForm.sourceRequirement) },
+  { label: '风险级别已确认', ready: Boolean(store.composeForm.riskLevel) },
+])
 const packageContentTypeLabel = computed(() => {
   const typeId = store.packageResult.contentType || store.composeForm.contentType
   return contentTypes.find(item => item.id === typeId)?.title || '未记录'
@@ -1438,6 +1542,98 @@ function runFollowupProductWorkflow(key) {
   followupError.value = true
 }
 
+function inferMaterialTitle(text) {
+  return text
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .find(Boolean)
+    ?.slice(0, 36) || '未命名热点素材'
+}
+
+function addHotMaterial() {
+  const rawText = hotMaterialText.value.trim()
+  const title = hotMaterialTitle.value.trim() || inferMaterialTitle(rawText)
+  const material = store.addHotMaterial({
+    title,
+    source: hotMaterialSource.value,
+    rawText,
+  })
+  if (!material) {
+    composeMessage.value = '请先粘贴素材内容或标题'
+    composeError.value = true
+    return
+  }
+  hotMaterialTitle.value = ''
+  hotMaterialSource.value = ''
+  hotMaterialText.value = ''
+  composeMessage.value = '热点素材已加入素材箱'
+  composeError.value = false
+}
+
+function applyActiveMaterial() {
+  if (!store.activeHotMaterial) return
+  selectContentType(contentTypes.find(item => item.id === 'hot-commentary'))
+  store.applyHotMaterialToCompose(store.activeHotMaterial)
+  composeMessage.value = '已生成选题 Brief，并带入下方选题策划台'
+  composeError.value = false
+}
+
+function scrollToComposeStudio() {
+  document.getElementById('composeStudio')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+function summarizeForPlatform(content, limit = 90) {
+  const cleaned = stripMarkdown(content).replace(/\s+/g, ' ').trim()
+  return cleaned.length > limit ? `${cleaned.slice(0, limit)}...` : cleaned
+}
+
+function generatePlatformDrafts() {
+  const title = store.publishForm.title || store.composeForm.theme || store.activeHotMaterial?.title || '待命名选题'
+  const source = store.publishForm.content || store.composeForm.notes || store.activeHotMaterial?.rawText || title
+  const summary = summarizeForPlatform(source, 110)
+  const angle = store.composeForm.angle || '先给结论，再讲为什么值得关注'
+  const keywords = store.packageResult.keywords?.length
+    ? store.packageResult.keywords.slice(0, 4)
+    : uniqueLines([store.composeForm.commodity, store.composeForm.contentType, store.composeForm.audience]).filter(Boolean)
+
+  store.setPlatformDrafts([
+    {
+      platform: '公众号摘要',
+      title,
+      body: `${summary}\n\n角度：${angle}`,
+    },
+    {
+      platform: '视频号口播',
+      title: `30 秒讲清：${title}`,
+      body: `开场：这件事真正值得看的不是热闹，而是它背后的变化。\n正文：${summary}\n收束：你可以先记住一句话，${angle}。`,
+    },
+    {
+      platform: '小红书笔记',
+      title: `${title}｜3 个看点`,
+      body: `看点 1：事件本身是什么\n看点 2：它为什么突然被讨论\n看点 3：普通创作者/运营人能怎么用\n\n${keywords.map(item => `#${item}`).join(' ')}`,
+    },
+    {
+      platform: '朋友圈短文',
+      title: title.slice(0, 24),
+      body: `${summary}\n\n我更关心的是：${angle}。`,
+    },
+  ])
+  composeMessage.value = '已拆成 4 个平台版本，可复制后进入排期'
+  composeError.value = false
+}
+
+async function copyPlatformDraft(draft) {
+  const text = `${draft.title}\n\n${draft.body}`
+  try {
+    await navigator.clipboard.writeText(text)
+    composeMessage.value = `已复制：${draft.platform}`
+    composeError.value = false
+  } catch {
+    composeMessage.value = '复制失败，请手动选中文案'
+    composeError.value = true
+  }
+}
+
 function selectContentType(type) {
   if (!type) return
   store.composeForm.contentType = type.id
@@ -1803,6 +1999,210 @@ function isRunSuccess(run) {
   color: var(--text-tertiary);
   font-size: 12px;
   line-height: 1.45;
+}
+
+.creator-flow-card {
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 10% 0%, rgba(245, 158, 11, 0.22), transparent 34%),
+    radial-gradient(circle at 92% 8%, rgba(20, 184, 166, 0.18), transparent 30%),
+    rgba(255, 255, 255, 0.92);
+}
+
+.creator-flow-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.creator-flow-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  gap: 14px;
+}
+
+.creator-flow-panel {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.66);
+}
+
+.creator-flow-panel__title strong {
+  display: block;
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 950;
+}
+
+.creator-flow-panel__title span {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.creator-flow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.creator-material-list {
+  display: grid;
+  gap: 8px;
+}
+
+.creator-material-list article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.72);
+  cursor: pointer;
+}
+
+.creator-material-list article.is-active {
+  border-color: rgba(20, 184, 166, 0.34);
+  background: rgba(240, 253, 250, 0.86);
+}
+
+.creator-material-list strong {
+  display: block;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 950;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.creator-material-list span {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.creator-material-list button,
+.platform-draft-grid button {
+  padding: 5px 9px;
+  border: 1px solid rgba(245, 158, 11, 0.26);
+  border-radius: 999px;
+  background: rgba(255, 247, 237, 0.92);
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.creator-brief-preview {
+  min-height: 112px;
+  padding: 14px;
+  border: 1px solid rgba(245, 158, 11, 0.18);
+  border-radius: 18px;
+  background: linear-gradient(145deg, rgba(255, 247, 237, 0.86), rgba(236, 254, 255, 0.58));
+}
+
+.creator-brief-preview span {
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 950;
+}
+
+.creator-brief-preview strong {
+  display: block;
+  margin-top: 5px;
+  color: var(--text-primary);
+  font-size: 18px;
+  font-weight: 950;
+}
+
+.creator-brief-preview p {
+  margin-top: 7px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.creator-brief-checklist {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.creator-brief-checklist article {
+  padding: 8px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.68);
+}
+
+.creator-brief-checklist article.is-ready {
+  border-color: rgba(16, 185, 129, 0.22);
+  background: rgba(236, 253, 245, 0.82);
+}
+
+.creator-brief-checklist span {
+  color: #0f766e;
+  font-size: 10px;
+  font-weight: 950;
+}
+
+.creator-brief-checklist strong {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.platform-draft-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.platform-draft-grid article {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  min-height: 176px;
+  padding: 13px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.76);
+}
+
+.platform-draft-grid span {
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 950;
+}
+
+.platform-draft-grid strong {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 950;
+}
+
+.platform-draft-grid p {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-line;
 }
 
 .compose-switch-row {
@@ -2301,7 +2701,9 @@ function isRunSuccess(run) {
   }
   .content-type-grid,
   .research-options-grid,
-  .creator-enhancer__grid {
+  .creator-enhancer__grid,
+  .creator-flow-grid,
+  .platform-draft-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   /* 侧栏内的 GlassCard 横排展示 */
@@ -2335,8 +2737,14 @@ function isRunSuccess(run) {
   }
   .content-type-grid,
   .research-options-grid,
-  .creator-enhancer__grid {
+  .creator-enhancer__grid,
+  .creator-flow-grid,
+  .creator-brief-checklist,
+  .platform-draft-grid {
     grid-template-columns: 1fr;
+  }
+  .creator-flow-card__head {
+    flex-direction: column;
   }
   .visual-actions-row,
   .visual-channel-list article,
