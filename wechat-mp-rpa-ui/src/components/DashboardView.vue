@@ -63,11 +63,13 @@ const scheduleStats = computed(() => {
   const items = store.publishScheduleSorted
   const published = items.filter(item => item.status === 'published').length
   const planned = items.length - published
+  const readiness = store.publishScheduleReadiness
   return {
     items,
     preview: items.slice(0, 4),
     published,
     planned,
+    readiness,
     next: store.nextPublishScheduleItem,
   }
 })
@@ -278,12 +280,15 @@ function handleVisualSlot(slot) {
         <div>
           <p class="kicker">Publishing Calendar</p>
           <h2 class="section-title">本周发布排期</h2>
-          <p class="dashboard__copy">承接流水线里的平台稿，先排队、再人工发布，避免素材生成后散落在剪贴板里。</p>
+          <p class="dashboard__copy">承接流水线里的平台稿，先排队、做发布前质检，再人工发布，避免素材生成后散落在剪贴板里。</p>
         </div>
         <div class="dashboard__schedule-score">
-          <strong>{{ scheduleStats.planned }}</strong>
-          <span>待发布</span>
+          <strong>{{ scheduleStats.readiness.percent }}</strong>
+          <span>质检完成度</span>
         </div>
+      </div>
+      <div class="dashboard__schedule-progress">
+        <span :style="{ width: `${scheduleStats.readiness.percent}%` }" />
       </div>
       <div v-if="scheduleStats.preview.length" class="dashboard__schedule-list">
         <article
@@ -295,6 +300,7 @@ function handleVisualSlot(slot) {
             <span>{{ item.platform }}</span>
             <strong>{{ item.title }}</strong>
             <p>{{ formatTime(item.plannedFor) }}</p>
+            <small>质检 {{ store.getPublishChecklistProgress(item).done }}/{{ store.publishCheckItems.length }}</small>
           </div>
           <em>{{ item.status === 'published' ? '已发布' : '待发布' }}</em>
         </article>
@@ -307,7 +313,7 @@ function handleVisualSlot(slot) {
       />
       <div class="dashboard__workflow-actions">
         <button class="btn-primary" type="button" @click="ws.setPage('pipeline')">打开发布排期</button>
-        <span>{{ scheduleStats.published }} 个已发布</span>
+        <span>{{ scheduleStats.planned }} 个待发布 · {{ scheduleStats.published }} 个已发布</span>
       </div>
     </GlassCard>
 
@@ -657,6 +663,23 @@ function handleVisualSlot(slot) {
   font-weight: 950;
 }
 
+.dashboard__schedule-progress {
+  height: 10px;
+  overflow: hidden;
+  margin-bottom: 14px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+}
+
+.dashboard__schedule-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #f59e0b, #14b8a6);
+  box-shadow: 0 8px 18px rgba(20, 184, 166, 0.16);
+  transition: width 0.26s ease;
+}
+
 .dashboard__schedule-list {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -702,6 +725,19 @@ function handleVisualSlot(slot) {
   color: rgba(71, 85, 105, 0.72);
   font-size: 12px;
   font-weight: 850;
+}
+
+.dashboard__schedule-list small {
+  display: inline-flex;
+  width: max-content;
+  margin-top: 9px;
+  padding: 3px 8px;
+  border: 1px solid rgba(20, 184, 166, 0.16);
+  border-radius: 999px;
+  background: rgba(240, 253, 250, 0.78);
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 950;
 }
 
 .dashboard__schedule-list em {

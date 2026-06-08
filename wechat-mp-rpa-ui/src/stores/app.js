@@ -31,6 +31,13 @@ const PLATFORM_PUBLISH_SLOTS = {
   '朋友圈短文': { days: 1, hour: 18, minute: 40 },
 }
 
+const PUBLISH_CHECK_ITEMS = [
+  { key: 'facts', label: '事实/来源已核对' },
+  { key: 'risk', label: '风险提示已补齐' },
+  { key: 'cta', label: '互动/行动提示明确' },
+  { key: 'assets', label: '封面/配图/口播物料就绪' },
+]
+
 function getSuggestedPublishTime(platform = '', sequence = 0) {
   const slot = PLATFORM_PUBLISH_SLOTS[platform] || { days: 1, hour: 19, minute: 30 }
   const date = new Date()
@@ -42,6 +49,9 @@ function getSuggestedPublishTime(platform = '', sequence = 0) {
 function normalizePublishScheduleItem(input = {}) {
   const title = String(input.title || '').trim()
   const platform = String(input.platform || '').trim()
+  const checks = typeof input.checks === 'object' && input.checks
+    ? input.checks
+    : {}
   return {
     id: input.id || createWorkflowId('schedule'),
     platform: platform || '待定渠道',
@@ -49,9 +59,24 @@ function normalizePublishScheduleItem(input = {}) {
     body: String(input.body || input.content || '').trim(),
     plannedFor: input.plannedFor || getSuggestedPublishTime(platform),
     status: input.status || 'planned',
+    checks: PUBLISH_CHECK_ITEMS.reduce((acc, item) => {
+      acc[item.key] = Boolean(checks[item.key])
+      return acc
+    }, {}),
+    packageNote: String(input.packageNote || '').trim(),
     sourceDraftPlatform: input.sourceDraftPlatform || platform || '',
     createdAt: input.createdAt || new Date().toISOString(),
     updatedAt: input.updatedAt || input.createdAt || new Date().toISOString(),
+  }
+}
+
+function getPublishChecklistProgress(item = {}) {
+  const checks = item.checks || {}
+  const done = PUBLISH_CHECK_ITEMS.filter(check => Boolean(checks[check.key])).length
+  return {
+    done,
+    total: PUBLISH_CHECK_ITEMS.length,
+    percent: Math.round((done / PUBLISH_CHECK_ITEMS.length) * 100),
   }
 }
 
@@ -153,6 +178,16 @@ export const useAppStore = defineStore('app', () => {
       .slice()
       .sort((a, b) => new Date(a.plannedFor).getTime() - new Date(b.plannedFor).getTime())
   )
+  const publishScheduleReadiness = computed(() => {
+    const scheduled = publishSchedule.value.length
+    if (!scheduled) return { scheduled: 0, ready: 0, percent: 0 }
+    const ready = publishSchedule.value.filter(item => getPublishChecklistProgress(item).done === PUBLISH_CHECK_ITEMS.length).length
+    return {
+      scheduled,
+      ready,
+      percent: Math.round((ready / scheduled) * 100),
+    }
+  })
   const nextPublishScheduleItem = computed(() =>
     publishScheduleSorted.value.find(item => item.status !== 'published') || null
   )
@@ -362,6 +397,15 @@ export const useAppStore = defineStore('app', () => {
     return item
   }
 
+  function updatePublishScheduleCheck(id, key, checked) {
+    const item = publishSchedule.value.find(entry => entry.id === id)
+    if (!item || !PUBLISH_CHECK_ITEMS.some(check => check.key === key)) return null
+    item.checks = { ...(item.checks || {}), [key]: Boolean(checked) }
+    item.updatedAt = new Date().toISOString()
+    saveCreatorWorkflow()
+    return item
+  }
+
   function removePublishScheduleItem(id) {
     publishSchedule.value = publishSchedule.value.filter(item => item.id !== id)
     saveCreatorWorkflow()
@@ -373,7 +417,8 @@ export const useAppStore = defineStore('app', () => {
     batchQueue, batchRunning, batchStopRequested, batchSequence,
     composeForm, publishForm, gptImagePrompt, packageResult,
     hotMaterials, activeHotMaterialId, activeHotMaterial, platformDrafts,
-    publishSchedule, publishScheduleSorted, nextPublishScheduleItem,
+    publishSchedule, publishScheduleSorted, publishScheduleReadiness, nextPublishScheduleItem,
+    publishCheckItems: PUBLISH_CHECK_ITEMS,
     history,
     activeTask, isRunning, sessionStatus, browserChannel,
     openaiModelBadge, openaiStatus,
@@ -384,6 +429,8 @@ export const useAppStore = defineStore('app', () => {
     fetchTemplates, fetchHistory, taskStatusLabel, taskLabelText,
     loadCreatorWorkflow, saveCreatorWorkflow,
     addHotMaterial, removeHotMaterial, selectHotMaterial, applyHotMaterialToCompose, setPlatformDrafts,
-    addPublishScheduleItem, addPlatformDraftToSchedule, updatePublishScheduleItem, removePublishScheduleItem,
+    addPublishScheduleItem, addPlatformDraftToSchedule,
+    updatePublishScheduleItem, updatePublishScheduleCheck, removePublishScheduleItem,
+    getPublishChecklistProgress,
   }
 })

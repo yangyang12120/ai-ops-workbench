@@ -144,9 +144,23 @@
                 <span>{{ item.platform }} · {{ formatTime(item.plannedFor) }}</span>
                 <strong>{{ item.title }}</strong>
                 <p>{{ item.body }}</p>
+                <div class="publish-check-progress">
+                  <i :style="{ width: `${store.getPublishChecklistProgress(item).percent}%` }" />
+                </div>
+                <div class="publish-checklist">
+                  <label v-for="check in store.publishCheckItems" :key="check.key">
+                    <input
+                      type="checkbox"
+                      :checked="item.checks?.[check.key]"
+                      @change="store.updatePublishScheduleCheck(item.id, check.key, $event.target.checked)"
+                    />
+                    <span>{{ check.label }}</span>
+                  </label>
+                </div>
               </div>
               <div class="publish-schedule-actions">
                 <button type="button" @click="copyScheduleItem(item)">复制</button>
+                <button type="button" @click="copyPublishPackage(item)">复制发布包</button>
                 <button
                   type="button"
                   @click="store.updatePublishScheduleItem(item.id, { status: item.status === 'published' ? 'planned' : 'published' })"
@@ -1696,6 +1710,39 @@ async function copyScheduleItem(item) {
   }
 }
 
+function buildPublishPackage(item) {
+  const readiness = store.getPublishChecklistProgress(item)
+  const checkLines = store.publishCheckItems
+    .map(check => `${item.checks?.[check.key] ? '[x]' : '[ ]'} ${check.label}`)
+    .join('\n')
+  return [
+    `【${item.platform} 发布包】`,
+    `标题：${item.title}`,
+    `计划时间：${formatTime(item.plannedFor)}`,
+    `状态：${item.status === 'published' ? '已发布' : '待发布'}`,
+    `质检：${readiness.done}/${readiness.total}`,
+    '',
+    '正文：',
+    item.body || '（待补正文）',
+    '',
+    '发布前检查：',
+    checkLines,
+    '',
+    item.packageNote ? `备注：${item.packageNote}` : '备注：发布前请再次核对平台后台预览效果。',
+  ].join('\n')
+}
+
+async function copyPublishPackage(item) {
+  try {
+    await navigator.clipboard.writeText(buildPublishPackage(item))
+    composeMessage.value = `已复制发布包：${item.platform} · 质检 ${store.getPublishChecklistProgress(item).done}/${store.publishCheckItems.length}`
+    composeError.value = false
+  } catch {
+    composeMessage.value = '复制发布包失败，请手动选中内容'
+    composeError.value = true
+  }
+}
+
 function selectContentType(type) {
   if (!type) return
   store.composeForm.contentType = type.id
@@ -2328,9 +2375,9 @@ function isRunSuccess(run) {
 
 .publish-schedule-list article {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) 268px;
   gap: 12px;
-  align-items: center;
+  align-items: start;
   padding: 12px;
   border: 1px solid rgba(15, 23, 42, 0.08);
   border-radius: 18px;
@@ -2370,12 +2417,64 @@ function isRunSuccess(run) {
   -webkit-line-clamp: 2;
 }
 
+.publish-check-progress {
+  height: 7px;
+  overflow: hidden;
+  margin-top: 9px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+}
+
+.publish-check-progress i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #f59e0b, #14b8a6);
+  transition: width 0.2s ease;
+}
+
+.publish-checklist {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 9px;
+}
+
+.publish-checklist label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid rgba(20, 184, 166, 0.14);
+  border-radius: 999px;
+  background: rgba(240, 253, 250, 0.62);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 850;
+}
+
+.publish-checklist input {
+  width: 13px;
+  height: 13px;
+  accent-color: #0f766e;
+  flex-shrink: 0;
+}
+
+.publish-checklist span {
+  overflow: hidden;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .publish-schedule-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
-  max-width: 236px;
 }
 
 .compose-switch-row {
