@@ -260,7 +260,7 @@ body.scene-operation .pr-dashboard__grid {
   margin: 0 auto;
 }
 body.scene-operation .dashboard-op {
-  max-width: 1200px;
+  max-width: 1480px;
   margin: 0 auto;
 }
 </style>

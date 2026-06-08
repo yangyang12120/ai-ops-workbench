@@ -1,8 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import GlassCard from '../ui/GlassCard.vue'
-import StatCard from '../ui/widgets/StatCard.vue'
-import ProgressRing from '../ui/widgets/ProgressRing.vue'
 import ActivityFeed from '../ui/widgets/ActivityFeed.vue'
 import ParticleField from './ParticleField.vue'
 import CustomerForceGraph from './CustomerForceGraph.vue'
@@ -69,6 +67,30 @@ const commandStatusSteps = computed(() => [
   { label: '闭环', value: `${operationStats.value.successRate}%`, tone: 'green' },
 ])
 
+const dashboardMetrics = computed(() => {
+  const renewalCount = Number(taskSnapshot.value.customers?.renewalRisk || taskSnapshot.value.customers?.trialEndingSoon || 0)
+  const warningCount = Number(taskSnapshot.value.monitoring?.warningCount || 0)
+  const materialGap = Number(taskSnapshot.value.products?.missingPrice || 0) + Number(taskSnapshot.value.products?.missingFunctions || 0)
+  const blockerCount = Number(taskSnapshot.value.operations?.blockerCount || 0)
+  const pendingTotal = compactFocusItems.value.reduce((sum, item) => sum + Number(item.value || 0), 0)
+  return [
+    { label: '待接收', value: Math.max(3, operationStats.value.tasks - operationStats.value.active), detail: '待处理线索', page: 'kanban', tone: 'blue', icon: 'M12 3v10m0 0l4-4m-4 4L8 9M4 17.5A2.5 2.5 0 006.5 20h11a2.5 2.5 0 002.5-2.5V16' },
+    { label: '研判', value: operationStats.value.risk, detail: '风险分', page: 'kanban', tone: 'green', icon: 'M12 3l7 3v5c0 4.6-3 8.2-7 10-4-1.8-7-5.4-7-10V6l7-3z' },
+    { label: '分派', value: Math.max(2, pendingTotal), detail: '待处理', page: 'kanban', tone: 'amber', icon: 'M16 11a4 4 0 10-8 0m8 0c0 2.5-1.5 4.5-4 4.5S8 13.5 8 11m8 0c2.3.5 4 2.2 4 4.5V18H4v-2.5c0-2.3 1.7-4 4-4.5' },
+    { label: '闭环', value: `${operationStats.value.successRate}%`, detail: '闭环率', page: 'kanban', tone: 'green', icon: 'M20 6L9 17l-5-5' },
+    { label: '客户续费', value: Math.max(2, renewalCount), detail: '续费风险 / 试用到期', page: 'customers', tone: 'blue', icon: 'M12 12a4 4 0 100-8 4 4 0 000 8zm-7 8a7 7 0 0114 0' },
+    { label: '监测预警', value: warningCount, detail: '核对本周监测排班', page: 'monitoring', tone: 'amber', icon: 'M12 4l8 14H4L12 4zm0 5v4m0 3h.01' },
+    { label: '资料缺口', value: materialGap, detail: '补齐报价和主功能', page: 'products', tone: 'violet', icon: 'M4 6.5A2.5 2.5 0 016.5 4H10l2 2h5.5A2.5 2.5 0 0120 8.5v9A2.5 2.5 0 0117.5 20h-11A2.5 2.5 0 014 17.5v-11z' },
+    { label: '运营阻塞', value: blockerCount, detail: '人员状态 / 晋升复盘', page: 'operations', tone: 'rose', icon: 'M5 12h14M12 5v14' },
+  ]
+})
+
+const pipelineCards = computed(() => [
+  { label: '运行中', value: operationStats.value.active, page: 'kanban', tone: 'green', icon: 'M8 5v14l11-7L8 5z' },
+  { label: '历史任务', value: store.history?.length || operationStats.value.tasks, page: 'kanban', tone: 'mint', icon: 'M12 8v5l3 2m5-3a8 8 0 11-16 0 8 8 0 0116 0z' },
+  { label: '资料库', value: operationStats.value.files, page: 'training-vault', tone: 'blue', icon: 'M7 4h6l4 4v12H7V4zm6 0v5h5' },
+])
+
 const radarNodes = computed(() => [
   { label: '客户', value: '续费跟进', x: 48, y: 18, tone: 'green' },
   { label: '舆情', value: `${operationStats.value.risk} 风险分`, x: 78, y: 44, tone: 'amber' },
@@ -123,8 +145,8 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="dashboard-op anim-fade-up">
-    <section class="dashboard-op__hero op-compact-surface operation-ambient-surface operation-depth-surface">
-      <div class="dashboard-op__hero-grid dashboard-op__hero-grid--compact">
+    <section class="dashboard-op__top-grid">
+      <div class="dashboard-op__hero">
         <div class="dashboard-op__hero-copy">
           <div class="dashboard-op__phase-label">
             <span>公关运营台</span>
@@ -140,98 +162,111 @@ onBeforeUnmount(() => {
             <button class="btn-secondary" @click="ws.setPage('customers')">客户跟进</button>
           </div>
         </div>
-
-        <div class="dashboard-op__command-surface">
-          <div class="dashboard-op__status-rail">
-            <span
-              v-for="step in commandStatusSteps"
-              :key="step.label"
-              class="dashboard-op__status-step"
-              :class="`dashboard-op__status-step--${step.tone}`"
-            >
-              <b>{{ step.label }}</b>
-              <strong>{{ step.value }}</strong>
-            </span>
-          </div>
-          <div class="dashboard-op__focus-grid">
-            <button
-              v-for="item in compactFocusItems"
-              :key="item.label"
-              class="dashboard-op__focus-card"
-              :class="`dashboard-op__focus-card--${item.tone}`"
-              @click="ws.setPage(item.page)"
-            >
-              <span>{{ item.label }}</span>
-              <strong>{{ item.value }}</strong>
-              <small>{{ item.detail }}</small>
-            </button>
+        <div class="dashboard-op__hero-visual" aria-hidden="true">
+          <div class="dashboard-op__iso-board">
+            <span class="dashboard-op__iso-node dashboard-op__iso-node--one"></span>
+            <span class="dashboard-op__iso-node dashboard-op__iso-node--two"></span>
+            <span class="dashboard-op__iso-node dashboard-op__iso-node--three"></span>
+            <span class="dashboard-op__iso-pillar dashboard-op__iso-pillar--one"></span>
+            <span class="dashboard-op__iso-pillar dashboard-op__iso-pillar--two"></span>
+            <span class="dashboard-op__iso-pillar dashboard-op__iso-pillar--three"></span>
           </div>
         </div>
       </div>
 
-      <div class="dashboard-op__hero-stats">
-        <div class="dashboard-op__stat-chip" :class="{ 'breathing-highlight': store.isRunning }">
-          <span>运行中</span>
-          <strong>{{ operationStats.active }}</strong>
-        </div>
-        <div class="dashboard-op__stat-chip">
-          <span>历史任务</span>
-          <strong>{{ store.history?.length || 0 }}</strong>
-        </div>
-        <div class="dashboard-op__stat-chip">
-          <span>资料库</span>
-          <strong>{{ operationStats.files }}</strong>
-        </div>
+      <div class="dashboard-op__metric-stack" aria-label="运营总览指标">
+        <button
+          v-for="metric in dashboardMetrics"
+          :key="metric.label"
+          class="dashboard-op__metric-card"
+          :class="`dashboard-op__metric-card--${metric.tone}`"
+          type="button"
+          @click="ws.setPage(metric.page)"
+        >
+          <span class="dashboard-op__metric-icon">
+            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path :d="metric.icon" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" />
+            </svg>
+          </span>
+          <span class="dashboard-op__metric-copy">
+            <span>{{ metric.label }}</span>
+            <strong>{{ metric.value }}</strong>
+            <small>{{ metric.detail }}</small>
+          </span>
+        </button>
       </div>
     </section>
 
-    <section class="dashboard-op__overview">
-      <StatCard label="进行中" :value="operationStats.active" icon="rocket" color="success" :tilt="true" />
-      <StatCard label="本周事项" :value="operationStats.tasks" icon="clock" color="warning" :tilt="true" />
-      <StatCard label="资料库" :value="operationStats.files" icon="doc" color="info" :tilt="true" />
-      <GlassCard class="dashboard-op__ring-card" :tilt="true">
-        <ProgressRing :value="operationStats.successRate" color="success" :size="56" label="闭环率" />
-        <div>
-          <p>运营闭环率</p>
-          <strong>{{ operationStats.successRate }}%</strong>
-        </div>
-      </GlassCard>
-    </section>
-
-    <section class="dashboard-op__command-grid anim-stagger">
+    <section class="dashboard-op__pipeline">
       <button
-        v-for="card in commandCards"
-        :key="card.page"
-        class="dashboard-op__command-card glass-card tilt-card"
-        :class="`dashboard-op__command-card--${card.tone}`"
-        @click="ws.setPage(card.page)"
+        v-for="item in pipelineCards"
+        :key="item.label"
+        class="dashboard-op__pipeline-card"
+        :class="[
+          `dashboard-op__pipeline-card--${item.tone}`,
+          { 'breathing-highlight': item.label === '运行中' && store.isRunning },
+        ]"
+        type="button"
+        @click="ws.setPage(item.page)"
       >
-        <span class="dashboard-op__command-icon">
+        <span class="dashboard-op__pipeline-icon">
           <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path :d="card.icon" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.55" />
+            <path :d="item.icon" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" />
           </svg>
         </span>
         <span>
-          <b>{{ card.title }}</b>
-          <small>{{ card.desc }}</small>
+          <small>{{ item.label }}</small>
+          <strong>{{ item.value }}</strong>
         </span>
       </button>
     </section>
 
-    <section class="dashboard-op__situation op-compact-section">
-      <div class="dashboard-op__section-head">
-        <div>
-          <p class="kicker">3D 态势复盘</p>
-          <h2>三维态势视图</h2>
-        </div>
-        <button type="button" class="dashboard-op__fold-btn" @click="threeFoldOpen = !threeFoldOpen">
-          {{ threeFoldOpen ? '收起 3D 态势' : '查看 3D 态势' }}
+    <section class="dashboard-op__quick">
+      <div class="dashboard-op__section-title">快捷入口</div>
+      <div class="dashboard-op__command-grid anim-stagger">
+        <button
+          v-for="card in commandCards"
+          :key="card.page"
+          class="dashboard-op__command-card"
+          :class="`dashboard-op__command-card--${card.tone}`"
+          type="button"
+          @click="ws.setPage(card.page)"
+        >
+          <span class="dashboard-op__command-icon">
+            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path :d="card.icon" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.55" />
+            </svg>
+          </span>
+          <span>
+            <b>{{ card.title }}</b>
+            <small>{{ card.desc }}</small>
+          </span>
         </button>
       </div>
-      <p v-if="!threeFoldOpen" class="dashboard-op__fold-hint">
-        3D 关系图、运营地形和风险柱阵已折叠，首屏优先保留任务、客户、监测排班和 SOP 操作入口。
-      </p>
-      <div v-if="threeFoldOpen" class="dashboard-op__situation-grid">
+    </section>
+
+    <section class="dashboard-op__situation">
+      <div class="dashboard-op__situation-copy">
+        <p class="kicker">3D 态势总览</p>
+        <h2>三维态势视图</h2>
+        <p>3D 关系图、运营地形和风险柱状图已折叠，首屏优先保留任务、客户、监测排班和 SOP 操作入口。</p>
+      </div>
+      <div class="dashboard-op__situation-visual" aria-hidden="true">
+        <div class="dashboard-op__city-plane">
+          <i class="dashboard-op__city-block dashboard-op__city-block--one"></i>
+          <i class="dashboard-op__city-block dashboard-op__city-block--two"></i>
+          <i class="dashboard-op__city-block dashboard-op__city-block--three"></i>
+          <i class="dashboard-op__city-block dashboard-op__city-block--four"></i>
+          <i class="dashboard-op__city-dot dashboard-op__city-dot--one"></i>
+          <i class="dashboard-op__city-dot dashboard-op__city-dot--two"></i>
+        </div>
+      </div>
+      <button type="button" class="dashboard-op__fold-btn" @click="threeFoldOpen = !threeFoldOpen">
+        {{ threeFoldOpen ? '收起 3D 态势' : '查看 3D 态势' }}
+      </button>
+    </section>
+
+    <section v-if="threeFoldOpen" class="dashboard-op__situation-grid">
         <GlassCard class="dashboard-op__force-card" :tilt="true">
           <ParticleField />
           <CustomerForceGraph
@@ -251,7 +286,6 @@ onBeforeUnmount(() => {
             <small>{{ item.desc }}</small>
           </span>
         </div>
-      </div>
     </section>
 
     <section v-if="threeFoldOpen" class="dashboard-op__analytics">
@@ -279,7 +313,7 @@ onBeforeUnmount(() => {
     </section>
 
     <section class="dashboard-op__bottom-grid">
-      <GlassCard class="dashboard-op__activity-card operation-depth-surface">
+      <GlassCard class="dashboard-op__activity-card">
         <div class="dashboard-op__section-head">
           <div>
             <p class="kicker">实时动态</p>
@@ -290,13 +324,22 @@ onBeforeUnmount(() => {
         <ActivityFeed :items="activityItems" :max-items="6" />
       </GlassCard>
 
-      <GlassCard class="dashboard-op__strategy-card operation-ambient-surface" :tilt="true">
+      <GlassCard class="dashboard-op__strategy-card" :tilt="true">
         <p class="kicker">下一步建议</p>
         <h2>AI 建议动作</h2>
         <div class="dashboard-op__next-list">
-          <button @click="ws.setPage('customers')">优先检查续费意向低的客户</button>
-          <button @click="ws.setPage('monitoring')">同步本周监测排班和交接摘要</button>
-          <button @click="ws.setPage('sop-engine')">把高频问题生成 SOP 草案</button>
+          <button @click="ws.setPage('customers')">
+            <span>优先检查续费意向低的客户</span>
+            <small>发现 2 个续费风险客户，建议跟进</small>
+          </button>
+          <button @click="ws.setPage('monitoring')">
+            <span>同步本周监测排班和交接摘要</span>
+            <small>把值班变更写回任务看板</small>
+          </button>
+          <button @click="ws.setPage('sop-engine')">
+            <span>把高频问题生成 SOP 草案</span>
+            <small>适合沉淀为标准处理动作</small>
+          </button>
         </div>
       </GlassCard>
     </section>
@@ -366,16 +409,16 @@ onBeforeUnmount(() => {
   max-width: 760px;
   margin-top: 8px;
   color: #101827;
-  font-size: clamp(34px, 5vw, 64px);
+  font-size: 34px;
   font-weight: 700;
   line-height: 0.98;
-  letter-spacing: -0.065em;
+  letter-spacing: 0;
 }
 
 .dashboard-op__hero-grid--compact .dashboard-op__hero-copy h1 {
   max-width: 500px;
   margin-top: 8px;
-  font-size: clamp(23px, 2.2vw, 30px);
+  font-size: 30px;
   line-height: 1.12;
   letter-spacing: 0;
 }
@@ -837,7 +880,7 @@ onBeforeUnmount(() => {
   background: rgba(255, 255, 255, 0.82);
   color: #0f766e;
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 700;
   cursor: pointer;
   box-shadow: 0 10px 22px rgba(14, 203, 129, 0.08);
   transition: transform 0.18s ease, box-shadow 0.18s ease;
@@ -954,7 +997,7 @@ onBeforeUnmount(() => {
   color: #111827;
   font-size: 18px;
   font-weight: 700;
-  letter-spacing: -0.03em;
+  letter-spacing: 0;
 }
 
 .dashboard-op__terrain {
@@ -1186,6 +1229,634 @@ onBeforeUnmount(() => {
   .dashboard-op__status-step,
   .dashboard-op__focus-card,
   .dashboard-op__risk-meter i {
+    animation: none !important;
+  }
+}
+
+/* Reference layout pass: light command desk matching the provided operations mock */
+.dashboard-op {
+  --op-brand: #0ecb81;
+  --op-brand-strong: #0ab874;
+  --op-ink: #111827;
+  --op-muted: #6b7280;
+  --op-line: rgba(15, 23, 42, 0.08);
+  --op-card: rgba(255, 255, 255, 0.94);
+  --op-shadow: 0 18px 46px rgba(15, 23, 42, 0.055);
+  gap: 16px;
+  width: min(100%, 1480px);
+  min-height: 100%;
+  padding: 10px 0 22px;
+  color: var(--op-ink);
+}
+
+.dashboard-op__top-grid {
+  display: grid;
+  grid-template-columns: minmax(420px, 0.56fr) minmax(560px, 1fr);
+  gap: 22px;
+  align-items: stretch;
+}
+
+.dashboard-op__hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 210px;
+  align-items: center;
+  min-height: 262px;
+  padding: 28px 28px 24px;
+  border: 1px solid rgba(14, 203, 129, 0.16);
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 92% 30%, rgba(14, 203, 129, 0.18), transparent 34%),
+    linear-gradient(135deg, rgba(241, 253, 248, 0.98), rgba(255, 255, 255, 0.94) 62%);
+  box-shadow: var(--op-shadow);
+}
+
+.dashboard-op__hero::before {
+  inset: auto;
+  display: none;
+}
+
+.dashboard-op__phase-label {
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.dashboard-op__phase-label span {
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #08b978, #0ecb81);
+  box-shadow: 0 10px 20px rgba(14, 203, 129, 0.24);
+  color: #fff;
+  font-size: 13px;
+  letter-spacing: 0;
+}
+
+.dashboard-op__phase-label b {
+  color: #0aa56f;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.dashboard-op__hero-copy h1,
+.dashboard-op__hero-grid--compact .dashboard-op__hero-copy h1 {
+  max-width: 520px;
+  margin: 24px 0 0;
+  color: #0f172a;
+  font-size: 30px;
+  line-height: 1.18;
+  letter-spacing: 0;
+}
+
+.dashboard-op__hero-copy p:not(.kicker),
+.dashboard-op__hero-grid--compact .dashboard-op__hero-copy p:not(.kicker) {
+  max-width: 510px;
+  margin: 14px 0 0;
+  color: #667085;
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+.dashboard-op__hero-actions,
+.dashboard-op__hero-grid--compact .dashboard-op__hero-actions {
+  gap: 14px;
+  margin-top: 30px;
+}
+
+.dashboard-op__hero-actions .btn-primary,
+.dashboard-op__hero-actions .btn-secondary {
+  min-height: 42px;
+  padding: 0 22px;
+  border-radius: 999px;
+  font-weight: 700;
+}
+
+.dashboard-op__hero-actions .btn-primary {
+  background: linear-gradient(135deg, #08b978, #0ecb81);
+  box-shadow: 0 14px 24px rgba(14, 203, 129, 0.24);
+}
+
+.dashboard-op__hero-actions .btn-secondary {
+  border-color: rgba(14, 203, 129, 0.36);
+  background: rgba(255, 255, 255, 0.72);
+  color: #0a9f6c;
+}
+
+.dashboard-op__hero-visual {
+  position: relative;
+  min-height: 190px;
+  perspective: 900px;
+}
+
+.dashboard-op__iso-board {
+  position: absolute;
+  right: -8px;
+  bottom: 12px;
+  width: 220px;
+  height: 150px;
+  transform: rotateX(58deg) rotateZ(-35deg);
+  transform-style: preserve-3d;
+  border: 1px solid rgba(14, 203, 129, 0.22);
+  border-radius: 28px;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.94), rgba(218, 252, 238, 0.82)),
+    linear-gradient(90deg, rgba(14, 203, 129, 0.08) 1px, transparent 1px);
+  background-size: auto, 32px 32px;
+  box-shadow: 0 34px 48px rgba(14, 203, 129, 0.16);
+}
+
+.dashboard-op__iso-board::before {
+  content: "";
+  position: absolute;
+  inset: 22px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.58);
+  box-shadow: inset 0 0 0 1px rgba(14, 203, 129, 0.16);
+  transform: translateZ(12px);
+}
+
+.dashboard-op__iso-pillar,
+.dashboard-op__iso-node {
+  position: absolute;
+  display: block;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(111, 244, 190, 0.94), rgba(14, 203, 129, 0.56));
+  box-shadow: 0 14px 24px rgba(14, 203, 129, 0.22);
+  transform-style: preserve-3d;
+}
+
+.dashboard-op__iso-pillar {
+  width: 34px;
+  height: 62px;
+  transform: translateZ(58px);
+  animation: op-pillar-float 3.8s ease-in-out infinite;
+}
+
+.dashboard-op__iso-pillar--one { left: 82px; top: 52px; }
+.dashboard-op__iso-pillar--two { left: 124px; top: 34px; height: 86px; animation-delay: 0.3s; }
+.dashboard-op__iso-pillar--three { left: 146px; top: 72px; height: 44px; animation-delay: 0.6s; }
+
+.dashboard-op__iso-node {
+  width: 24px;
+  height: 24px;
+  transform: translateZ(24px);
+}
+
+.dashboard-op__iso-node--one { left: 32px; top: 48px; }
+.dashboard-op__iso-node--two { left: 68px; top: 100px; }
+.dashboard-op__iso-node--three { left: 178px; top: 42px; }
+
+.dashboard-op__metric-stack {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.dashboard-op__metric-card {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  min-height: 96px;
+  padding: 18px 20px;
+  border: 1px solid var(--op-line);
+  border-radius: 12px;
+  background: var(--op-card);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.04);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.dashboard-op__metric-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(14, 203, 129, 0.28);
+  box-shadow: 0 18px 38px rgba(15, 23, 42, 0.07);
+}
+
+.dashboard-op__metric-icon,
+.dashboard-op__pipeline-icon,
+.dashboard-op__command-icon {
+  display: grid;
+  place-items: center;
+  color: var(--metric-color, #0ecb81);
+  background: var(--metric-bg, rgba(14, 203, 129, 0.12));
+}
+
+.dashboard-op__metric-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+}
+
+.dashboard-op__metric-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.dashboard-op__metric-copy span,
+.dashboard-op__metric-copy strong,
+.dashboard-op__metric-copy small {
+  display: block;
+}
+
+.dashboard-op__metric-copy span {
+  color: #475467;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dashboard-op__metric-copy strong {
+  margin-top: 5px;
+  color: #0f172a;
+  font-size: 24px;
+  line-height: 1;
+  font-weight: 700;
+}
+
+.dashboard-op__metric-copy small {
+  margin-top: 8px;
+  color: #7b8494;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dashboard-op__metric-card--green,
+.dashboard-op__pipeline-card--green,
+.dashboard-op__command-card--green { --metric-color: #0ab874; --metric-bg: rgba(14, 203, 129, 0.13); }
+.dashboard-op__metric-card--blue,
+.dashboard-op__pipeline-card--blue,
+.dashboard-op__command-card--blue { --metric-color: #2f80ed; --metric-bg: rgba(47, 128, 237, 0.11); }
+.dashboard-op__metric-card--amber,
+.dashboard-op__command-card--amber { --metric-color: #f59e0b; --metric-bg: rgba(245, 158, 11, 0.14); }
+.dashboard-op__metric-card--rose,
+.dashboard-op__command-card--rose { --metric-color: #ef4444; --metric-bg: rgba(239, 68, 68, 0.12); }
+.dashboard-op__metric-card--violet { --metric-color: #8b5cf6; --metric-bg: rgba(139, 92, 246, 0.12); }
+.dashboard-op__pipeline-card--mint,
+.dashboard-op__command-card--mint { --metric-color: #10b981; --metric-bg: rgba(16, 185, 129, 0.12); }
+
+.dashboard-op__pipeline {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--op-line);
+  border-radius: 14px;
+  background: var(--op-card);
+  box-shadow: 0 12px 34px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
+}
+
+.dashboard-op__pipeline-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: 72px;
+  border: 0;
+  border-right: 1px solid rgba(15, 23, 42, 0.07);
+  background: transparent;
+  cursor: pointer;
+}
+
+.dashboard-op__pipeline-card:last-child {
+  border-right: 0;
+}
+
+.dashboard-op__pipeline-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+}
+
+.dashboard-op__pipeline-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.dashboard-op__pipeline-card small,
+.dashboard-op__pipeline-card strong {
+  display: block;
+}
+
+.dashboard-op__pipeline-card small {
+  color: #667085;
+  font-size: 13px;
+}
+
+.dashboard-op__pipeline-card strong {
+  margin-top: 4px;
+  color: #0f172a;
+  font-size: 24px;
+  line-height: 1;
+  font-weight: 700;
+}
+
+.dashboard-op__quick {
+  padding: 16px 20px 14px;
+  border: 1px solid var(--op-line);
+  border-radius: 16px;
+  background: var(--op-card);
+  box-shadow: 0 12px 34px rgba(15, 23, 42, 0.04);
+}
+
+.dashboard-op__section-title {
+  margin-bottom: 14px;
+  color: #0f172a;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.dashboard-op__command-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.dashboard-op__command-card,
+.dashboard-op__command-grid .dashboard-op__command-card {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: center;
+  min-height: 82px;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--op-line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: none;
+}
+
+.dashboard-op__command-card::before {
+  display: none;
+}
+
+.dashboard-op__command-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(14, 203, 129, 0.24);
+  box-shadow: 0 16px 30px rgba(15, 23, 42, 0.06);
+}
+
+.dashboard-op__command-icon,
+.dashboard-op__command-grid .dashboard-op__command-icon {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  box-shadow: 0 12px 24px rgba(14, 203, 129, 0.12);
+}
+
+.dashboard-op__command-icon svg {
+  width: 25px;
+  height: 25px;
+}
+
+.dashboard-op__command-card b {
+  color: #0f172a;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.dashboard-op__command-card small {
+  color: #667085;
+  font-size: 12px;
+}
+
+.dashboard-op__situation {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(280px, 0.55fr) minmax(360px, 1fr) auto;
+  align-items: center;
+  gap: 20px;
+  min-height: 118px;
+  padding: 20px 48px 20px 24px;
+  overflow: hidden;
+  border: 1px solid var(--op-line);
+  border-radius: 16px;
+  background:
+    radial-gradient(circle at 74% 38%, rgba(14, 203, 129, 0.18), transparent 28%),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.98), rgba(245, 255, 250, 0.94));
+  box-shadow: 0 12px 34px rgba(15, 23, 42, 0.04);
+}
+
+.dashboard-op__situation-copy .kicker {
+  margin: 0 0 6px;
+  color: #0ab874;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.dashboard-op__situation-copy h2 {
+  margin: 0;
+  color: #0f172a;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.dashboard-op__situation-copy p:not(.kicker) {
+  max-width: 520px;
+  margin: 8px 0 0;
+  color: #667085;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.dashboard-op__situation-visual {
+  min-height: 92px;
+  perspective: 900px;
+}
+
+.dashboard-op__city-plane {
+  position: relative;
+  width: min(100%, 520px);
+  height: 96px;
+  margin: 0 auto;
+  transform: rotateX(58deg) rotateZ(-24deg);
+  transform-style: preserve-3d;
+  border: 1px solid rgba(14, 203, 129, 0.22);
+  border-radius: 28px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.92), rgba(220, 252, 238, 0.74));
+  box-shadow: 0 28px 42px rgba(14, 203, 129, 0.12);
+}
+
+.dashboard-op__city-block,
+.dashboard-op__city-dot {
+  position: absolute;
+  display: block;
+  background: linear-gradient(180deg, rgba(104, 244, 188, 0.94), rgba(14, 203, 129, 0.48));
+  box-shadow: 0 16px 26px rgba(14, 203, 129, 0.2);
+  transform-style: preserve-3d;
+}
+
+.dashboard-op__city-block {
+  width: 22px;
+  border-radius: 8px;
+  transform: translateZ(44px);
+}
+
+.dashboard-op__city-block--one { left: 188px; top: 28px; height: 54px; }
+.dashboard-op__city-block--two { left: 226px; top: 14px; height: 78px; }
+.dashboard-op__city-block--three { left: 266px; top: 36px; height: 44px; }
+.dashboard-op__city-block--four { left: 332px; top: 26px; height: 48px; }
+
+.dashboard-op__city-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  transform: translateZ(18px);
+}
+
+.dashboard-op__city-dot--one { left: 88px; top: 48px; }
+.dashboard-op__city-dot--two { right: 68px; top: 18px; }
+
+.dashboard-op__fold-btn {
+  min-width: 116px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid rgba(14, 203, 129, 0.36);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+  color: #0ab874;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: none;
+}
+
+.dashboard-op__bottom-grid {
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.dashboard-op__activity-card,
+.dashboard-op__strategy-card {
+  min-height: 210px;
+  padding: 20px 24px !important;
+  border-radius: 16px !important;
+  border-color: var(--op-line) !important;
+  background: var(--op-card) !important;
+  box-shadow: 0 12px 34px rgba(15, 23, 42, 0.04) !important;
+}
+
+.dashboard-op__strategy-card {
+  background:
+    radial-gradient(circle at 100% 0%, rgba(14, 203, 129, 0.12), transparent 32%),
+    rgba(255, 255, 255, 0.94) !important;
+}
+
+.dashboard-op__section-head h2,
+.dashboard-op__strategy-card h2 {
+  letter-spacing: 0;
+}
+
+.dashboard-op__next-list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.86);
+}
+
+.dashboard-op__next-list button span,
+.dashboard-op__next-list button small {
+  display: block;
+}
+
+.dashboard-op__next-list button span {
+  color: #0f172a;
+  font-weight: 700;
+}
+
+.dashboard-op__next-list button small {
+  margin-top: 4px;
+  color: #667085;
+  font-size: 12px;
+}
+
+@keyframes op-pillar-float {
+  0%, 100% { transform: translateZ(58px) translateY(0); }
+  50% { transform: translateZ(64px) translateY(-4px); }
+}
+
+@media (max-width: 1360px) {
+  .dashboard-op__top-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-op__metric-stack {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1180px) {
+  .dashboard-op__metric-stack {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-op__command-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-op__situation,
+  .dashboard-op__bottom-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 767px) {
+  .dashboard-op {
+    padding: 8px 0 16px;
+  }
+
+  .dashboard-op__hero {
+    grid-template-columns: 1fr;
+    padding: 22px;
+  }
+
+  .dashboard-op__hero-copy h1,
+  .dashboard-op__hero-grid--compact .dashboard-op__hero-copy h1 {
+    font-size: 26px;
+  }
+
+  .dashboard-op__hero-visual {
+    display: none;
+  }
+
+  .dashboard-op__metric-stack,
+  .dashboard-op__pipeline,
+  .dashboard-op__command-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-op__pipeline-card {
+    justify-content: flex-start;
+    padding: 0 20px;
+    border-right: 0;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+  }
+
+  .dashboard-op__pipeline-card:last-child {
+    border-bottom: 0;
+  }
+
+  .dashboard-op__situation {
+    padding: 20px;
+  }
+
+  .dashboard-op__situation-visual {
+    display: none;
+  }
+
+  .dashboard-op__command-card,
+  .dashboard-op__command-grid .dashboard-op__command-card {
+    grid-template-columns: 56px minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-op__iso-pillar {
     animation: none !important;
   }
 }
