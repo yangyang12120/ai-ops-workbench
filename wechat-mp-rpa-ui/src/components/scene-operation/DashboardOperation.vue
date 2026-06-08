@@ -62,6 +62,13 @@ const compactFocusItems = computed(() => [
   { label: '运营阻塞', value: Number(taskSnapshot.value.operations?.blockerCount || 0), detail: '人员状态 / 晋升复盘', page: 'operations', tone: 'green' },
 ])
 
+const commandStatusSteps = computed(() => [
+  { label: '捕获', value: operationStats.value.active ? '运行中' : '待触发', tone: operationStats.value.active ? 'green' : 'blue' },
+  { label: '研判', value: `${operationStats.value.risk} 风险分`, tone: operationStats.value.risk > 60 ? 'rose' : operationStats.value.risk > 40 ? 'amber' : 'green' },
+  { label: '分派', value: `${compactFocusItems.value.reduce((sum, item) => sum + Number(item.value || 0), 0)} 待处理`, tone: 'amber' },
+  { label: '闭环', value: `${operationStats.value.successRate}%`, tone: 'green' },
+])
+
 const radarNodes = computed(() => [
   { label: '客户', value: '续费跟进', x: 48, y: 18, tone: 'green' },
   { label: '舆情', value: `${operationStats.value.risk} 风险分`, x: 78, y: 44, tone: 'amber' },
@@ -134,18 +141,31 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div class="dashboard-op__focus-grid">
-          <button
-            v-for="item in compactFocusItems"
-            :key="item.label"
-            class="dashboard-op__focus-card"
-            :class="`dashboard-op__focus-card--${item.tone}`"
-            @click="ws.setPage(item.page)"
-          >
-            <span>{{ item.label }}</span>
-            <strong>{{ item.value }}</strong>
-            <small>{{ item.detail }}</small>
-          </button>
+        <div class="dashboard-op__command-surface">
+          <div class="dashboard-op__status-rail">
+            <span
+              v-for="step in commandStatusSteps"
+              :key="step.label"
+              class="dashboard-op__status-step"
+              :class="`dashboard-op__status-step--${step.tone}`"
+            >
+              <b>{{ step.label }}</b>
+              <strong>{{ step.value }}</strong>
+            </span>
+          </div>
+          <div class="dashboard-op__focus-grid">
+            <button
+              v-for="item in compactFocusItems"
+              :key="item.label"
+              class="dashboard-op__focus-card"
+              :class="`dashboard-op__focus-card--${item.tone}`"
+              @click="ws.setPage(item.page)"
+            >
+              <span>{{ item.label }}</span>
+              <strong>{{ item.value }}</strong>
+              <small>{{ item.detail }}</small>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -296,22 +316,21 @@ onBeforeUnmount(() => {
   position: relative;
   overflow: hidden;
   border: 1px solid rgba(14, 203, 129, 0.2);
-  border-radius: 36px;
+  border-radius: 24px;
   padding: 34px;
   background:
-    radial-gradient(circle at 15% 14%, rgba(14, 203, 129, 0.24), transparent 28%),
-    radial-gradient(circle at 72% 12%, rgba(59, 130, 246, 0.16), transparent 32%),
-    linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(239, 255, 248, 0.86) 52%, rgba(238, 247, 255, 0.96));
+    linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(240, 253, 250, 0.88)),
+    radial-gradient(circle at 90% 0%, rgba(59, 130, 246, 0.12), transparent 30%);
   box-shadow:
-    0 24px 64px rgba(14, 203, 129, 0.1),
+    0 18px 44px rgba(15, 23, 42, 0.06),
     inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
 .dashboard-op__hero.op-compact-surface {
-  padding: 18px 22px;
-  border-radius: 28px;
+  padding: 16px 18px;
+  border-radius: 22px;
   box-shadow:
-    0 16px 42px rgba(14, 203, 129, 0.08),
+    0 14px 34px rgba(15, 23, 42, 0.055),
     inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
@@ -338,7 +357,7 @@ onBeforeUnmount(() => {
 }
 
 .dashboard-op__hero-grid--compact {
-  grid-template-columns: minmax(0, 0.74fr) minmax(520px, 1.26fr);
+  grid-template-columns: minmax(0, 0.72fr) minmax(520px, 1.28fr);
   align-items: stretch;
   gap: 18px;
 }
@@ -356,9 +375,9 @@ onBeforeUnmount(() => {
 .dashboard-op__hero-grid--compact .dashboard-op__hero-copy h1 {
   max-width: 500px;
   margin-top: 8px;
-  font-size: clamp(24px, 2.6vw, 34px);
+  font-size: clamp(23px, 2.2vw, 30px);
   line-height: 1.12;
-  letter-spacing: -0.04em;
+  letter-spacing: 0;
 }
 
 .dashboard-op__hero-copy p:not(.kicker) {
@@ -395,7 +414,7 @@ onBeforeUnmount(() => {
   border: 1px solid rgba(14, 203, 129, 0.24);
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.74);
-  box-shadow: 0 10px 24px rgba(14, 203, 129, 0.08);
+  box-shadow: 0 8px 18px rgba(14, 203, 129, 0.07);
 }
 
 .dashboard-op__phase-label span {
@@ -452,26 +471,89 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 
+.dashboard-op__command-surface {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+}
+
+.dashboard-op__status-rail {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.dashboard-op__status-step {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  min-height: 56px;
+  padding: 10px 12px;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.82);
+  overflow: hidden;
+  animation: command-step-in 0.36s var(--ease-out-expo, ease) both;
+}
+
+.dashboard-op__status-step::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--status-color, #0ecb81);
+}
+
+.dashboard-op__status-step b {
+  color: rgba(94, 102, 115, 0.82);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.dashboard-op__status-step strong {
+  overflow: hidden;
+  color: var(--text-primary, #1e2329);
+  font-size: 13px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-op__status-step--green { --status-color: #0ecb81; }
+.dashboard-op__status-step--blue { --status-color: #3b82f6; }
+.dashboard-op__status-step--amber { --status-color: #f59e0b; }
+.dashboard-op__status-step--rose { --status-color: #e11d48; }
+
+.dashboard-op__status-step:nth-child(2) { animation-delay: 45ms; }
+.dashboard-op__status-step:nth-child(3) { animation-delay: 90ms; }
+.dashboard-op__status-step:nth-child(4) { animation-delay: 135ms; }
+
 .dashboard-op__focus-card {
   position: relative;
   overflow: hidden;
-  min-height: 94px;
+  min-height: 86px;
   padding: 12px;
   border: 1px solid rgba(14, 203, 129, 0.14);
-  border-radius: 20px;
+  border-radius: 16px;
   background:
     radial-gradient(circle at 100% 0%, var(--focus-glow, rgba(14, 203, 129, 0.16)), transparent 54%),
     rgba(255, 255, 255, 0.78);
-  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.045);
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.04);
   text-align: left;
   cursor: pointer;
+  animation: focus-card-in 0.34s var(--ease-out-expo, ease) both;
   transition: transform 0.18s var(--ease-out-expo, ease), box-shadow 0.18s ease, border-color 0.18s ease;
 }
 
+.dashboard-op__focus-card:nth-child(2) { animation-delay: 45ms; }
+.dashboard-op__focus-card:nth-child(3) { animation-delay: 90ms; }
+.dashboard-op__focus-card:nth-child(4) { animation-delay: 135ms; }
+
 .dashboard-op__focus-card:hover {
-  transform: translateY(-2px);
+  transform: translateY(-1px);
   border-color: rgba(14, 203, 129, 0.24);
-  box-shadow: 0 16px 32px rgba(14, 203, 129, 0.09);
+  box-shadow: 0 12px 24px rgba(14, 203, 129, 0.08);
 }
 
 .dashboard-op__focus-card span,
@@ -491,7 +573,7 @@ onBeforeUnmount(() => {
 .dashboard-op__focus-card strong {
   margin-top: 6px;
   color: #101827;
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 700;
   line-height: 1;
 }
@@ -633,7 +715,7 @@ onBeforeUnmount(() => {
   z-index: 1;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: 8px;
   max-width: 680px;
   margin-top: 24px;
 }
@@ -653,8 +735,8 @@ onBeforeUnmount(() => {
 }
 
 .dashboard-op__hero .dashboard-op__stat-chip {
-  padding: 11px 14px;
-  border-radius: 18px;
+  padding: 9px 12px;
+  border-radius: 14px;
 }
 
 .dashboard-op__stat-chip span,
@@ -1008,6 +1090,20 @@ onBeforeUnmount(() => {
   from { width: 0; }
 }
 
+@keyframes command-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes focus-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+}
+
 @media (max-width: 1180px) {
   .dashboard-op__hero-grid,
   .dashboard-op__hero-grid--compact,
@@ -1018,6 +1114,10 @@ onBeforeUnmount(() => {
   }
 
   .dashboard-op__focus-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-op__status-rail {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -1057,6 +1157,7 @@ onBeforeUnmount(() => {
   }
 
   .dashboard-op__hero-stats,
+  .dashboard-op__status-rail,
   .dashboard-op__focus-grid,
   .dashboard-op__overview,
   .dashboard-op__command-grid {
@@ -1082,6 +1183,8 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) {
   .dashboard-op__radar::after,
   .dashboard-op__terrain-bar,
+  .dashboard-op__status-step,
+  .dashboard-op__focus-card,
   .dashboard-op__risk-meter i {
     animation: none !important;
   }

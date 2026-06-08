@@ -25,6 +25,7 @@ const timelineNodes = ref(MOCK_DATA.crisisTimeline.nodes)
 
 // ── 选中的危机事件（用于展示时间线） ──
 const selectedCrisisId = ref(MOCK_DATA.crisisTimeline.eventId)
+const alertStreamPaused = ref(false)
 
 // ── 总览卡片计算 ──
 const overviewStats = computed(() => {
@@ -118,11 +119,16 @@ function toggleExpand(id) {
   expandedCrisisId.value = expandedCrisisId.value === id ? null : id
 }
 
+function toggleAlertStream() {
+  alertStreamPaused.value = !alertStreamPaused.value
+}
+
 // ── 模拟实时预警流滚动 ──
 let scrollTimer = null
 const alertScrollRef = ref(null)
 function startAlertScroll() {
   scrollTimer = setInterval(() => {
+    if (alertStreamPaused.value) return
     if (!alertScrollRef.value) return
     const el = alertScrollRef.value
     if (el.scrollTop + el.clientHeight >= el.scrollHeight - 2) {
@@ -154,6 +160,19 @@ onBeforeUnmount(() => {
         <span class="crisis-radar__header-dot" />
         {{ overviewStats.totalAlerts > 0 ? `${overviewStats.totalAlerts} 条活跃预警` : '暂无预警' }}
       </div>
+    </div>
+
+    <div class="crisis-radar__response-strip">
+      <div>
+        <span>当前响应链路</span>
+        <strong>{{ overviewStats.topCrisis?.title || '暂无高优先级事件' }}</strong>
+      </div>
+      <ol aria-label="舆情危机响应步骤">
+        <li>监测捕获</li>
+        <li>风险研判</li>
+        <li>口径同步</li>
+        <li>处置复盘</li>
+      </ol>
     </div>
 
     <!-- ═══ 总览卡片 ═══ -->
@@ -207,18 +226,24 @@ onBeforeUnmount(() => {
           <span class="crisis-radar__badge crisis-radar__badge--danger">{{ crisisItems.length }} 条</span>
         </div>
 
-        <div class="crisis-radar__crisis-list">
+        <TransitionGroup name="crisis-list" tag="div" class="crisis-radar__crisis-list">
           <article
             v-for="item in sortedCrisisItems"
             :key="item.id"
             class="crisis-radar__crisis-card hover-lift operation-depth-surface"
-            :class="{ 'crisis-radar__crisis-card--expanded': expandedCrisisId === item.id }"
+            :class="{ 'crisis-radar__crisis-card--expanded': expandedCrisisId === item.id, 'crisis-radar__crisis-card--selected': selectedCrisisId === item.id }"
+            :style="{ '--level-color': getCrisisLevelColor(item.crisisLevel), '--level-bg': getCrisisLevelColor(item.crisisLevel) + '12', '--level-border': getCrisisLevelColor(item.crisisLevel) + '38' }"
+            role="button"
+            tabindex="0"
+            :aria-expanded="expandedCrisisId === item.id"
             @click="toggleExpand(item.id)"
+            @keydown.enter.prevent="toggleExpand(item.id)"
+            @keydown.space.prevent="toggleExpand(item.id)"
           >
             <!-- 卡片头部 -->
             <div class="crisis-radar__crisis-head">
               <div class="crisis-radar__crisis-level" :style="{ background: getCrisisLevelColor(item.crisisLevel) + '18', color: getCrisisLevelColor(item.crisisLevel), borderColor: getCrisisLevelColor(item.crisisLevel) + '30' }">
-                {{ item.crisisLevel === 'RED' ? '🔴' : item.crisisLevel === 'ORANGE' ? '🟠' : item.crisisLevel === 'YELLOW' ? '🟡' : '🟢' }}
+                <span class="crisis-radar__crisis-level-dot" />
                 {{ getCrisisLevelLabel(item.crisisLevel) }}
               </div>
               <span class="crisis-radar__crisis-time">{{ formatTime(item.lastUpdateAt) }}</span>
@@ -246,39 +271,41 @@ onBeforeUnmount(() => {
             </div>
 
             <!-- 展开详情 -->
-            <div v-if="expandedCrisisId === item.id" class="crisis-radar__crisis-detail">
-              <p class="crisis-radar__crisis-summary">{{ item.summary }}</p>
-              <div class="crisis-radar__crisis-detail-row">
-                <span class="crisis-radar__crisis-detail-label">分类</span>
-                <span>{{ item.category }}</span>
-              </div>
-              <div class="crisis-radar__crisis-detail-row">
-                <span class="crisis-radar__crisis-detail-label">传播范围</span>
-                <span>{{ item.spreadScopeLabel }}</span>
-              </div>
-              <div class="crisis-radar__crisis-detail-row">
-                <span class="crisis-radar__crisis-detail-label">风险标签</span>
-                <div class="crisis-radar__crisis-tags">
-                  <span v-for="tag in item.riskTags" :key="tag" class="crisis-radar__crisis-risk-tag">{{ tag }}</span>
+            <Transition name="crisis-detail">
+              <div v-if="expandedCrisisId === item.id" class="crisis-radar__crisis-detail">
+                <p class="crisis-radar__crisis-summary">{{ item.summary }}</p>
+                <div class="crisis-radar__crisis-detail-row">
+                  <span class="crisis-radar__crisis-detail-label">分类</span>
+                  <span>{{ item.category }}</span>
                 </div>
+                <div class="crisis-radar__crisis-detail-row">
+                  <span class="crisis-radar__crisis-detail-label">传播范围</span>
+                  <span>{{ item.spreadScopeLabel }}</span>
+                </div>
+                <div class="crisis-radar__crisis-detail-row">
+                  <span class="crisis-radar__crisis-detail-label">风险标签</span>
+                  <div class="crisis-radar__crisis-tags">
+                    <span v-for="tag in item.riskTags" :key="tag" class="crisis-radar__crisis-risk-tag">{{ tag }}</span>
+                  </div>
+                </div>
+                <div class="crisis-radar__crisis-detail-row">
+                  <span class="crisis-radar__crisis-detail-label">建议行动</span>
+                  <span class="crisis-radar__crisis-action">{{ item.suggestedAction }}</span>
+                </div>
+                <div class="crisis-radar__crisis-detail-row">
+                  <span class="crisis-radar__crisis-detail-label">处置组</span>
+                  <span>{{ item.assignedTo }}</span>
+                </div>
+                <button
+                  class="crisis-radar__crisis-timeline-btn"
+                  @click.stop="selectCrisis(item)"
+                >
+                  查看事件时间线 →
+                </button>
               </div>
-              <div class="crisis-radar__crisis-detail-row">
-                <span class="crisis-radar__crisis-detail-label">建议行动</span>
-                <span class="crisis-radar__crisis-action">{{ item.suggestedAction }}</span>
-              </div>
-              <div class="crisis-radar__crisis-detail-row">
-                <span class="crisis-radar__crisis-detail-label">处置组</span>
-                <span>{{ item.assignedTo }}</span>
-              </div>
-              <button
-                class="crisis-radar__crisis-timeline-btn"
-                @click.stop="selectCrisis(item)"
-              >
-                查看事件时间线 →
-              </button>
-            </div>
+            </Transition>
           </article>
-        </div>
+        </TransitionGroup>
       </section>
 
       <!-- ━━ 右栏：媒体监控 + 预警流 ━━ -->
@@ -327,7 +354,12 @@ onBeforeUnmount(() => {
               </svg>
               实时预警
             </h2>
-            <span class="crisis-radar__live-dot" />
+            <div class="crisis-radar__live-tools">
+              <span class="crisis-radar__live-dot" :class="{ 'is-paused': alertStreamPaused }" />
+              <button type="button" @click="toggleAlertStream">
+                {{ alertStreamPaused ? '继续' : '暂停' }}
+              </button>
+            </div>
           </div>
 
           <div ref="alertScrollRef" class="crisis-radar__alert-list">
@@ -350,35 +382,37 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- ═══ 事件时间线（选中时展示） ═══ -->
-    <section v-if="selectedCrisisId" class="crisis-radar__timeline-section glass-card hover-lift card-accent-top card-accent-info operation-depth-surface">
-      <div class="crisis-radar__section-head">
-        <h2 class="crisis-radar__section-title">
-          <svg class="w-[18px] h-[18px]" style="color: var(--brand);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"/>
-          </svg>
-          事件时间线
-          <span class="crisis-radar__timeline-event-id">{{ selectedCrisisId }}</span>
-        </h2>
-        <button class="crisis-radar__timeline-close" @click="selectedCrisisId = null">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-          </svg>
-        </button>
-      </div>
+    <Transition name="timeline-panel">
+      <section v-if="selectedCrisisId" class="crisis-radar__timeline-section glass-card hover-lift card-accent-top card-accent-info operation-depth-surface">
+        <div class="crisis-radar__section-head">
+          <h2 class="crisis-radar__section-title">
+            <svg class="w-[18px] h-[18px]" style="color: var(--brand);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            </svg>
+            事件时间线
+            <span class="crisis-radar__timeline-event-id">{{ selectedCrisisId }}</span>
+          </h2>
+          <button class="crisis-radar__timeline-close" @click="selectedCrisisId = null">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
 
-      <div class="crisis-radar__timeline">
-        <div v-for="(node, idx) in timelineNodes" :key="idx" class="crisis-radar__timeline-node" :class="`crisis-radar__timeline-node--${node.impact?.toLowerCase()}`">
-          <div class="crisis-radar__timeline-dot" />
-          <div class="crisis-radar__timeline-content">
-            <div class="crisis-radar__timeline-head">
-              <span class="crisis-radar__timeline-label">{{ node.label }}</span>
-              <span class="crisis-radar__timeline-time">{{ formatTime(node.time) }}</span>
+        <div class="crisis-radar__timeline">
+          <div v-for="(node, idx) in timelineNodes" :key="idx" class="crisis-radar__timeline-node" :class="`crisis-radar__timeline-node--${node.impact?.toLowerCase()}`">
+            <div class="crisis-radar__timeline-dot" />
+            <div class="crisis-radar__timeline-content">
+              <div class="crisis-radar__timeline-head">
+                <span class="crisis-radar__timeline-label">{{ node.label }}</span>
+                <span class="crisis-radar__timeline-time">{{ formatTime(node.time) }}</span>
+              </div>
+              <p class="crisis-radar__timeline-desc">{{ node.description }}</p>
             </div>
-            <p class="crisis-radar__timeline-desc">{{ node.description }}</p>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </Transition>
   </div>
 </template>
 
@@ -388,15 +422,23 @@ onBeforeUnmount(() => {
    全部使用 design tokens，禁止硬编码色值
    ══════════════════════════════════════════════════════════ */
 
-.crisis-radar { padding: 4px 0; min-height: 100%; display: flex; flex-direction: column; }
+.crisis-radar {
+  padding: 4px 0;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
 
 /* ═══ 标题 ═══ */
 .crisis-radar__header {
   display: flex; align-items: flex-start; justify-content: space-between;
-  margin-bottom: var(--space-4, 16px);
+  gap: 16px;
+  margin-bottom: 0;
+  padding: 2px 2px 0;
 }
 .crisis-radar__title {
-  font-size: var(--text-xl, 20px); font-weight: var(--weight-bold, 700);
+  font-size: 24px; font-weight: var(--weight-bold, 700);
   color: var(--text-primary); letter-spacing: -0.01em;
 }
 .crisis-radar__subtitle {
@@ -409,6 +451,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-full, 999px);
   font-size: var(--text-sm, 11px); font-weight: var(--weight-semibold, 600);
   white-space: nowrap;
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.04);
 }
 .crisis-radar__header-badge--alert {
   background: var(--color-danger-dim);
@@ -430,19 +473,78 @@ onBeforeUnmount(() => {
   50% { opacity: 1; transform: scale(1.2); }
 }
 
+.crisis-radar__response-strip {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.55fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  padding: 12px 14px;
+  border: 1px solid rgba(14, 203, 129, 0.16);
+  border-radius: 18px;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(240, 253, 250, 0.84)),
+    radial-gradient(circle at 100% 0%, rgba(59, 130, 246, 0.12), transparent 34%);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.045);
+}
+
+.crisis-radar__response-strip div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.crisis-radar__response-strip span {
+  color: var(--text-secondary, #5E6673);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.crisis-radar__response-strip strong {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.crisis-radar__response-strip ol {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.crisis-radar__response-strip li {
+  position: relative;
+  min-height: 32px;
+  padding: 8px 10px;
+  border: 1px solid rgba(14, 203, 129, 0.14);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.78);
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
 /* ═══ 总览卡片 ═══ */
 .crisis-radar__overview {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: var(--space-3, 10px);
-  margin-bottom: var(--space-4, 16px);
+  margin-bottom: 0;
 }
 .crisis-radar__stat-card {
+  position: relative;
+  overflow: hidden;
   background: var(--bg-elevated, #fff);
   border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
-  border-radius: var(--radius-xl, 12px);
+  border-radius: 16px;
   padding: var(--space-3, 14px);
-  transition: all var(--duration-fast, 0.15s);
+  transition: transform 0.18s var(--ease-out-expo, ease), box-shadow 0.18s ease, border-color 0.18s ease;
 }
 /* glass-card 兼容：保留自定义背景色 */
 .crisis-radar__stat-card.glass-card {
@@ -452,7 +554,7 @@ onBeforeUnmount(() => {
 }
 .crisis-radar__stat-card:hover {
   border-color: var(--border-hover, rgba(0, 0, 0, 0.15));
-  box-shadow: var(--shadow-sm, 0 2px 8px rgba(0, 0, 0, 0.06));
+  box-shadow: 0 14px 28px rgba(15, 23, 42, 0.07);
 }
 .crisis-radar__stat-card--wide {
   grid-column: span 1;
@@ -489,7 +591,7 @@ onBeforeUnmount(() => {
 /* ═══ 两栏网格 ═══ */
 .crisis-radar__grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 330px;
+  grid-template-columns: minmax(0, 1fr) 348px;
   gap: var(--space-4, 16px);
   align-items: start;
   flex: 1;
@@ -499,7 +601,7 @@ onBeforeUnmount(() => {
 .crisis-radar__section {
   background: var(--bg-elevated, #fff);
   border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
-  border-radius: var(--radius-2xl, 16px);
+  border-radius: 18px;
   padding: var(--space-4, 16px);
 }
 /* glass-card 兼容 section 区块 */
@@ -513,6 +615,7 @@ onBeforeUnmount(() => {
 }
 .crisis-radar__section-head {
   display: flex; align-items: center; justify-content: space-between;
+  gap: 12px;
   margin-bottom: var(--space-3, 12px);
 }
 .crisis-radar__section-title {
@@ -539,20 +642,49 @@ onBeforeUnmount(() => {
 .crisis-radar__crisis-list::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.08); border-radius: 2px; }
 
 .crisis-radar__crisis-card {
+  position: relative;
+  overflow: hidden;
   padding: var(--space-3, 12px);
-  border-radius: var(--radius-xl, 12px);
+  border-radius: 14px;
   border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
   background: var(--bg-elevated, #fff);
   cursor: pointer;
-  transition: all var(--duration-fast, 0.15s);
+  transition:
+    transform 0.18s var(--ease-out-expo, ease),
+    box-shadow 0.18s ease,
+    border-color 0.18s ease,
+    background 0.18s ease;
+}
+
+.crisis-radar__crisis-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: var(--level-color, var(--brand));
+  opacity: 0.72;
 }
 .crisis-radar__crisis-card:hover {
   border-color: var(--border-hover, rgba(0, 0, 0, 0.15));
-  box-shadow: var(--shadow-sm, 0 2px 8px rgba(0, 0, 0, 0.06));
+  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.08);
+  transform: translateY(-1px);
 }
 .crisis-radar__crisis-card--expanded {
-  border-color: var(--border-hover, rgba(0, 0, 0, 0.15));
-  box-shadow: var(--shadow-sm, 0 2px 8px rgba(0, 0, 0, 0.06));
+  border-color: var(--level-border, rgba(14, 203, 129, 0.28));
+  background:
+    linear-gradient(90deg, var(--level-bg, rgba(14, 203, 129, 0.07)), #fff 58%);
+  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.08);
+}
+
+.crisis-radar__crisis-card--selected {
+  box-shadow:
+    inset 3px 0 0 var(--level-color, var(--brand)),
+    0 12px 24px rgba(15, 23, 42, 0.07);
+}
+
+.crisis-radar__crisis-card:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 
 .crisis-radar__crisis-head {
@@ -560,9 +692,19 @@ onBeforeUnmount(() => {
   margin-bottom: var(--space-2, 8px);
 }
 .crisis-radar__crisis-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: var(--text-xs, 10px); font-weight: var(--weight-semibold, 600);
   padding: 2px 8px; border-radius: var(--radius-sm, 6px);
   border: 1px solid;
+}
+
+.crisis-radar__crisis-level-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
 }
 .crisis-radar__crisis-time {
   font-size: var(--text-xs, 10px); color: var(--text-tertiary, #848E9C);
@@ -593,6 +735,29 @@ onBeforeUnmount(() => {
   margin-top: var(--space-3, 12px);
   padding-top: var(--space-3, 12px);
   border-top: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
+}
+
+.crisis-detail-enter-active,
+.crisis-detail-leave-active {
+  transition:
+    opacity 0.18s var(--ease-out-expo, ease),
+    transform 0.18s var(--ease-out-expo, ease),
+    max-height 0.22s var(--ease-out-expo, ease);
+  overflow: hidden;
+}
+
+.crisis-detail-enter-from,
+.crisis-detail-leave-to {
+  max-height: 0;
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+.crisis-detail-enter-to,
+.crisis-detail-leave-from {
+  max-height: 320px;
+  opacity: 1;
+  transform: translateY(0);
 }
 .crisis-radar__crisis-summary {
   font-size: var(--text-sm, 11px); color: var(--text-secondary, #5E6673);
@@ -632,7 +797,12 @@ onBeforeUnmount(() => {
 .crisis-radar__media-list {
   display: flex; flex-direction: column; gap: var(--space-3, 12px);
 }
-.crisis-radar__media-row { }
+.crisis-radar__media-row {
+  padding: 8px 10px;
+  border: 1px solid rgba(15, 23, 42, 0.05);
+  border-radius: 12px;
+  background: rgba(248, 250, 252, 0.72);
+}
 .crisis-radar__media-head {
   display: flex; align-items: center; justify-content: space-between;
   margin-bottom: var(--space-1, 4px);
@@ -673,6 +843,37 @@ onBeforeUnmount(() => {
   box-shadow: 0 0 8px var(--color-danger-dim);
   animation: dot-pulse 1s ease-in-out infinite;
 }
+
+.crisis-radar__live-dot.is-paused {
+  background: var(--text-tertiary, #848E9C);
+  animation: none;
+  box-shadow: none;
+}
+
+.crisis-radar__live-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.crisis-radar__live-tools button {
+  min-height: 26px;
+  padding: 4px 10px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.78);
+  color: var(--text-secondary, #5E6673);
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+  transition: border-color 0.18s ease, color 0.18s ease, transform 0.18s ease;
+}
+
+.crisis-radar__live-tools button:hover {
+  border-color: rgba(14, 203, 129, 0.28);
+  color: #0f766e;
+  transform: translateY(-1px);
+}
 .crisis-radar__alert-list {
   max-height: 200px; overflow-y: auto;
   display: flex; flex-direction: column; gap: var(--space-2, 8px);
@@ -688,7 +889,12 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-md, 8px);
   background: rgba(0, 0, 0, 0.02);
   border: 1px solid rgba(0, 0, 0, 0.04);
-  transition: background var(--duration-fast, 0.15s);
+  transition: background var(--duration-fast, 0.15s), transform 0.18s var(--ease-out-expo, ease), border-color 0.18s ease;
+}
+
+.crisis-radar__alert-item:hover {
+  border-color: rgba(14, 203, 129, 0.18);
+  transform: translateX(2px);
 }
 .crisis-radar__alert-item--critical {
   background: var(--color-danger-dim);
@@ -717,7 +923,7 @@ onBeforeUnmount(() => {
   margin-top: var(--space-4, 16px);
   background: var(--bg-elevated, #fff);
   border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
-  border-radius: var(--radius-2xl, 16px);
+  border-radius: 18px;
   padding: var(--space-4, 16px);
 }
 .crisis-radar__timeline-section.glass-card {
@@ -760,6 +966,28 @@ onBeforeUnmount(() => {
   background: var(--bg-elevated, #fff);
   border: 2px solid var(--border-default, rgba(0, 0, 0, 0.08));
   z-index: 1;
+}
+
+.timeline-panel-enter-active,
+.timeline-panel-leave-active {
+  transition: opacity 0.22s var(--ease-out-expo, ease), transform 0.22s var(--ease-out-expo, ease);
+}
+
+.timeline-panel-enter-from,
+.timeline-panel-leave-to {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+.crisis-list-enter-active,
+.crisis-list-leave-active {
+  transition: opacity 0.2s var(--ease-out-expo, ease), transform 0.2s var(--ease-out-expo, ease);
+}
+
+.crisis-list-enter-from,
+.crisis-list-leave-to {
+  opacity: 0;
+  transform: translateY(8px);
 }
 .crisis-radar__timeline-node--high .crisis-radar__timeline-dot,
 .crisis-radar__timeline-node--critical .crisis-radar__timeline-dot {
