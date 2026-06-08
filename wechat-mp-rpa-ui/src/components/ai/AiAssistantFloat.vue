@@ -55,13 +55,14 @@ const ASSISTANT_PROFILES = {
   },
   operation: {
     title: 'AI 公关运营助理',
-    intro: '你好，我是 AI 公关运营助理。可以帮你梳理产品、客户、舆情、运营任务，也可以把文档转成 SOP 和任务看板。',
-    greeting: '👋 已切换到舆情公关模式。我会优先关注风险、客户跟进、监测排班和任务闭环。',
-    emoji: '👋',
+    intro: '你好，我是 AI 公关运营助理。可以帮你把舆情风险、客户响应、监测排班、资料档案和 SOP 任务拆成可执行动作。',
+    greeting: '已切换到舆情公关模式。我会优先关注风险升级、客户跟进、监测排班和任务闭环。',
+    emoji: 'PR',
   },
 }
 
 const assistantProfile = computed(() => ASSISTANT_PROFILES[ws.activeScene] || ASSISTANT_PROFILES.operation)
+const isOperationScene = computed(() => ws.activeScene === 'operation')
 
 function getAssistantIntro(scene = ws.activeScene) {
   return (ASSISTANT_PROFILES[scene] || ASSISTANT_PROFILES.operation).intro
@@ -170,10 +171,10 @@ function getSceneGreeting(scene, trigger) {
 function getQuickActions(scene) {
   const actions = {
     operation: [
-      { id: 'pr_audit', label: '合规审计', icon: '🔍', prompt: '请对当前监测排班表进行合规性审计，检查是否存在法律风险或流程漏洞', style: 'gold' },
-      { id: 'pr_crisis_plan', label: '生成预案', icon: '⚡', prompt: '基于当前危机预警，生成三级应对预案，包含声明模板和媒体口径', style: 'gold' },
-      { id: 'pr_sentiment', label: '情绪概览', icon: '📊', prompt: '请总结过去24小时的舆情情绪走势，识别关键转折点', style: 'blue' },
-      { id: 'pr_media_monitor', label: '媒体监控', icon: '📡', prompt: '分析当前媒体反馈分布，指出需要重点关注的平台和KOL', style: 'gold' },
+      { id: 'pr_risk_brief', label: '风险简报', icon: '险', prompt: '请基于当前页面和已选资料输出舆情风险简报：包含风险等级、触发原因、可能扩散路径、建议口径和下一步动作。', style: 'gold' },
+      { id: 'pr_customer_response', label: '客户响应', icon: '客', prompt: '请把当前客户或资料整理成客户响应方案：包含客户关切、沟通口径、跟进节奏、负责人和需要补齐的材料。', style: 'blue' },
+      { id: 'pr_schedule_check', label: '排班检查', icon: '班', prompt: '请检查当前监测排班或人员安排，指出值班空档、强度不均、交接缺口和建议调整动作。', style: 'gold' },
+      { id: 'pr_task_split', label: '任务拆解', icon: '拆', prompt: '请把当前舆情公关事项拆成任务看板条目，按优先级、负责人、截止时间、输出物和验收标准列出。', style: 'blue' },
     ],
     investment: [
       { id: 'media_topics', label: '选题策划', icon: '🧭', prompt: '请基于当前资料，生成一份新媒体选题策划：包含选题标题、目标用户、内容角度、发布平台和优先级。请用 Markdown 表格输出。', style: 'gold' },
@@ -206,6 +207,41 @@ const mode = ref('chat')
 const currentStrategies = computed(() => getStrategiesForContext(ws.activeScene, ws.activePage))
 const strategySceneLabel = computed(() => getSceneLabel(ws.activeScene))
 const strategyPageLabel = computed(() => getPageLabel(ws.activePage))
+
+const copilotStateLabel = computed(() => ({
+  IDLE: '待命',
+  GREETING: '已就绪',
+  THINKING: '分析中',
+  STREAMING: '输出中',
+  COMPLETED: '已完成',
+}[copilotState.value] || '待命'))
+
+const operationContextStats = computed(() => [
+  {
+    label: '当前板块',
+    value: strategyPageLabel.value || '舆情公关',
+    hint: strategySceneLabel.value,
+    tone: 'mint',
+  },
+  {
+    label: '上下文文件',
+    value: ws.selectedFiles.length ? `${ws.selectedFiles.length} 个` : '未选择',
+    hint: ws.selectedFiles[0]?.name || '可从档案库选择',
+    tone: ws.selectedFiles.length ? 'blue' : 'muted',
+  },
+  {
+    label: '可用策略',
+    value: `${currentStrategies.value.length} 个`,
+    hint: mode.value === 'strategy' ? '正在投喂' : '可切换策略',
+    tone: 'gold',
+  },
+  {
+    label: '助手状态',
+    value: copilotStateLabel.value,
+    hint: memorySaving.value ? '记忆保存中' : '记忆已开启',
+    tone: copilotState.value === 'STREAMING' || copilotState.value === 'THINKING' ? 'blue' : 'mint',
+  },
+])
 
 function findStrategyById(strategyId) {
   return findStrategyPreset(strategyId)
@@ -499,7 +535,7 @@ onBeforeUnmount(() => {
               输出中
             </span>
             <span v-else-if="copilotState === 'GREETING'" class="copilot-panel__status copilot-panel__status--greeting">
-              {{ greetingData?.emoji || '👋' }} 场景已就绪
+              {{ greetingData?.emoji || '就绪' }} 场景已就绪
             </span>
           </div>
           <div class="copilot-panel__tools">
@@ -517,6 +553,19 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
+        <section v-if="isOperationScene" class="copilot-operation-strip" aria-label="公关助手上下文">
+          <article
+            v-for="item in operationContextStats"
+            :key="item.label"
+            class="copilot-operation-stat"
+            :class="`copilot-operation-stat--${item.tone}`"
+          >
+            <span>{{ item.label }}</span>
+            <strong>{{ item.value }}</strong>
+            <small>{{ item.hint }}</small>
+          </article>
+        </section>
+
         <!-- ── 开场白横幅 — Copilot Protocol §3 ── -->
         <div v-if="greetingData && !greetingDismissed && copilotState === 'GREETING'" class="copilot-greeting">
           <div class="copilot-greeting__text">
@@ -532,7 +581,7 @@ onBeforeUnmount(() => {
               @click="onQuickAction(action)"
             >
               <span class="copilot-quick-btn__icon">{{ action.icon }}</span>
-              {{ action.label }}
+              <span class="copilot-quick-btn__label">{{ action.label }}</span>
             </button>
           </div>
           <button class="copilot-greeting__dismiss" @click="dismissGreeting">知道了</button>
@@ -613,7 +662,7 @@ onBeforeUnmount(() => {
               @click="onQuickAction(action)"
             >
               <span class="copilot-quick-btn__icon">{{ action.icon }}</span>
-              {{ action.label }}
+              <span class="copilot-quick-btn__label">{{ action.label }}</span>
             </button>
           </div>
 
@@ -784,7 +833,7 @@ body.scene-operation .copilot-overlay {
   font-size: var(--text-md, 14px);
   font-weight: var(--weight-bold, 700);
   color: var(--text-primary, #EAECEF);
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
 }
 .copilot-panel__status {
   display: inline-flex;
@@ -919,8 +968,21 @@ body.scene-operation .copilot-overlay {
   flex-shrink: 0;
 }
 .copilot-quick-btn__icon {
-  font-size: var(--text-base, 13px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: var(--weight-bold, 700);
   line-height: 1;
+}
+.copilot-quick-btn__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* gold 样式 */
@@ -1314,19 +1376,33 @@ body.scene-operation .copilot-greeting {
 
 /* ═══ 舆情公关亮色模式覆盖 ═══ */
 body.scene-operation .copilot-panel {
+  width: 460px;
   background: #fff;
   border-left-color: rgba(0, 0, 0, 0.06);
   box-shadow: var(--shadow-panel, -4px 0 24px rgba(0, 0, 0, 0.06));
 }
+body.scene-operation .copilot-panel__header {
+  padding: 16px 18px 12px;
+  border-bottom-color: rgba(15, 23, 42, 0.07);
+  background:
+    radial-gradient(circle at 92% 0%, rgba(14, 203, 129, 0.1), transparent 28%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(247, 254, 251, 0.9));
+}
 body.scene-operation .copilot-msg__bubble--ai {
-  background: rgba(0, 0, 0, 0.03);
-  border-color: rgba(0, 0, 0, 0.08);
+  max-width: 360px;
+  background: rgba(248, 250, 252, 0.86);
+  border-color: rgba(15, 23, 42, 0.08);
   color: var(--text-primary);
+  border-radius: 14px;
+  border-top-left-radius: 4px;
 }
 body.scene-operation .copilot-msg__bubble--user {
+  max-width: 340px;
   background: rgba(14, 203, 129, 0.08);
   border-color: rgba(14, 203, 129, 0.15);
   color: var(--text-primary);
+  border-radius: 14px;
+  border-top-right-radius: 4px;
 }
 body.scene-operation .copilot-msg__avatar--ai {
   background: rgba(14, 203, 129, 0.1);
@@ -1345,6 +1421,57 @@ body.scene-operation .copilot-panel__dot {
 body.scene-operation .copilot-panel__title { color: var(--text-primary); }
 body.scene-operation .copilot-panel__close { color: #5E6673; }
 body.scene-operation .copilot-panel__close:hover { color: var(--text-primary); }
+body.scene-operation .copilot-operation-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px 16px 12px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+  background: rgba(247, 254, 251, 0.72);
+}
+body.scene-operation .copilot-operation-stat {
+  position: relative;
+  overflow: hidden;
+  min-height: 66px;
+  padding: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.8);
+}
+body.scene-operation .copilot-operation-stat::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--stat-color, var(--crisis-green));
+}
+body.scene-operation .copilot-operation-stat span,
+body.scene-operation .copilot-operation-stat small {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  color: #5E6673;
+  font-size: 11px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body.scene-operation .copilot-operation-stat strong {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  margin: 4px 0 2px;
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body.scene-operation .copilot-operation-stat--mint { --stat-color: #0f9f6e; }
+body.scene-operation .copilot-operation-stat--blue { --stat-color: #3b82f6; }
+body.scene-operation .copilot-operation-stat--gold { --stat-color: #f59e0b; }
+body.scene-operation .copilot-operation-stat--muted { --stat-color: #94a3b8; }
 body.scene-operation .copilot-panel__memory {
   background: rgba(14, 203, 129, 0.08);
   color: #0f9f6e;
@@ -1380,10 +1507,13 @@ body.scene-operation .copilot-strategy-ctx strong { color: var(--crisis-green); 
 body.scene-operation .copilot-strategy-card {
   background: rgba(0, 0, 0, 0.02);
   border-color: rgba(0, 0, 0, 0.08);
+  border-radius: 14px;
 }
 body.scene-operation .copilot-strategy-card:hover {
+  transform: translateY(-1px);
   background: rgba(14, 203, 129, 0.05);
   border-color: rgba(14, 203, 129, 0.25);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.06);
 }
 body.scene-operation .copilot-strategy-card--active {
   border-color: var(--crisis-green) !important;
@@ -1402,12 +1532,39 @@ body.scene-operation .copilot-push-btn:hover {
 }
 body.scene-operation .copilot-quick-bar {
   border-top-color: rgba(0, 0, 0, 0.07);
+  background: rgba(248, 250, 252, 0.72);
 }
 body.scene-operation .copilot-greeting__text { color: var(--text-primary); }
 body.scene-operation .copilot-greeting__dismiss { color: #848E9C; }
 body.scene-operation .copilot-greeting__dismiss:hover { color: var(--text-primary); }
 body.scene-operation .copilot-dot-pulse { background: var(--crisis-green); }
 body.scene-operation .copilot-cursor { background: var(--crisis-green); }
+body.scene-operation .copilot-quick-btn {
+  max-width: 100%;
+  min-height: 30px;
+  border-radius: 999px;
+  font-weight: 700;
+}
+body.scene-operation .copilot-quick-btn__icon {
+  background: rgba(255, 255, 255, 0.72);
+}
+body.scene-operation .copilot-quick-btn--gold .copilot-quick-btn__icon {
+  color: #047857;
+}
+body.scene-operation .copilot-quick-btn--blue .copilot-quick-btn__icon {
+  color: #1d4ed8;
+}
+body.scene-operation .copilot-panel__tool-btn:focus-visible,
+body.scene-operation .copilot-panel__close:focus-visible,
+body.scene-operation .copilot-quick-btn:focus-visible,
+body.scene-operation .copilot-mode-tab:focus-visible,
+body.scene-operation .copilot-send-btn:focus-visible,
+body.scene-operation .copilot-stop-btn:focus-visible,
+body.scene-operation .copilot-strategy-card:focus-visible,
+body.scene-operation .copilot-push-btn:focus-visible {
+  outline: 3px solid rgba(14, 203, 129, 0.22);
+  outline-offset: 2px;
+}
 
 /* ── 响应式 ──────────────────────────────────────────── */
 @media (max-width: 767px) {
@@ -1432,6 +1589,32 @@ body.scene-operation .copilot-cursor { background: var(--crisis-green); }
   .copilot-quick-bar {
     padding: 8px 10px;
     gap: 4px;
+  }
+  body.scene-operation .copilot-operation-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 8px 10px;
+  }
+  body.scene-operation .copilot-operation-stat {
+    min-height: 58px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .copilot-slide-first-enter-active {
+    animation: none;
+  }
+  .copilot-slide-enter-active,
+  .copilot-slide-leave-active,
+  .copilot-slide-first-leave-active,
+  .copilot-backdrop-enter-active,
+  .copilot-backdrop-leave-active,
+  .copilot-quick-btn,
+  .copilot-strategy-card,
+  .copilot-send-btn,
+  .copilot-stop-btn,
+  .copilot-panel__close,
+  .copilot-panel__tool-btn {
+    transition: none;
   }
 }
 </style>
