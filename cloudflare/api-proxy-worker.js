@@ -18,6 +18,7 @@ import { connect } from 'cloudflare:sockets'
 
 const PROXY_PREFIXES = ['/api/', '/files/', '/storage/', '/logs/']
 const REQUEST_BODY_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+const TCP_ERROR_HEADER = 'X-Api-Proxy-Tcp-Error'
 const NO_STORE_PATHS = new Set([
   '/api/state',
   '/api/auth/login',
@@ -60,6 +61,29 @@ function shouldBypassCache(pathname) {
 
 function shouldUseStandardFetch(pathname) {
   return FETCH_ONLY_PATHS.has(pathname)
+}
+
+function buildProxiedRequest(request, incomingUrl, origin, backendHostHeader = '') {
+  const targetUrl = new URL(origin)
+  targetUrl.pathname = incomingUrl.pathname
+  targetUrl.search = incomingUrl.search
+
+  return new Request(targetUrl.toString(), {
+    method: request.method,
+    headers: appendForwardedHeaders(request.headers, request, backendHostHeader),
+    body: request.body,
+    redirect: 'manual',
+    cf: shouldBypassCache(incomingUrl.pathname) ? { cacheTtl: 0, cacheEverything: false } : undefined,
+  })
+}
+
+function getTcpHttpOrigin(env) {
+  const tcpHost = env.BACKEND_TCP_HOST
+  const tcpPort = Number(env.BACKEND_TCP_PORT || 80)
+  if (!tcpHost || !Number.isFinite(tcpPort)) {
+    return ''
+  }
+  return `http://${tcpHost}:${tcpPort}`
 }
 
 function withNoStoreHeaders(response) {
@@ -162,7 +186,7 @@ async function fetchViaTcp(request, incomingUrl, env) {
 
   const hostHeader = env.BACKEND_TCP_HOST_HEADER || `${tcpHost}:${tcpPort}`
   const body = new Uint8Array(await request.arrayBuffer())
-  const socket = connect({ hostname: tcpHost, port: tcpPort }, { allowHalfOpen: true })
+  const socket = connect({ hostname: tcpHost, port: tcpPort }, { secureTransport: 'off', allowHalfOpen: true })
   await socket.opened
   const writer = socket.writable.getWriter()
   try {
@@ -176,7 +200,10 @@ async function fetchViaTcp(request, incomingUrl, env) {
   const headerEnd = indexOfHeaderEnd(raw)
   if (headerEnd < 0) {
     const preview = new TextDecoder().decode(raw.slice(0, 256))
-    return new Response(`Invalid upstream response (${raw.byteLength} bytes)\n${preview}`, { status: 502 })
+    return new Response(`Invalid upstream response (${raw.byteLength} bytes)\n${preview}`, {
+      status: 502,
+      headers: { [TCP_ERROR_HEADER]: 'invalid-upstream' },
+    })
   }
 
   const headerText = new TextDecoder().decode(raw.slice(0, headerEnd))
@@ -202,6 +229,20 @@ async function fetchViaTcp(request, incomingUrl, env) {
   })
 }
 
+async function fetchViaTcpHttpFallback(request, incomingUrl, env) {
+  const fallbackOrigin = (env.BACKEND_HTTP_ORIGIN || getTcpHttpOrigin(env)).replace(/\/+$/, '')
+  if (!fallbackOrigin) {
+    return null
+  }
+
+  return fetch(buildProxiedRequest(
+    request,
+    incomingUrl,
+    fallbackOrigin,
+    env.BACKEND_TCP_HOST_HEADER || env.BACKEND_HOST_HEADER || '',
+  ))
+}
+
 export default {
   async fetch(request, env) {
     const backendOrigin = (env.BACKEND_ORIGIN || '').replace(/\/+$/, '')
@@ -214,26 +255,22 @@ export default {
       return fetch(request)
     }
 
+    const noStore = shouldBypassCache(incomingUrl.pathname)
     const tcpResponse = shouldUseStandardFetch(incomingUrl.pathname)
       ? null
       : await fetchViaTcp(request.clone(), incomingUrl, env)
     if (tcpResponse) {
-      return shouldBypassCache(incomingUrl.pathname) ? withNoStoreHeaders(tcpResponse) : tcpResponse
+      if (tcpResponse.headers.get(TCP_ERROR_HEADER)) {
+        const fallbackResponse = await fetchViaTcpHttpFallback(request, incomingUrl, env)
+        if (fallbackResponse) {
+          return noStore ? withNoStoreHeaders(fallbackResponse) : fallbackResponse
+        }
+      }
+
+      return noStore ? withNoStoreHeaders(tcpResponse) : tcpResponse
     }
 
-    const targetUrl = new URL(backendOrigin)
-    targetUrl.pathname = incomingUrl.pathname
-    targetUrl.search = incomingUrl.search
-
-    const proxiedRequest = new Request(targetUrl.toString(), {
-      method: request.method,
-      headers: appendForwardedHeaders(request.headers, request, env.BACKEND_HOST_HEADER || ''),
-      body: request.body,
-      redirect: 'manual',
-      cf: shouldBypassCache(incomingUrl.pathname) ? { cacheTtl: 0, cacheEverything: false } : undefined,
-    })
-
-    const response = await fetch(proxiedRequest)
-    return shouldBypassCache(incomingUrl.pathname) ? withNoStoreHeaders(response) : response
+    const response = await fetch(buildProxiedRequest(request, incomingUrl, backendOrigin, env.BACKEND_HOST_HEADER || ''))
+    return noStore ? withNoStoreHeaders(response) : response
   },
 }
