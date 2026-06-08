@@ -10,17 +10,85 @@ function createWorkflowId(prefix = 'item') {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
 }
 
+const MATERIAL_CATEGORIES = [
+  { key: 'hotspot', label: '热点线索' },
+  { key: 'wechat', label: '公众号抓取' },
+  { key: 'tool', label: '工具/项目' },
+  { key: 'research', label: '资料研报' },
+  { key: 'community', label: '社群反馈' },
+  { key: 'review', label: '复盘回流' },
+]
+
+const MATERIAL_STATUS_OPTIONS = [
+  { key: 'inbox', label: '待筛选' },
+  { key: 'briefed', label: '已成 Brief' },
+  { key: 'gap-fill', label: '栏目补位' },
+  { key: 'reuse', label: '复用素材' },
+  { key: 'second-topic', label: '二次选题' },
+  { key: 'archive', label: '已归档' },
+]
+
+const MATERIAL_VALUE_LEVELS = [
+  { value: 1, label: '仅留档' },
+  { value: 2, label: '可参考' },
+  { value: 3, label: '可成稿' },
+  { value: 4, label: '优先写' },
+  { value: 5, label: '爆款种子' },
+]
+
+function normalizeMaterialCategory(value, text = '') {
+  const key = String(value || '').trim()
+  if (MATERIAL_CATEGORIES.some(item => item.key === key)) return key
+  const haystack = String(text || '').toLowerCase()
+  if (/mp\.weixin|weixin|公众号|公号/.test(haystack)) return 'wechat'
+  if (/github|tool|工具|agent|ai/.test(haystack)) return 'tool'
+  if (/研报|报告|数据|白皮书|政策|库存|供需/.test(haystack)) return 'research'
+  if (/评论区|社群|朋友圈|用户|问答/.test(haystack)) return 'community'
+  if (/复盘|回流|二次选题|reuse/.test(haystack)) return 'review'
+  return 'hotspot'
+}
+
+function normalizeMaterialStatus(value) {
+  const key = String(value || '').trim()
+  return MATERIAL_STATUS_OPTIONS.some(item => item.key === key) ? key : 'inbox'
+}
+
+function normalizeMaterialValueScore(value) {
+  const number = Number(value)
+  if (!Number.isFinite(number)) return 3
+  return Math.min(5, Math.max(1, Math.round(number)))
+}
+
+function inferMaterialPillar(value, tags = [], text = '') {
+  const key = String(value || '').trim()
+  if (CONTENT_PILLARS.some(item => item.key === key)) return key
+  const haystack = [text, ...tags].join(' ')
+  if (/AI|模型|工具|agent|自动化|AIGC/i.test(haystack)) return 'ai-tools'
+  if (/期货|品种|库存|供需|产业链|价格|交易|螺纹|纯碱|玻璃/i.test(haystack)) return 'commodity-research'
+  if (/运营|方法|流程|SOP|复盘|选题|排期/i.test(haystack)) return 'creator-method'
+  if (/社群|用户|评论|问答|朋友圈|故事/i.test(haystack)) return 'community-story'
+  return 'market-hotspot'
+}
+
 function normalizeHotMaterial(input = {}) {
   const title = String(input.title || '').trim()
   const rawText = String(input.rawText || input.text || input.summary || '').trim()
+  const tags = Array.isArray(input.tags) ? input.tags.slice(0, 6).map(item => String(item).trim()).filter(Boolean) : []
+  const source = String(input.source || '').trim()
+  const searchText = [title, source, rawText, ...tags].join(' ')
   return {
     id: input.id || createWorkflowId('hot'),
     title: title || rawText.slice(0, 32) || '未命名素材',
-    source: String(input.source || '').trim(),
+    source,
     rawText,
-    tags: Array.isArray(input.tags) ? input.tags.slice(0, 6) : [],
-    status: input.status || 'inbox',
+    category: normalizeMaterialCategory(input.category, searchText),
+    pillar: inferMaterialPillar(input.pillar, tags, searchText),
+    valueScore: normalizeMaterialValueScore(input.valueScore ?? input.score),
+    tags,
+    status: normalizeMaterialStatus(input.status || input.ideaStatus),
     createdAt: input.createdAt || new Date().toISOString(),
+    updatedAt: input.updatedAt || input.createdAt || new Date().toISOString(),
+    lastUsedAt: input.lastUsedAt || '',
   }
 }
 
@@ -208,6 +276,87 @@ function getScheduleReviewScore(item = {}) {
   }
 }
 
+function formatDateKey(value) {
+  const date = value instanceof Date ? new Date(value) : new Date(value || Date.now())
+  if (Number.isNaN(date.getTime())) return ''
+  const year = date.getFullYear()
+  const month = `${date.getMonth() + 1}`.padStart(2, '0')
+  const day = `${date.getDate()}`.padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function getWeekStart(value = new Date()) {
+  const date = value instanceof Date ? new Date(value) : new Date(value)
+  if (Number.isNaN(date.getTime())) return getWeekStart(new Date())
+  const day = date.getDay() || 7
+  date.setDate(date.getDate() - day + 1)
+  date.setHours(0, 0, 0, 0)
+  return date
+}
+
+function addDays(value, days) {
+  const date = new Date(value)
+  date.setDate(date.getDate() + days)
+  return date
+}
+
+function compactWorkflowText(value, limit = 180) {
+  const text = String(value || '').replace(/\s+/g, ' ').trim()
+  return text.length > limit ? `${text.slice(0, limit)}...` : text
+}
+
+function getMaterialCategoryLabel(key) {
+  return MATERIAL_CATEGORIES.find(item => item.key === key)?.label || '热点线索'
+}
+
+function getMaterialStatusLabel(key) {
+  return MATERIAL_STATUS_OPTIONS.find(item => item.key === key)?.label || '待筛选'
+}
+
+function getMaterialValueLabel(value) {
+  return MATERIAL_VALUE_LEVELS.find(item => item.value === normalizeMaterialValueScore(value))?.label || '可成稿'
+}
+
+function buildSecondTopicSuggestions(item = {}) {
+  if (!item?.id) return []
+  const score = getScheduleReviewScore(item)
+  const baseTitle = String(item.title || '').replace(/^复用：/, '').trim() || '已发布内容'
+  const platform = item.platform || '公众号'
+  const reviewReason = item.reviewNote
+    ? compactWorkflowText(item.reviewNote, 86)
+    : `表现分 ${score.score}/100，互动率 ${score.engagementRate}%`
+  const reuseLabel = {
+    expand: '扩写成长文/深度稿',
+    'short-video': '剪成短视频脚本',
+    series: '做成系列选题',
+  }[item.reuseAction] || (score.score >= 70 ? '继续放大高潜角度' : '换角度再测一次')
+
+  return [
+    {
+      id: `${item.id}-followup`,
+      scheduleId: item.id,
+      title: `二次选题：${baseTitle}`,
+      angle: '保留表现好的核心判断，换一个更具体的问题切入，避免重复发布同一篇。',
+      platform,
+      reason: `${reuseLabel} · ${reviewReason}`,
+      pillar: item.pillar || 'market-hotspot',
+      source: `${platform} 发布复盘`,
+      valueScore: Math.max(3, Math.min(5, Math.ceil(score.score / 20) || 3)),
+    },
+    {
+      id: `${item.id}-comments`,
+      scheduleId: item.id,
+      title: `${baseTitle}：评论区最该追问的 3 个问题`,
+      angle: '把复盘备注、评论区反馈或未展开的争议点，转成问答型内容。',
+      platform: platform === '视频号口播' ? '公众号摘要' : '视频号口播',
+      reason: item.reviewNote ? `来自复盘备注：${compactWorkflowText(item.reviewNote, 72)}` : '缺少评论反馈时，先按读者可能追问做二次拆解。',
+      pillar: item.pillar || 'creator-method',
+      source: `${platform} 反馈延展`,
+      valueScore: Math.max(3, Math.min(5, Math.ceil((score.score + 10) / 22) || 3)),
+    },
+  ]
+}
+
 export const useAppStore = defineStore('app', () => {
   const serverState = ref(null)
   const pollTimer = ref(null)
@@ -303,11 +452,72 @@ export const useAppStore = defineStore('app', () => {
   const activeHotMaterial = computed(() =>
     hotMaterials.value.find(item => item.id === activeHotMaterialId.value) || hotMaterials.value[0] || null
   )
+  const structuredHotMaterials = computed(() =>
+    hotMaterials.value
+      .slice()
+      .sort((a, b) =>
+        (normalizeMaterialValueScore(b.valueScore) - normalizeMaterialValueScore(a.valueScore)) ||
+        new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime()
+      )
+  )
+  const materialLibrarySummary = computed(() => {
+    const total = hotMaterials.value.length
+    const highValue = hotMaterials.value.filter(item => normalizeMaterialValueScore(item.valueScore) >= 4).length
+    const readyBriefs = hotMaterials.value.filter(item => item.status === 'briefed' || item.status === 'second-topic').length
+    const categories = MATERIAL_CATEGORIES.map(category => {
+      const items = hotMaterials.value.filter(item => item.category === category.key)
+      return {
+        ...category,
+        count: items.length,
+        top: items
+          .slice()
+          .sort((a, b) => normalizeMaterialValueScore(b.valueScore) - normalizeMaterialValueScore(a.valueScore))
+          .slice(0, 2),
+      }
+    })
+    const statuses = MATERIAL_STATUS_OPTIONS.map(status => ({
+      ...status,
+      count: hotMaterials.value.filter(item => item.status === status.key).length,
+    }))
+    const pillars = CONTENT_PILLARS.map(pillar => ({
+      ...pillar,
+      count: hotMaterials.value.filter(item => item.pillar === pillar.key).length,
+    }))
+    return {
+      total,
+      highValue,
+      readyBriefs,
+      categories,
+      statuses,
+      pillars,
+      topMaterials: structuredHotMaterials.value.slice(0, 5),
+    }
+  })
   const publishScheduleSorted = computed(() =>
     publishSchedule.value
       .slice()
       .sort((a, b) => new Date(a.plannedFor).getTime() - new Date(b.plannedFor).getTime())
   )
+  const publishScheduleWeekView = computed(() => {
+    const start = getWeekStart(new Date())
+    return Array.from({ length: 7 }, (_, index) => {
+      const date = addDays(start, index)
+      const key = formatDateKey(date)
+      const items = publishScheduleSorted.value.filter(item => formatDateKey(item.plannedFor) === key)
+      const ready = items.filter(item => getPublishChecklistProgress(item).done === PUBLISH_CHECK_ITEMS.length).length
+      return {
+        key,
+        date: date.toISOString(),
+        label: date.toLocaleDateString('zh-CN', { weekday: 'short' }),
+        day: date.getDate(),
+        isToday: key === formatDateKey(new Date()),
+        items,
+        ready,
+        planned: items.filter(item => item.status !== 'published').length,
+        published: items.filter(item => item.status === 'published').length,
+      }
+    })
+  })
   const publishScheduleReadiness = computed(() => {
     const scheduled = publishSchedule.value.length
     if (!scheduled) return { scheduled: 0, ready: 0, percent: 0 }
@@ -349,6 +559,19 @@ export const useAppStore = defineStore('app', () => {
       .sort((a, b) => b.score.score - a.score.score)
       .slice(0, 6)
       .map(({ item, score }) => ({ ...item, reviewScore: score.score, engagementRate: score.engagementRate }))
+  )
+  const reviewSecondTopicCandidates = computed(() =>
+    publishSchedule.value
+      .filter(item => item.status === 'published')
+      .map(item => ({ item, score: getScheduleReviewScore(item), suggestions: buildSecondTopicSuggestions(item) }))
+      .filter(entry => entry.score.hasMetrics || entry.item.reviewNote || entry.item.reuseAction)
+      .sort((a, b) => b.score.score - a.score.score)
+      .slice(0, 5)
+      .flatMap(entry => entry.suggestions.slice(0, 1).map(suggestion => ({
+        ...suggestion,
+        reviewScore: entry.score.score,
+        engagementRate: entry.score.engagementRate,
+      })))
   )
   const contentPillarCoverage = computed(() => {
     const scheduled = publishSchedule.value
@@ -566,6 +789,62 @@ export const useAppStore = defineStore('app', () => {
 
     return lines.join('\n')
   })
+  const hotspotAiRecommendationPrompt = computed(() => {
+    const lines = [
+      '【新媒体热点/AI 推荐请求】',
+      '请基于下面真实素材库、发布排期、栏目缺口和复盘数据，推荐下一轮选题。',
+      '输出要求：',
+      '1. 给出 5 个可写选题，标注内容支柱、推荐平台、切入角度和需要补充的事实来源。',
+      '2. 标注哪些来自真实素材，哪些只是基于复盘/栏目缺口的推断。',
+      '3. 不要编造最新事实；若需要联网核验，请明确写“待核验”。',
+      '4. 每个选题给一条公众号标题、一条视频号口播开头和一条小红书笔记标题。',
+      '',
+      '一、素材库高价值条目',
+    ]
+
+    const materials = materialLibrarySummary.value.topMaterials.slice(0, 6)
+    if (materials.length) {
+      materials.forEach((item, index) => {
+        lines.push(`${index + 1}. [${getMaterialCategoryLabel(item.category)}｜${getMaterialValueLabel(item.valueScore)}｜${CONTENT_PILLARS.find(pillar => pillar.key === item.pillar)?.label || '市场热点'}] ${item.title}`)
+        if (item.source) lines.push(`   来源：${item.source}`)
+        if (item.rawText) lines.push(`   摘要：${compactWorkflowText(item.rawText, 180)}`)
+      })
+    } else {
+      lines.push('暂无素材，请先用真实来源链接、公众号抓取或手动粘贴补充。')
+    }
+
+    lines.push('', '二、本周排期')
+    const weekItems = publishScheduleWeekView.value.flatMap(day =>
+      day.items.map(item => `${day.label} ${day.day}日｜${item.platform}｜${item.status === 'published' ? '已发布' : '待发'}｜${item.title}`)
+    )
+    if (weekItems.length) {
+      weekItems.slice(0, 8).forEach((line, index) => lines.push(`${index + 1}. ${line}`))
+    } else {
+      lines.push('暂无本周排期。')
+    }
+
+    lines.push('', '三、栏目缺口')
+    const gaps = contentPillarGaps.value.slice(0, 4)
+    if (gaps.length) {
+      gaps.forEach((gap, index) => {
+        lines.push(`${index + 1}. ${gap.label} 还差 ${gap.gap} 条，建议：${gap.ideas[0]?.title || `${gap.label}补位选题`}`)
+      })
+    } else {
+      lines.push('栏目覆盖已达成本周目标。')
+    }
+
+    lines.push('', '四、复盘二次选题线索')
+    const secondTopics = reviewSecondTopicCandidates.value.slice(0, 4)
+    if (secondTopics.length) {
+      secondTopics.forEach((item, index) => {
+        lines.push(`${index + 1}. ${item.title}｜${item.reason}`)
+      })
+    } else {
+      lines.push('暂无发布复盘数据，优先从素材库和栏目缺口推荐。')
+    }
+
+    return lines.join('\n')
+  })
 
   const sessionStatus = computed(() => serverState.value?.wechatSession ?? '未准备')
   const browserChannel = computed(() => serverState.value?.browserChannel ?? '-')
@@ -755,10 +1034,24 @@ export const useAppStore = defineStore('app', () => {
     saveCreatorWorkflow()
   }
 
+  function updateHotMaterial(id, patch = {}) {
+    const index = hotMaterials.value.findIndex(item => item.id === id)
+    if (index < 0) return null
+    const next = normalizeHotMaterial({
+      ...hotMaterials.value[index],
+      ...patch,
+      id,
+      updatedAt: new Date().toISOString(),
+    })
+    hotMaterials.value.splice(index, 1, next)
+    saveCreatorWorkflow()
+    return next
+  }
+
   function applyHotMaterialToCompose(material = activeHotMaterial.value) {
     if (!material) return
     const text = material.rawText || material.title
-    composeForm.value.contentType = composeForm.value.contentType || 'hot-commentary'
+    composeForm.value.contentType = PILLAR_CONTENT_TYPE[material.pillar] || 'hot-commentary'
     composeForm.value.theme = material.title
     composeForm.value.angle = composeForm.value.angle || '从热点事实切入，提炼对普通读者有用的判断'
     composeForm.value.audience = composeForm.value.audience || '公众号读者、短视频财经用户'
@@ -772,7 +1065,7 @@ export const useAppStore = defineStore('app', () => {
       material.source ? `来源/链接：${material.source}` : '',
       material.tags?.length ? `标签：${material.tags.join('、')}` : '',
     ].filter(Boolean).join('\n\n')
-    material.status = 'briefed'
+    updateHotMaterial(material.id, { status: 'briefed', lastUsedAt: new Date().toISOString() })
     saveCreatorWorkflow()
   }
 
@@ -793,6 +1086,9 @@ export const useAppStore = defineStore('app', () => {
       ].filter(Boolean).join('\n'),
       tags: ['发布复盘', item.platform, item.reuseAction].filter(Boolean),
       status: 'reuse',
+      category: 'review',
+      pillar: item.pillar,
+      valueScore: Math.max(3, Math.min(5, Math.ceil(score.score / 20) || 3)),
     })
     if (material && applyToCompose) {
       applyHotMaterialToCompose(material)
@@ -824,6 +1120,9 @@ export const useAppStore = defineStore('app', () => {
       ].filter(Boolean).join('\n'),
       tags: ['栏目补位', pillar.label],
       status: 'gap-fill',
+      category: 'hotspot',
+      pillar: pillar.key,
+      valueScore: 4,
     })
 
     if (material && applyToCompose) {
@@ -832,6 +1131,65 @@ export const useAppStore = defineStore('app', () => {
       applyHotMaterialToCompose(material)
     }
     return material
+  }
+
+  function createSecondTopicFromReview(scheduleId, { applyToCompose = false } = {}) {
+    const item = publishSchedule.value.find(entry => entry.id === scheduleId)
+    if (!item) return null
+    const suggestion = buildSecondTopicSuggestions(item)[0]
+    if (!suggestion) return null
+    const score = getScheduleReviewScore(item)
+    const material = addHotMaterial({
+      title: suggestion.title,
+      source: suggestion.source,
+      rawText: [
+        `原内容：${item.title}`,
+        `原平台：${item.platform}`,
+        `表现分：${score.score}/100，互动率：${score.engagementRate}%`,
+        `推荐理由：${suggestion.reason}`,
+        `二次角度：${suggestion.angle}`,
+        item.reviewNote ? `复盘备注：${item.reviewNote}` : '',
+        '',
+        item.body,
+      ].filter(Boolean).join('\n'),
+      tags: ['二次选题', item.platform, suggestion.platform].filter(Boolean),
+      status: 'second-topic',
+      category: 'review',
+      pillar: suggestion.pillar,
+      valueScore: suggestion.valueScore,
+    })
+    if (material && applyToCompose) {
+      applyHotMaterialToCompose(material)
+    }
+    return material
+  }
+
+  function addWechatArticlesToMaterials(articles = [], account = null) {
+    const imported = []
+    for (const article of Array.isArray(articles) ? articles : []) {
+      const title = String(article?.title || '').trim()
+      const rawText = String(article?.contentText || article?.digest || article?.summary || '').trim()
+      const source = String(article?.url || '').trim()
+      if (!title && !rawText) continue
+      const duplicated = source && hotMaterials.value.some(item => item.source === source)
+      if (duplicated) continue
+      const material = addHotMaterial({
+        title,
+        source,
+        rawText: [
+          article?.digest ? `摘要：${article.digest}` : '',
+          article?.publishTime ? `发布时间：${article.publishTime}` : '',
+          article?.contentText || '',
+        ].filter(Boolean).join('\n'),
+        tags: ['公众号抓取', account?.nickname || account?.alias, article?.publishTime ? '近期文章' : ''].filter(Boolean),
+        status: 'inbox',
+        category: 'wechat',
+        pillar: inferMaterialPillar('', ['公众号抓取', title], rawText),
+        valueScore: article?.contentText ? 4 : 3,
+      })
+      if (material) imported.push(material)
+    }
+    return imported
   }
 
   function setPlatformDrafts(drafts) {
@@ -896,12 +1254,16 @@ export const useAppStore = defineStore('app', () => {
     templates, activeTemplateId,
     batchQueue, batchRunning, batchStopRequested, batchSequence,
     composeForm, publishForm, gptImagePrompt, packageResult,
-    hotMaterials, activeHotMaterialId, activeHotMaterial, platformDrafts,
-    publishSchedule, publishScheduleSorted, publishScheduleReadiness, creatorActionLogs,
-    publishReviewSummary, publishReuseCandidates, contentPillarCoverage, contentPillarGaps, creatorNextActions, creatorHandoffText,
+    hotMaterials, activeHotMaterialId, activeHotMaterial, structuredHotMaterials, materialLibrarySummary, platformDrafts,
+    publishSchedule, publishScheduleSorted, publishScheduleWeekView, publishScheduleReadiness, creatorActionLogs,
+    publishReviewSummary, publishReuseCandidates, reviewSecondTopicCandidates, contentPillarCoverage, contentPillarGaps,
+    creatorNextActions, creatorHandoffText, hotspotAiRecommendationPrompt,
     pendingCreatorAction, nextPublishScheduleItem,
     publishCheckItems: PUBLISH_CHECK_ITEMS,
     contentPillars: CONTENT_PILLARS,
+    materialCategories: MATERIAL_CATEGORIES,
+    materialStatusOptions: MATERIAL_STATUS_OPTIONS,
+    materialValueLevels: MATERIAL_VALUE_LEVELS,
     history,
     activeTask, isRunning, sessionStatus, browserChannel,
     openaiModelBadge, openaiStatus,
@@ -913,8 +1275,9 @@ export const useAppStore = defineStore('app', () => {
     loadCreatorWorkflow, saveCreatorWorkflow,
     queueCreatorAction, consumeQueuedCreatorAction,
     addCreatorActionLog, clearCreatorActionLogs,
-    addHotMaterial, removeHotMaterial, selectHotMaterial,
-    applyHotMaterialToCompose, backflowScheduleItemToMaterial, addPillarGapMaterial, setPlatformDrafts,
+    addHotMaterial, removeHotMaterial, selectHotMaterial, updateHotMaterial,
+    applyHotMaterialToCompose, backflowScheduleItemToMaterial, addPillarGapMaterial, createSecondTopicFromReview,
+    addWechatArticlesToMaterials, setPlatformDrafts,
     addPublishScheduleItem, addPlatformDraftToSchedule,
     updatePublishScheduleItem, updatePublishScheduleCheck, updatePublishScheduleMetric, removePublishScheduleItem,
     getPublishChecklistProgress, getScheduleReviewScore,

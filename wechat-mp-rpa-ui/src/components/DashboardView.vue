@@ -62,6 +62,10 @@ const workflowStats = computed(() => {
 const workflowProgress = computed(() => Math.round((workflowStats.value.readyCount / workflowStats.value.total) * 100))
 const nextActionQueue = computed(() => store.creatorNextActions.slice(0, 3))
 const recentActionLogs = computed(() => store.creatorActionLogs.slice(0, 3))
+const materialLibrary = computed(() => store.materialLibrarySummary)
+const topStructuredMaterials = computed(() => store.structuredHotMaterials.slice(0, 4))
+const weekScheduleView = computed(() => store.publishScheduleWeekView)
+const secondTopicCandidates = computed(() => store.reviewSecondTopicCandidates.slice(0, 3))
 const scheduleStats = computed(() => {
   const items = store.publishScheduleSorted
   const published = items.filter(item => item.status === 'published').length
@@ -118,6 +122,31 @@ function createPillarGapBrief(gap) {
 function openNextAction(action) {
   store.queueCreatorAction(action)
   ws.setPage(action.targetPage || 'pipeline')
+}
+
+function openHotspotAiRecommendation() {
+  window.dispatchEvent(new CustomEvent('copilot:feed-strategy', {
+    detail: {
+      strategyId: 'creator-ai-trend-frame',
+      contextText: store.hotspotAiRecommendationPrompt,
+    },
+  }))
+}
+
+async function copyHotspotAiPrompt() {
+  try {
+    await navigator.clipboard.writeText(store.hotspotAiRecommendationPrompt)
+    handoffMessage.value = 'AI 推荐提示词已复制'
+  } catch {
+    handoffMessage.value = '复制失败，请到流水线里手动复制'
+  }
+}
+
+function openSecondTopic(candidate) {
+  if (candidate?.scheduleId) {
+    store.createSecondTopicFromReview(candidate.scheduleId, { applyToCompose: true })
+  }
+  ws.setPage('pipeline')
 }
 
 async function copyHandoffText() {
@@ -336,6 +365,43 @@ function handleVisualSlot(slot) {
       </div>
     </GlassCard>
 
+    <GlassCard class="!p-6 hover-lift dashboard__material-card">
+      <div class="dashboard__section-head">
+        <div>
+          <p class="kicker">Material Library</p>
+          <h2 class="section-title">结构化内容素材库</h2>
+          <p class="dashboard__copy">素材按真实来源、栏目支柱和价值分整理，AI 推荐会直接读取这份上下文，不再靠临时任务卡传话。</p>
+        </div>
+        <div class="dashboard__material-score">
+          <strong>{{ materialLibrary.total }}</strong>
+          <span>{{ materialLibrary.highValue }} 条高价值</span>
+        </div>
+      </div>
+      <div class="dashboard__material-stats">
+        <article v-for="category in materialLibrary.categories" :key="category.key" :class="{ 'is-empty': category.count === 0 }">
+          <span>{{ category.label }}</span>
+          <strong>{{ category.count }}</strong>
+        </article>
+      </div>
+      <div v-if="topStructuredMaterials.length" class="dashboard__material-list">
+        <article v-for="item in topStructuredMaterials" :key="item.id">
+          <div>
+            <span>{{ item.source || '手动素材' }}</span>
+            <strong>{{ item.title }}</strong>
+          </div>
+          <em>{{ item.valueScore }}/5</em>
+        </article>
+      </div>
+      <div class="dashboard__ai-recommend">
+        <div>
+          <strong>热点 / AI 推荐</strong>
+          <span>把素材库、栏目缺口、排期和复盘线索一次性喂给 AI 助手，让它只负责推荐选题，不制造任务卡。</span>
+        </div>
+        <button type="button" @click="openHotspotAiRecommendation">打开 AI 推荐</button>
+        <button type="button" @click="copyHotspotAiPrompt">复制提示词</button>
+      </div>
+    </GlassCard>
+
     <GlassCard class="!p-6 hover-lift dashboard__schedule-card">
       <div class="dashboard__section-head">
         <div>
@@ -350,6 +416,18 @@ function handleVisualSlot(slot) {
       </div>
       <div class="dashboard__schedule-progress">
         <span :style="{ width: `${scheduleStats.readiness.percent}%` }" />
+      </div>
+      <div class="dashboard__week-view">
+        <article v-for="day in weekScheduleView" :key="day.key" :class="{ 'is-today': day.isToday, 'is-empty': !day.items.length }">
+          <header>
+            <span>{{ day.label }} {{ day.day }}日</span>
+            <strong>{{ day.items.length }}</strong>
+          </header>
+          <div v-if="day.items.length">
+            <p v-for="item in day.items.slice(0, 2)" :key="item.id">{{ item.platform }} · {{ item.title }}</p>
+          </div>
+          <em v-else>留白</em>
+        </article>
       </div>
       <div v-if="scheduleStats.preview.length" class="dashboard__schedule-list">
         <article
@@ -406,6 +484,19 @@ function handleVisualSlot(slot) {
             <strong>{{ item.title }}</strong>
           </div>
           <button type="button" @click="ws.setPage('pipeline')">去回流</button>
+        </article>
+      </div>
+      <div v-if="secondTopicCandidates.length" class="dashboard__second-topic">
+        <div class="dashboard__reuse-head">
+          <strong>复盘二次选题</strong>
+          <span>表现数据和复盘备注自动生成下一轮选题</span>
+        </div>
+        <article v-for="candidate in secondTopicCandidates" :key="candidate.id">
+          <div>
+            <span>{{ candidate.platform }} · {{ candidate.reviewScore }}/100</span>
+            <strong>{{ candidate.title }}</strong>
+          </div>
+          <button type="button" @click="openSecondTopic(candidate)">生成 Brief</button>
         </article>
       </div>
     </GlassCard>
@@ -916,6 +1007,164 @@ function handleVisualSlot(slot) {
   font-weight: 850;
 }
 
+.dashboard__material-card {
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 9% 0%, rgba(245, 158, 11, 0.18), transparent 32%),
+    radial-gradient(circle at 92% 8%, rgba(20, 184, 166, 0.16), transparent 30%),
+    rgba(255, 255, 255, 0.9);
+}
+
+.dashboard__material-score {
+  display: grid;
+  justify-items: end;
+  min-width: 118px;
+}
+
+.dashboard__material-score strong {
+  color: #111827;
+  font-size: 36px;
+  font-weight: 950;
+  letter-spacing: -0.06em;
+  line-height: 1;
+}
+
+.dashboard__material-score span {
+  margin-top: 5px;
+  color: #b45309;
+  font-size: 12px;
+  font-weight: 950;
+}
+
+.dashboard__material-stats {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 9px;
+  margin-bottom: 12px;
+}
+
+.dashboard__material-stats article {
+  padding: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.76);
+}
+
+.dashboard__material-stats article.is-empty {
+  opacity: 0.56;
+}
+
+.dashboard__material-stats span {
+  display: block;
+  color: rgba(71, 85, 105, 0.7);
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.dashboard__material-stats strong {
+  display: block;
+  margin-top: 5px;
+  color: #111827;
+  font-size: 22px;
+  font-weight: 950;
+}
+
+.dashboard__material-list {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.dashboard__material-list article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid rgba(20, 184, 166, 0.14);
+  border-radius: 18px;
+  background: rgba(240, 253, 250, 0.7);
+}
+
+.dashboard__material-list span {
+  display: block;
+  overflow: hidden;
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 900;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard__material-list strong {
+  display: block;
+  margin-top: 4px;
+  overflow: hidden;
+  color: #111827;
+  font-size: 13px;
+  font-weight: 950;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard__material-list em {
+  display: inline-grid;
+  place-items: center;
+  min-width: 34px;
+  height: 30px;
+  border-radius: 999px;
+  background: rgba(255, 247, 237, 0.92);
+  color: #b45309;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 950;
+}
+
+.dashboard__ai-recommend {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 10px;
+  align-items: center;
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid rgba(245, 158, 11, 0.2);
+  border-radius: 20px;
+  background:
+    linear-gradient(135deg, rgba(255, 251, 235, 0.9), rgba(236, 254, 255, 0.72));
+}
+
+.dashboard__ai-recommend strong {
+  color: #111827;
+  font-size: 14px;
+  font-weight: 950;
+}
+
+.dashboard__ai-recommend span {
+  display: block;
+  margin-top: 4px;
+  color: rgba(71, 85, 105, 0.72);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.45;
+}
+
+.dashboard__ai-recommend button {
+  padding: 8px 12px;
+  border: 1px solid rgba(20, 184, 166, 0.22);
+  border-radius: 999px;
+  background: rgba(240, 253, 250, 0.92);
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 950;
+}
+
+.dashboard__ai-recommend button:first-of-type {
+  border-color: transparent;
+  background: linear-gradient(135deg, #14b8a6, #f59e0b);
+  color: #fff;
+  box-shadow: 0 12px 24px rgba(20, 184, 166, 0.16);
+}
+
 .dashboard__schedule-card {
   overflow: hidden;
   background:
@@ -963,6 +1212,78 @@ function handleVisualSlot(slot) {
   background: linear-gradient(90deg, #f59e0b, #14b8a6);
   box-shadow: 0 8px 18px rgba(20, 184, 166, 0.16);
   transition: width 0.26s ease;
+}
+
+.dashboard__week-view {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.dashboard__week-view article {
+  display: grid;
+  gap: 8px;
+  min-height: 126px;
+  padding: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.dashboard__week-view article.is-today {
+  border-color: rgba(245, 158, 11, 0.34);
+  background: rgba(255, 247, 237, 0.86);
+}
+
+.dashboard__week-view article.is-empty {
+  opacity: 0.72;
+}
+
+.dashboard__week-view header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.dashboard__week-view header span {
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 950;
+}
+
+.dashboard__week-view header strong {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: rgba(20, 184, 166, 0.12);
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 950;
+}
+
+.dashboard__week-view p {
+  display: -webkit-box;
+  margin: 0 0 6px;
+  overflow: hidden;
+  color: #111827;
+  font-size: 11px;
+  font-weight: 850;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.dashboard__week-view em {
+  align-self: center;
+  color: rgba(71, 85, 105, 0.54);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 850;
+  text-align: center;
 }
 
 .dashboard__schedule-list {
@@ -1069,6 +1390,16 @@ function handleVisualSlot(slot) {
   background: rgba(240, 253, 250, 0.72);
 }
 
+.dashboard__second-topic {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid rgba(245, 158, 11, 0.18);
+  border-radius: 20px;
+  background: rgba(255, 247, 237, 0.74);
+}
+
 .dashboard__reuse-head {
   display: flex;
   align-items: center;
@@ -1088,7 +1419,8 @@ function handleVisualSlot(slot) {
   font-weight: 850;
 }
 
-.dashboard__reuse-candidates article {
+.dashboard__reuse-candidates article,
+.dashboard__second-topic article {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
@@ -1099,14 +1431,16 @@ function handleVisualSlot(slot) {
   background: rgba(255, 255, 255, 0.78);
 }
 
-.dashboard__reuse-candidates article span {
+.dashboard__reuse-candidates article span,
+.dashboard__second-topic article span {
   display: block;
   color: #0f766e;
   font-size: 11px;
   font-weight: 900;
 }
 
-.dashboard__reuse-candidates article strong {
+.dashboard__reuse-candidates article strong,
+.dashboard__second-topic article strong {
   display: block;
   margin-top: 3px;
   overflow: hidden;
@@ -1117,7 +1451,8 @@ function handleVisualSlot(slot) {
   white-space: nowrap;
 }
 
-.dashboard__reuse-candidates button {
+.dashboard__reuse-candidates button,
+.dashboard__second-topic button {
   padding: 6px 10px;
   border: 1px solid rgba(20, 184, 166, 0.22);
   border-radius: 999px;
@@ -1125,6 +1460,12 @@ function handleVisualSlot(slot) {
   color: #0f766e;
   font-size: 11px;
   font-weight: 950;
+}
+
+.dashboard__second-topic button {
+  border-color: transparent;
+  background: linear-gradient(135deg, #f59e0b, #14b8a6);
+  color: #fff;
 }
 
 .dashboard__pillar-card {
@@ -1561,7 +1902,10 @@ function handleVisualSlot(slot) {
   .dashboard__schedule-list,
   .dashboard__review-strip,
   .dashboard__pillar-list,
-  .dashboard__visual-grid {
+  .dashboard__visual-grid,
+  .dashboard__material-stats,
+  .dashboard__material-list,
+  .dashboard__week-view {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -1572,7 +1916,9 @@ function handleVisualSlot(slot) {
   .dashboard__runs article,
   .dashboard__visual-head,
   .dashboard__reuse-head,
-  .dashboard__reuse-candidates article {
+  .dashboard__reuse-candidates article,
+  .dashboard__second-topic article,
+  .dashboard__ai-recommend {
     display: grid;
   }
 
@@ -1584,7 +1930,10 @@ function handleVisualSlot(slot) {
   .dashboard__schedule-list,
   .dashboard__review-strip,
   .dashboard__pillar-list,
-  .dashboard__visual-grid {
+  .dashboard__visual-grid,
+  .dashboard__material-stats,
+  .dashboard__material-list,
+  .dashboard__week-view {
     grid-template-columns: 1fr;
   }
 
@@ -1594,6 +1943,10 @@ function handleVisualSlot(slot) {
 
   .dashboard__pillar-score {
     justify-items: start;
+  }
+
+  .dashboard__ai-recommend button {
+    width: max-content;
   }
 }
 </style>

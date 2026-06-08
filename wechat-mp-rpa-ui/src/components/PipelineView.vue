@@ -42,9 +42,9 @@
           <div>
             <p class="kicker">Hotdesk Workflow</p>
             <h2 class="section-title mb-1">热点素材 → 选题 Brief → 多平台拆稿</h2>
-            <p class="section-copy">第一阶段先在前端跑通闭环：粘贴素材、沉淀选题、带入生成表单，再拆成公众号/视频号/小红书/朋友圈版本。</p>
+            <p class="section-copy">个人使用版：先把真实来源结构化入库，再用 AI 做推荐、排本周发布、复盘后自动生成下一轮选题。</p>
           </div>
-          <span class="meta-pill">{{ store.hotMaterials.length }} 条素材</span>
+          <span class="meta-pill">{{ materialLibrarySummary.total }} 条素材 · {{ materialLibrarySummary.highValue }} 条高价值</span>
         </div>
 
         <div v-if="nextActionList.length" class="next-action-card">
@@ -90,11 +90,91 @@
           </div>
         </div>
 
+        <div class="material-library-card">
+          <div class="material-library-card__head">
+            <div>
+              <strong>内容素材库结构化</strong>
+              <span>按来源类型、内容支柱、状态和值得写程度整理，不再只是临时粘贴板</span>
+            </div>
+            <em>{{ materialLibrarySummary.readyBriefs }} 条已成稿线索</em>
+          </div>
+          <div class="material-library-stats">
+            <article v-for="category in materialLibrarySummary.categories" :key="category.key" :class="{ 'is-empty': category.count === 0 }">
+              <span>{{ category.label }}</span>
+              <strong>{{ category.count }}</strong>
+            </article>
+          </div>
+          <div v-if="structuredMaterialPreview.length" class="structured-material-list">
+            <article
+              v-for="item in structuredMaterialPreview"
+              :key="item.id"
+              :class="{ 'is-active': item.id === store.activeHotMaterialId }"
+              @click="store.selectHotMaterial(item.id)"
+            >
+              <div>
+                <span>{{ materialCategoryLabel(item.category) }} · {{ pillarLabel(item.pillar) }} · {{ materialStatusLabel(item.status) }}</span>
+                <strong>{{ item.title }}</strong>
+                <p>{{ item.source || item.rawText || '暂无来源说明' }}</p>
+              </div>
+              <em>{{ materialValueLabel(item.valueScore) }}</em>
+            </article>
+          </div>
+        </div>
+
+        <div class="hotspot-ai-card">
+          <div class="hotspot-ai-card__head">
+            <div>
+              <strong>真实热点抓取 / AI 推荐</strong>
+              <span>公众号抓取使用现有后端登录会话；AI 推荐使用当前素材库、周排期、栏目缺口和复盘数据</span>
+            </div>
+            <em>{{ wechatSessionReady ? '公众号会话已就绪' : '等待公众号登录' }}</em>
+          </div>
+          <div class="hotspot-ai-grid">
+            <section>
+              <label>
+                <span class="field-label">公众号/关键词</span>
+                <input v-model="crawlerKeyword" type="text" class="glass-input" placeholder="例如：AI前线、期货日报、36氪 AI" @keydown.enter.prevent="runHotspotCrawler" />
+              </label>
+              <div class="hotspot-crawler-row">
+                <label>
+                  <span>文章数</span>
+                  <select v-model="crawlerArticleLimit" class="glass-input">
+                    <option :value="3">3</option>
+                    <option :value="5">5</option>
+                    <option :value="10">10</option>
+                  </select>
+                </label>
+                <label class="hotspot-crawler-toggle">
+                  <input v-model="crawlerIncludeContent" type="checkbox" />
+                  <span>同步正文</span>
+                </label>
+                <button class="btn-secondary text-xs" type="button" :disabled="!canRunCrawler" @click="runHotspotCrawler">{{ crawlButtonText }}</button>
+              </div>
+              <p v-if="crawlerError" class="hotspot-crawler-error">{{ crawlerError }}</p>
+              <div v-if="crawlerArticles.length" class="hotspot-crawler-results">
+                <article v-for="article in crawlerArticles.slice(0, 3)" :key="article.url || article.title">
+                  <strong>{{ article.title }}</strong>
+                  <span>{{ article.digest || article.url || '已抓取文章' }}</span>
+                </article>
+                <button type="button" @click="importCrawlerArticles">抓取结果入库</button>
+              </div>
+            </section>
+            <section class="hotspot-ai-prompt">
+              <strong>AI 推荐上下文</strong>
+              <p>把素材库高价值条目、栏目缺口、本周排期和复盘二次选题一起发送给 AI 助手，适合做“今天写什么”。</p>
+              <div class="hotspot-ai-actions">
+                <button type="button" @click="runHotspotAiRecommendation">打开 AI 推荐</button>
+                <button type="button" @click="copyHotspotAiPrompt">复制提示词</button>
+              </div>
+            </section>
+          </div>
+        </div>
+
         <div class="creator-flow-grid">
           <section class="creator-flow-panel">
             <div class="creator-flow-panel__title">
               <strong>热点素材箱</strong>
-              <span>链接、新闻摘要、朋友圈灵感都可以先丢进来</span>
+              <span>手动补充真实来源，也可以接上方公众号抓取结果</span>
             </div>
             <label>
               <span class="field-label">素材标题</span>
@@ -108,6 +188,26 @@
               <span class="field-label">素材正文</span>
               <textarea v-model="hotMaterialText" class="glass-input resize-none h-24" placeholder="粘贴热点内容、项目说明、评论区观点或你自己的判断。" />
             </label>
+            <div class="material-structure-row">
+              <label>
+                <span class="field-label">来源类型</span>
+                <select v-model="hotMaterialCategory" class="glass-input">
+                  <option v-for="category in store.materialCategories" :key="category.key" :value="category.key">{{ category.label }}</option>
+                </select>
+              </label>
+              <label>
+                <span class="field-label">内容支柱</span>
+                <select v-model="hotMaterialPillar" class="glass-input">
+                  <option v-for="pillar in store.contentPillars" :key="pillar.key" :value="pillar.key">{{ pillar.label }}</option>
+                </select>
+              </label>
+              <label>
+                <span class="field-label">值得写</span>
+                <select v-model="hotMaterialValueScore" class="glass-input">
+                  <option v-for="level in store.materialValueLevels" :key="level.value" :value="level.value">{{ level.label }}</option>
+                </select>
+              </label>
+            </div>
             <div class="creator-flow-actions">
               <button class="btn-secondary text-xs" type="button" @click="addHotMaterial">加入素材箱</button>
               <button class="btn-ghost-sm" type="button" :disabled="!store.activeHotMaterial" @click="applyActiveMaterial">生成 Brief</button>
@@ -121,7 +221,7 @@
               >
                 <div>
                   <strong>{{ item.title }}</strong>
-                  <span>{{ item.source || formatTime(item.createdAt) }}</span>
+                  <span>{{ materialCategoryLabel(item.category) }} · {{ pillarLabel(item.pillar) }} · {{ item.source || formatTime(item.createdAt) }}</span>
                 </div>
                 <button type="button" @click.stop="store.removeHotMaterial(item.id)">移除</button>
               </article>
@@ -195,10 +295,29 @@
         <div class="publish-schedule-card">
           <div class="publish-schedule-card__head">
             <div>
-              <strong>发布排期</strong>
-              <span>把平台稿先排进队列，再人工复制到对应平台发布</span>
+              <strong>发布排期周视图</strong>
+              <span>一眼看本周哪天发、哪个平台发、是否已经质检，不再靠任务卡盯进度</span>
             </div>
             <em>{{ store.publishSchedule.length }} 个内容</em>
+          </div>
+          <div class="publish-week-grid">
+            <article v-for="day in weekScheduleView" :key="day.key" :class="{ 'is-today': day.isToday, 'is-empty': !day.items.length }">
+              <header>
+                <span>{{ formatWeekDay(day) }}</span>
+                <strong>{{ day.items.length }}</strong>
+              </header>
+              <div v-if="day.items.length" class="publish-week-items">
+                <div
+                  v-for="item in day.items.slice(0, 3)"
+                  :key="item.id"
+                  :class="{ 'is-published': item.status === 'published' }"
+                >
+                  <span>{{ item.platform }}</span>
+                  <strong>{{ item.title }}</strong>
+                </div>
+              </div>
+              <p v-else>留白</p>
+            </article>
           </div>
           <div v-if="publishSchedulePreview.length" class="publish-schedule-list">
             <article
@@ -299,6 +418,7 @@
                 <button type="button" @click="copyScheduleItem(item)">复制</button>
                 <button type="button" @click="copyPublishPackage(item)">复制发布包</button>
                 <button type="button" @click="copyReviewBrief(item)">复制复盘</button>
+                <button type="button" @click="createSecondTopic({ scheduleId: item.id }, true)">二次选题</button>
                 <button type="button" @click="backflowScheduleItem(item)">回流素材</button>
                 <button type="button" @click="backflowScheduleItem(item, true)">生成复用 Brief</button>
                 <button
@@ -317,6 +437,29 @@
             title="还没有发布排期"
             description="先拆成多平台文案，再把合适版本加入排期。"
           />
+        </div>
+
+        <div v-if="secondTopicPreview.length" class="second-topic-card">
+          <div class="second-topic-card__head">
+            <div>
+              <strong>复盘自动生成二次选题</strong>
+              <span>根据已发布内容的表现分、复用判断和复盘备注，自动生成下一轮选题素材</span>
+            </div>
+            <em>{{ secondTopicPreview.length }} 条候选</em>
+          </div>
+          <div class="second-topic-list">
+            <article v-for="candidate in secondTopicPreview" :key="candidate.id">
+              <div>
+                <span>{{ candidate.platform }} · {{ pillarLabel(candidate.pillar) }} · {{ candidate.reviewScore }}/100</span>
+                <strong>{{ candidate.title }}</strong>
+                <p>{{ candidate.reason }}</p>
+              </div>
+              <div class="second-topic-actions">
+                <button type="button" @click="createSecondTopic(candidate)">加入素材</button>
+                <button type="button" @click="createSecondTopic(candidate, true)">生成 Brief</button>
+              </div>
+            </article>
+          </div>
         </div>
       </GlassCard>
 
@@ -839,6 +982,7 @@ import StatusBadge from './ui/StatusBadge.vue'
 import WechatSessionPanel from './WechatSessionPanel.vue'
 import { useAppStore } from '../stores/app.js'
 import { findStrategyPreset } from '../services/aiStrategies.js'
+import { authorizedFetch } from '../services/http.js'
 
 const store = useAppStore()
 onMounted(() => {
@@ -855,6 +999,15 @@ const batchThemesText = ref('')
 const hotMaterialTitle = ref('')
 const hotMaterialSource = ref('')
 const hotMaterialText = ref('')
+const hotMaterialCategory = ref('hotspot')
+const hotMaterialPillar = ref('market-hotspot')
+const hotMaterialValueScore = ref(3)
+const crawlerKeyword = ref('')
+const crawlerArticleLimit = ref(5)
+const crawlerIncludeContent = ref(false)
+const crawlerLoading = ref(false)
+const crawlerResult = ref(null)
+const crawlerError = ref('')
 const composeMessage = ref('')
 const composeError = ref(false)
 const coverBusy = ref(false)
@@ -868,6 +1021,30 @@ const followupError = ref(false)
 const statusMap = { pending: '待处理', running: '进行中', done: '已完成', failed: '失败' }
 const nextActionList = computed(() => store.creatorNextActions)
 const recentActionLogs = computed(() => store.creatorActionLogs.slice(0, 5))
+const materialLibrarySummary = computed(() => store.materialLibrarySummary)
+const structuredMaterialPreview = computed(() => store.structuredHotMaterials.slice(0, 8))
+const weekScheduleView = computed(() => store.publishScheduleWeekView)
+const secondTopicPreview = computed(() => store.reviewSecondTopicCandidates.slice(0, 4))
+const crawlerArticles = computed(() => crawlerResult.value?.articles ?? [])
+const crawlerAccounts = computed(() => crawlerResult.value?.accounts ?? [])
+const crawlerSelectedAccount = computed(() => crawlerResult.value?.selectedAccount ?? null)
+const activeWechatLoginTask = computed(() => {
+  const task = store.activeTask
+  return ['login', 'wechat-login'].includes(task?.kind) && task?.status === 'running' ? task : null
+})
+const wechatSessionReady = computed(() => store.sessionStatus === '已就绪' && !activeWechatLoginTask.value)
+const canRunCrawler = computed(() =>
+  Boolean(crawlerKeyword.value.trim()) &&
+  !crawlerLoading.value &&
+  !store.isRunning &&
+  wechatSessionReady.value
+)
+const crawlButtonText = computed(() => {
+  if (activeWechatLoginTask.value) return '等待扫码'
+  if (store.isRunning) return '任务运行中'
+  if (crawlerLoading.value) return '抓取中...'
+  return '抓取热点'
+})
 const visualAspectOptions = [
   { value: '9:16', label: '9:16 公众号封面' },
   { value: '1:1', label: '1:1 社交卡片' },
@@ -1016,6 +1193,22 @@ const briefChecklist = computed(() => [
 
 function pillarLabel(key) {
   return store.contentPillars.find(item => item.key === key)?.label || '市场热点'
+}
+
+function materialCategoryLabel(key) {
+  return store.materialCategories.find(item => item.key === key)?.label || '热点线索'
+}
+
+function materialStatusLabel(key) {
+  return store.materialStatusOptions.find(item => item.key === key)?.label || '待筛选'
+}
+
+function materialValueLabel(value) {
+  return store.materialValueLevels.find(item => item.value === Number(value))?.label || '可成稿'
+}
+
+function formatWeekDay(day) {
+  return `${day.label} ${day.day}日`
 }
 
 const packageContentTypeLabel = computed(() => {
@@ -1766,6 +1959,9 @@ function addHotMaterial() {
     title,
     source: hotMaterialSource.value,
     rawText,
+    category: hotMaterialCategory.value,
+    pillar: hotMaterialPillar.value,
+    valueScore: hotMaterialValueScore.value,
   })
   if (!material) {
     composeMessage.value = '请先粘贴素材内容或标题'
@@ -1776,6 +1972,84 @@ function addHotMaterial() {
   hotMaterialSource.value = ''
   hotMaterialText.value = ''
   composeMessage.value = '热点素材已加入素材箱'
+  composeError.value = false
+}
+
+async function runHotspotCrawler() {
+  const keyword = crawlerKeyword.value.trim()
+  if (!keyword) {
+    composeMessage.value = '请先输入公众号名称或关键词'
+    composeError.value = true
+    return
+  }
+  if (!wechatSessionReady.value) {
+    composeMessage.value = '请先完成公众号登录，再抓取真实热点来源'
+    composeError.value = true
+    return
+  }
+
+  crawlerLoading.value = true
+  crawlerError.value = ''
+  try {
+    const res = await authorizedFetch('/api/v1/wechat/crawl', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        keyword,
+        accountLimit: 4,
+        articleLimit: crawlerArticleLimit.value,
+        includeContent: crawlerIncludeContent.value,
+      }),
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok || json.ok === false) {
+      throw new Error(json.error || `HTTP ${res.status}`)
+    }
+    crawlerResult.value = json.data || null
+    composeMessage.value = crawlerArticles.value.length
+      ? `已抓取 ${crawlerArticles.value.length} 篇文章，可一键入库`
+      : crawlerAccounts.value.length
+        ? '已找到匹配账号，但暂未抓到文章'
+        : '没有检索到匹配公众号'
+    composeError.value = false
+  } catch (error) {
+    crawlerError.value = error.message || String(error)
+    composeMessage.value = `热点抓取失败：${crawlerError.value}`
+    composeError.value = true
+  } finally {
+    crawlerLoading.value = false
+    await store.fetchState()
+  }
+}
+
+function importCrawlerArticles() {
+  const imported = store.addWechatArticlesToMaterials(crawlerArticles.value, crawlerSelectedAccount.value)
+  composeMessage.value = imported.length
+    ? `已入库 ${imported.length} 条公众号热点素材`
+    : '没有新增素材，可能已经入库过'
+  composeError.value = imported.length === 0
+}
+
+async function copyHotspotAiPrompt() {
+  try {
+    await navigator.clipboard.writeText(store.hotspotAiRecommendationPrompt)
+    composeMessage.value = '已复制热点/AI 推荐提示词'
+    composeError.value = false
+  } catch {
+    composeMessage.value = '复制 AI 推荐提示词失败，请手动选中文本'
+    composeError.value = true
+  }
+}
+
+function runHotspotAiRecommendation() {
+  if (typeof window === 'undefined') return
+  window.dispatchEvent(new CustomEvent('copilot:feed-strategy', {
+    detail: {
+      strategyId: 'creator-ai-trend-frame',
+      contextText: store.hotspotAiRecommendationPrompt,
+    },
+  }))
+  composeMessage.value = '已把素材库、排期和复盘数据发送给 AI 助手'
   composeError.value = false
 }
 
@@ -2066,6 +2340,23 @@ function backflowScheduleItem(item, applyToCompose = false) {
     scrollToComposeStudio()
   } else {
     composeMessage.value = '已回流到热点素材箱'
+  }
+  composeError.value = false
+}
+
+function createSecondTopic(candidate, applyToCompose = false) {
+  const material = store.createSecondTopicFromReview(candidate?.scheduleId, { applyToCompose })
+  if (!material) {
+    composeMessage.value = '生成二次选题失败，请先补充发布复盘数据'
+    composeError.value = true
+    return
+  }
+  if (applyToCompose) {
+    selectContentType(contentTypes.find(type => type.id === 'hot-commentary'))
+    scrollToComposeStudio()
+    composeMessage.value = `已生成二次选题 Brief：${material.title}`
+  } else {
+    composeMessage.value = `已加入二次选题素材：${material.title}`
   }
   composeError.value = false
 }
@@ -2457,6 +2748,405 @@ function isRunSuccess(run) {
   display: grid;
   grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
   gap: 14px;
+}
+
+.material-library-card,
+.hotspot-ai-card,
+.second-topic-card {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 16px;
+  padding: 18px;
+  border: 1px solid rgba(20, 184, 166, 0.18);
+  border-radius: 24px;
+  background:
+    radial-gradient(circle at 8% 0%, rgba(20, 184, 166, 0.14), transparent 34%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.9), rgba(240, 253, 250, 0.78));
+}
+
+.hotspot-ai-card {
+  border-color: rgba(245, 158, 11, 0.2);
+  background:
+    radial-gradient(circle at 9% 0%, rgba(245, 158, 11, 0.18), transparent 34%),
+    radial-gradient(circle at 100% 14%, rgba(6, 182, 212, 0.14), transparent 30%),
+    linear-gradient(135deg, rgba(255, 251, 235, 0.92), rgba(236, 254, 255, 0.76));
+}
+
+.second-topic-card {
+  margin-top: 14px;
+  margin-bottom: 0;
+  border-color: rgba(245, 158, 11, 0.2);
+  background:
+    radial-gradient(circle at 12% 0%, rgba(245, 158, 11, 0.16), transparent 32%),
+    linear-gradient(135deg, rgba(255, 247, 237, 0.9), rgba(255, 255, 255, 0.82));
+}
+
+.material-library-card__head,
+.hotspot-ai-card__head,
+.second-topic-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.material-library-card__head strong,
+.hotspot-ai-card__head strong,
+.second-topic-card__head strong {
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 950;
+}
+
+.material-library-card__head span,
+.hotspot-ai-card__head span,
+.second-topic-card__head span {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.45;
+}
+
+.material-library-card__head em,
+.hotspot-ai-card__head em,
+.second-topic-card__head em {
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+  color: #0f766e;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 950;
+}
+
+.material-library-stats {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.material-library-stats article {
+  padding: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.76);
+}
+
+.material-library-stats article.is-empty {
+  opacity: 0.58;
+}
+
+.material-library-stats span {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.material-library-stats strong {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-primary);
+  font-size: 20px;
+  font-weight: 950;
+}
+
+.structured-material-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.structured-material-list article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.78);
+  cursor: pointer;
+}
+
+.structured-material-list article.is-active {
+  border-color: rgba(20, 184, 166, 0.36);
+  background: rgba(240, 253, 250, 0.88);
+}
+
+.structured-material-list span,
+.second-topic-list span {
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 950;
+}
+
+.structured-material-list strong,
+.second-topic-list strong {
+  display: block;
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 950;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.structured-material-list p,
+.second-topic-list p {
+  display: -webkit-box;
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.structured-material-list em {
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: rgba(255, 247, 237, 0.9);
+  color: #b45309;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 950;
+}
+
+.hotspot-ai-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  gap: 12px;
+}
+
+.hotspot-ai-grid section {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.76);
+}
+
+.hotspot-crawler-row {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.hotspot-crawler-row label {
+  display: grid;
+  gap: 5px;
+}
+
+.hotspot-crawler-row label span,
+.hotspot-crawler-toggle span {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.hotspot-crawler-toggle {
+  display: flex !important;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid rgba(20, 184, 166, 0.14);
+  border-radius: 14px;
+  background: rgba(240, 253, 250, 0.66);
+}
+
+.hotspot-crawler-toggle input {
+  accent-color: #0f766e;
+}
+
+.hotspot-crawler-error {
+  color: #be123c;
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.hotspot-crawler-results,
+.second-topic-list {
+  display: grid;
+  gap: 8px;
+}
+
+.hotspot-crawler-results article,
+.second-topic-list article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.hotspot-crawler-results strong {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 950;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hotspot-crawler-results span {
+  display: block;
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hotspot-crawler-results button,
+.hotspot-ai-actions button,
+.second-topic-actions button {
+  width: max-content;
+  padding: 7px 11px;
+  border: 1px solid rgba(20, 184, 166, 0.22);
+  border-radius: 999px;
+  background: rgba(240, 253, 250, 0.92);
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 950;
+}
+
+.hotspot-ai-prompt strong {
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 950;
+}
+
+.hotspot-ai-prompt p {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.55;
+}
+
+.hotspot-ai-actions,
+.second-topic-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.hotspot-ai-actions button:first-child,
+.second-topic-actions button:last-child {
+  border-color: transparent;
+  background: linear-gradient(135deg, #14b8a6, #f59e0b);
+  color: #fff;
+  box-shadow: 0 12px 24px rgba(20, 184, 166, 0.14);
+}
+
+.material-structure-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.publish-week-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.publish-week-grid article {
+  display: grid;
+  gap: 8px;
+  min-height: 132px;
+  padding: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.publish-week-grid article.is-today {
+  border-color: rgba(245, 158, 11, 0.36);
+  background: rgba(255, 247, 237, 0.86);
+}
+
+.publish-week-grid article.is-empty {
+  opacity: 0.72;
+}
+
+.publish-week-grid header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.publish-week-grid header span {
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 950;
+}
+
+.publish-week-grid header strong {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: rgba(20, 184, 166, 0.12);
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 950;
+}
+
+.publish-week-grid p {
+  align-self: center;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-weight: 850;
+  text-align: center;
+}
+
+.publish-week-items {
+  display: grid;
+  gap: 6px;
+}
+
+.publish-week-items div {
+  padding: 7px;
+  border: 1px solid rgba(20, 184, 166, 0.12);
+  border-radius: 12px;
+  background: rgba(240, 253, 250, 0.62);
+}
+
+.publish-week-items div.is-published {
+  border-color: rgba(16, 185, 129, 0.2);
+  background: rgba(236, 253, 245, 0.88);
+}
+
+.publish-week-items span {
+  color: #0f766e;
+  font-size: 10px;
+  font-weight: 950;
+}
+
+.publish-week-items strong {
+  display: -webkit-box;
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 950;
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .creator-flow-panel {
@@ -3399,8 +4089,14 @@ function isRunSuccess(run) {
   .research-options-grid,
   .creator-enhancer__grid,
   .creator-flow-grid,
-  .platform-draft-grid {
+  .platform-draft-grid,
+  .structured-material-list,
+  .hotspot-ai-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .material-library-stats,
+  .publish-week-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   /* 侧栏内的 GlassCard 横排展示 */
   .pipeline__sidebar > *,
@@ -3436,7 +4132,12 @@ function isRunSuccess(run) {
   .creator-enhancer__grid,
   .creator-flow-grid,
   .creator-brief-checklist,
-  .platform-draft-grid {
+  .platform-draft-grid,
+  .material-library-stats,
+  .structured-material-list,
+  .hotspot-ai-grid,
+  .material-structure-row,
+  .publish-week-grid {
     grid-template-columns: 1fr;
   }
   .creator-flow-card__head {
@@ -3445,7 +4146,10 @@ function isRunSuccess(run) {
   .visual-actions-row,
   .visual-channel-list article,
   .followup-product-list article,
-  .publish-schedule-list article {
+  .publish-schedule-list article,
+  .hotspot-crawler-row,
+  .hotspot-crawler-results article,
+  .second-topic-list article {
     grid-template-columns: 1fr;
   }
   .creator-enhancer__head {
