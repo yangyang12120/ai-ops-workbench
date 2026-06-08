@@ -14,7 +14,7 @@ const pageTitle = computed(() => {
   if (ws.activeScene === 'operation' && ws.activePage === 'doc-editor') return '个人文档库'
   return '个人库'
 })
-const pageKicker = computed(() => (ws.activeScene === 'operation' && ws.activePage === 'training-vault' ? 'Archive Library' : 'My Files'))
+const pageKicker = computed(() => (ws.activeScene === 'operation' && ws.activePage === 'training-vault' ? '资料归档中台' : 'My Files'))
 const isArchiveLibrary = computed(() => ws.activeScene === 'operation' && ws.activePage === 'training-vault')
 
 const archiveModuleOptions = [
@@ -72,6 +72,50 @@ const documentRefineLoading = ref(false)
 const documentRefineResult = ref(null)
 
 const selectedRefineFile = computed(() => ws.selectedFiles?.[0] || null)
+
+function archiveModuleLabel(value) {
+  return archiveModuleOptions.find((item) => item.value === value)?.label || value || '通用档案'
+}
+
+const archiveStats = computed(() => {
+  const moduleCount = Object.keys(ws.fileModuleStats || {}).length
+  const tagCount = Object.keys(ws.fileTagStats || {}).length
+  const summarizedCount = ws.files.filter((file) => file.archiveSummary).length
+  return [
+    { label: '档案总量', value: ws.files.length, hint: `${moduleCount || 0} 个模块` },
+    { label: '当前列表', value: ws.filteredFiles.length, hint: ws.fileSearchQuery ? '已按关键词筛选' : `${tagCount || 0} 个标签` },
+    { label: '已生成摘要', value: summarizedCount, hint: summarizedCount ? '可直接用于 SOP' : '待补 AI 摘要' },
+    { label: '已选文件', value: ws.selectedCount, hint: selectedRefineFile.value ? '可生成三版本' : '待选择文件' },
+  ]
+})
+
+const archiveFlowSteps = computed(() => [
+  {
+    label: '归档信息',
+    value: archiveModuleLabel(archiveMetadata.value.module),
+    desc: archiveMetadata.value.tags ? '标签已填写' : '上传前补标签',
+    tone: 'mint',
+  },
+  {
+    label: '索引检索',
+    value: archiveSearchResults.value.length ? `${archiveSearchResults.value.length} 条` : '待搜索',
+    desc: `索引 ${formatArchiveTime(archiveIndexUpdatedAt.value)}`,
+    tone: 'blue',
+  },
+  {
+    label: 'AI 精炼',
+    value: selectedRefineFile.value ? '已选文件' : '待选择',
+    desc: documentRefineResult.value?.variants ? '三版本已生成' : '精简 / 执行 / 汇报',
+    tone: 'gold',
+  },
+])
+
+const archiveActiveFilters = computed(() => [
+  ws.fileSearchQuery ? { label: '关键词', value: ws.fileSearchQuery } : null,
+  ws.fileModuleFilter ? { label: '模块', value: archiveModuleLabel(ws.fileModuleFilter) } : null,
+  ws.fileTagFilter ? { label: '标签', value: ws.fileTagFilter } : null,
+  ws.fileTypeFilter ? { label: '类型', value: ws.fileTypeFilter } : null,
+].filter(Boolean))
 
 function applyTrainingArchiveCategory(category) {
   archiveMetadata.value.module = category.module || 'training'
@@ -297,14 +341,15 @@ watch(
 </script>
 
 <template>
-  <div class="files-view anim-fade-up">
-    <GlassCard class="!p-6 card-accent-top card-accent-info">
-      <div class="flex items-center justify-between mb-4">
+  <div class="files-view anim-fade-up" :class="{ 'files-view--archive': isArchiveLibrary }">
+    <GlassCard class="!p-6 card-accent-top card-accent-info files-shell" :hover-lift="!isArchiveLibrary">
+      <div class="files-hero">
         <div>
           <p class="kicker">{{ pageKicker }}</p>
           <h2 class="section-title">{{ pageTitle }}</h2>
+          <p v-if="isArchiveLibrary" class="files-hero__desc">把客户、产品、监测、培训和 SOP 资料沉淀成可检索、可摘要、可复用的公关运营知识底座。</p>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="files-hero__actions flex items-center gap-2">
           <span
             v-if="ws.hasSelection"
             class="meta-pill files-selected-pill"
@@ -397,10 +442,26 @@ watch(
         </div>
       </div>
 
+      <section v-if="isArchiveLibrary" class="archive-command-strip" aria-label="档案库概览">
+        <article v-for="item in archiveStats" :key="item.label" class="archive-command-stat">
+          <span>{{ item.label }}</span>
+          <strong>{{ item.value }}</strong>
+          <small>{{ item.hint }}</small>
+        </article>
+      </section>
+
+      <section v-if="isArchiveLibrary" class="archive-flow-strip" aria-label="档案处理流程">
+        <article v-for="step in archiveFlowSteps" :key="step.label" class="archive-flow-step" :class="`tone-${step.tone}`">
+          <span>{{ step.label }}</span>
+          <strong>{{ step.value }}</strong>
+          <small>{{ step.desc }}</small>
+        </article>
+      </section>
+
       <section v-if="isArchiveLibrary" class="archive-toolbar">
         <div class="archive-toolbar__metadata">
           <div>
-            <p class="archive-toolbar__eyebrow">Upload Metadata</p>
+            <p class="archive-toolbar__eyebrow">步骤 1</p>
             <h3>上传前先归档</h3>
             <p>给新资料补模块、标签和关联对象，后续搜索和 AI 摘要才不会散。</p>
           </div>
@@ -432,7 +493,7 @@ watch(
           </label>
           <div class="archive-training-categories">
             <div class="archive-training-categories__head">
-              <p class="archive-toolbar__eyebrow">Training Taxonomy</p>
+              <p class="archive-toolbar__eyebrow">快捷分类</p>
               <strong>培训资料分类</strong>
             </div>
             <button
@@ -451,8 +512,9 @@ watch(
         <div class="archive-toolbar__search">
           <div class="archive-toolbar__search-head">
             <div>
-              <p class="archive-toolbar__eyebrow">Archive Search</p>
+              <p class="archive-toolbar__eyebrow">步骤 2</p>
               <h3>跨文档搜索</h3>
+              <p>按客户、产品、问题和关键词查历史资料，先找再复用。</p>
             </div>
             <button class="btn-ghost-sm" :disabled="archiveIndexLoading" @click="rebuildArchiveIndex()">
               {{ archiveIndexLoading ? '索引中...' : '重建索引' }}
@@ -492,7 +554,7 @@ watch(
         <div class="archive-toolbar__refine">
           <div class="archive-toolbar__search-head">
             <div>
-              <p class="archive-toolbar__eyebrow">Document Refine</p>
+              <p class="archive-toolbar__eyebrow">步骤 3</p>
               <h3>单文档三版本</h3>
               <p>选择一个档案文件，生成精简版、执行版和汇报版，结果会留存，刷新后可复用。</p>
             </div>
@@ -579,6 +641,11 @@ watch(
           <option v-for="(_, tag) in ws.fileTagStats" :key="tag" :value="tag">{{ tag }}</option>
         </select>
         <button class="btn-ghost-sm" @click="ws.clearFileFilters()">清空筛选</button>
+        <div v-if="archiveActiveFilters.length" class="archive-active-filters">
+          <span v-for="filter in archiveActiveFilters" :key="`${filter.label}-${filter.value}`">
+            {{ filter.label }}：{{ filter.value }}
+          </span>
+        </div>
       </section>
 
       <FileListPanel @preview="openFilePreview" @view="openFileViewer" @summarize="summarizeArchiveFile" />
@@ -630,9 +697,142 @@ watch(
   max-width: 1180px;
 }
 
+.files-view--archive {
+  --archive-mint: #0f9f6e;
+  --archive-line: rgba(15, 23, 42, 0.08);
+  --archive-soft-line: rgba(14, 203, 129, 0.14);
+  --archive-surface: rgba(255, 255, 255, 0.94);
+  max-width: 1360px;
+}
+
+.files-view--archive :deep(.files-shell) {
+  border-color: rgba(14, 203, 129, 0.16);
+  border-radius: 20px;
+  background:
+    radial-gradient(circle at 92% 4%, rgba(14, 203, 129, 0.12), transparent 26%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(247, 254, 251, 0.94));
+  box-shadow: 0 16px 38px rgba(15, 23, 42, 0.06);
+}
+
+.files-hero {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.files-hero__desc {
+  max-width: 680px;
+  margin-top: 8px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.files-hero__actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.archive-command-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.archive-command-stat,
+.archive-flow-step {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--archive-line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+.archive-command-stat {
+  display: grid;
+  gap: 3px;
+  min-height: 82px;
+  padding: 13px 14px;
+  animation: archivePanelRise 0.36s ease both;
+}
+
+.archive-command-stat span,
+.archive-flow-step span {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.archive-command-stat strong {
+  color: var(--text-primary);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.archive-command-stat small,
+.archive-flow-step small {
+  color: var(--text-tertiary, #8a94a6);
+  font-size: 12px;
+}
+
+.archive-flow-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.archive-flow-step {
+  display: grid;
+  grid-template-columns: minmax(0, 0.42fr) minmax(0, 0.58fr);
+  grid-template-areas:
+    "label value"
+    "desc value";
+  align-items: center;
+  gap: 2px 12px;
+  min-height: 70px;
+  padding: 12px 14px 12px 16px;
+}
+
+.archive-flow-step::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: var(--flow-color, var(--archive-mint));
+}
+
+.archive-flow-step span {
+  grid-area: label;
+}
+
+.archive-flow-step strong {
+  grid-area: value;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.archive-flow-step small {
+  grid-area: desc;
+}
+
+.archive-flow-step.tone-mint { --flow-color: #0f9f6e; }
+.archive-flow-step.tone-blue { --flow-color: #3b82f6; }
+.archive-flow-step.tone-gold { --flow-color: #f59e0b; }
+
 .archive-toolbar {
   display: grid;
-  grid-template-columns: minmax(260px, 0.95fr) minmax(300px, 0.85fr) minmax(320px, 1.1fr);
+  grid-template-columns: minmax(300px, 0.95fr) minmax(320px, 0.9fr) minmax(340px, 1.05fr);
   gap: 16px;
   margin-bottom: 18px;
 }
@@ -641,11 +841,12 @@ watch(
 .archive-toolbar__search,
 .archive-toolbar__refine,
 .archive-filter-bar {
-  border: 1px solid var(--border-subtle);
-  background: rgba(var(--bg-panel-rgb, 255, 255, 255), 0.72);
-  border-radius: 20px;
+  border: 1px solid var(--archive-line, var(--border-subtle));
+  background: rgba(var(--bg-panel-rgb, 255, 255, 255), 0.82);
+  border-radius: 16px;
   padding: 16px;
-  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.045);
+  animation: archivePanelRise 0.4s ease both;
 }
 
 .archive-toolbar__metadata h3,
@@ -653,7 +854,7 @@ watch(
 .archive-toolbar__refine h3 {
   margin: 2px 0 4px;
   color: var(--text-primary);
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 700;
 }
 
@@ -723,11 +924,10 @@ body.scene-operation .archive-refine-current__dot {
 }
 
 .archive-toolbar__eyebrow {
-  color: var(--brand) !important;
+  color: var(--archive-mint, var(--brand)) !important;
   font-size: 11px !important;
   font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 .archive-toolbar__grid {
@@ -769,11 +969,10 @@ body.scene-operation .archive-refine-current__dot {
   gap: 3px;
   padding: 10px 12px;
   border: 1px solid rgba(14, 203, 129, 0.14);
-  border-radius: 14px;
-  background:
-    radial-gradient(circle at 0% 0%, rgba(14, 203, 129, 0.12), transparent 36%),
-    rgba(255, 255, 255, 0.7);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.72);
   cursor: pointer;
+  font: inherit;
   text-align: left;
   transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
 }
@@ -787,7 +986,7 @@ body.scene-operation .archive-refine-current__dot {
 .archive-training-chip span {
   color: #047857;
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .archive-training-chip small {
@@ -814,7 +1013,7 @@ body.scene-operation .archive-refine-current__dot {
   width: 100%;
   min-height: 38px;
   border: 1px solid var(--border-subtle);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--bg-input);
   color: var(--text-primary);
   padding: 8px 11px;
@@ -857,7 +1056,7 @@ body.scene-operation .archive-refine-current__dot {
   display: grid;
   gap: 10px;
   margin-top: 12px;
-  max-height: 260px;
+  max-height: 300px;
   overflow: auto;
   padding-right: 4px;
 }
@@ -869,8 +1068,15 @@ body.scene-operation .archive-refine-current__dot {
   align-items: start;
   border: 1px solid var(--border-subtle);
   background: rgba(var(--bg-panel-rgb, 255, 255, 255), 0.78);
-  border-radius: 16px;
+  border-radius: 14px;
   padding: 12px;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+}
+
+.archive-result-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(14, 203, 129, 0.22);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.06);
 }
 
 .archive-result-card__title {
@@ -915,6 +1121,7 @@ body.scene-operation .archive-refine-current__dot {
   border-radius: 10px;
   color: var(--text-primary);
   background: rgba(var(--bg-panel-rgb, 255, 255, 255), 0.72);
+  font: inherit;
   font-size: 12px;
   font-weight: 700;
 }
@@ -939,7 +1146,7 @@ body.scene-operation .archive-refine-current__dot {
   gap: 8px;
   padding: 12px;
   border: 1px solid var(--border-subtle);
-  border-radius: 16px;
+  border-radius: 14px;
   background: var(--surface-1, rgba(var(--bg-panel-rgb, 255, 255, 255), 0.82));
 }
 
@@ -953,8 +1160,8 @@ body.scene-operation .archive-refine-current__dot {
 .document-refine-card span {
   color: var(--brand);
   font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
+  font-weight: 700;
+  letter-spacing: 0;
 }
 
 .document-refine-card button {
@@ -963,8 +1170,9 @@ body.scene-operation .archive-refine-current__dot {
   border-radius: 999px;
   color: var(--brand);
   background: var(--brand-glow);
+  font: inherit;
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .document-refine-card h4 {
@@ -1007,10 +1215,111 @@ body.scene-operation .archive-refine-current__dot {
   margin-bottom: 14px;
 }
 
+.archive-active-filters {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.archive-active-filters span {
+  padding: 4px 9px;
+  border: 1px solid rgba(14, 203, 129, 0.18);
+  border-radius: 999px;
+  background: rgba(14, 203, 129, 0.08);
+  color: #047857;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.files-view--archive :deep(.file-list-panel) {
+  padding-top: 2px;
+}
+
+.files-view--archive :deep(.file-filter-tag) {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--text-secondary);
+  font-weight: 700;
+}
+
+.files-view--archive :deep(.file-filter-tag:hover),
+.files-view--archive :deep(.file-filter-tag--active) {
+  color: #047857;
+  border-color: rgba(14, 203, 129, 0.24);
+  background: rgba(14, 203, 129, 0.09);
+}
+
+.files-view--archive :deep(.file-row) {
+  align-items: flex-start;
+  min-height: 104px;
+  padding: 12px;
+  border-color: rgba(15, 23, 42, 0.06);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.035);
+}
+
+.files-view--archive :deep(.file-row:hover) {
+  transform: translateY(-1px);
+  border-color: rgba(14, 203, 129, 0.22);
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.files-view--archive :deep(.file-row--selected) {
+  border-color: rgba(14, 203, 129, 0.34);
+  background: linear-gradient(135deg, rgba(14, 203, 129, 0.11), rgba(255, 255, 255, 0.94));
+  box-shadow: inset 3px 0 0 #0f9f6e, 0 10px 24px rgba(14, 203, 129, 0.08);
+}
+
+.files-view--archive :deep(.file-type-icon) {
+  background: rgba(14, 203, 129, 0.08);
+  border-color: rgba(14, 203, 129, 0.16);
+}
+
+.files-view--archive :deep(.file-name) {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.files-view--archive :deep(.file-tags span),
+.files-view--archive :deep(.file-keywords span) {
+  background: rgba(14, 203, 129, 0.08);
+  border-color: rgba(14, 203, 129, 0.18);
+  color: #047857;
+}
+
+.files-view--archive :deep(.file-archive-summary) {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-left: 3px solid rgba(14, 203, 129, 0.34);
+  border-radius: 10px;
+  background: rgba(247, 254, 251, 0.82);
+}
+
+.files-view--archive :deep(.file-summary-btn) {
+  border-color: rgba(14, 203, 129, 0.2);
+  background: rgba(14, 203, 129, 0.08);
+  color: #047857;
+  font-weight: 700;
+}
+
+.archive-training-chip:focus-visible,
+.archive-result-card__actions button:focus-visible,
+.document-refine-card button:focus-visible,
+.archive-input:focus-visible {
+  outline: 3px solid rgba(14, 203, 129, 0.2);
+  outline-offset: 2px;
+}
+
 /* ── 平板端 (768-1023px) ── */
 @media (max-width: 1023px) {
   .files-view {
     max-width: 100%;
+  }
+  .archive-command-strip,
+  .archive-flow-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .archive-toolbar {
     grid-template-columns: 1fr;
@@ -1026,6 +1335,14 @@ body.scene-operation .archive-refine-current__dot {
   .files-view {
     max-width: 100%;
   }
+  .files-hero {
+    flex-direction: column;
+  }
+  .files-hero__actions {
+    justify-content: flex-start;
+  }
+  .archive-command-strip,
+  .archive-flow-strip,
   .archive-toolbar__grid,
   .archive-filter-bar,
   .archive-training-categories {
@@ -1052,6 +1369,35 @@ body.scene-operation .archive-refine-current__dot {
     bottom: 16px;
     right: 16px;
     left: 16px;
+  }
+}
+
+@keyframes archivePanelRise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .archive-command-stat,
+  .archive-toolbar__metadata,
+  .archive-toolbar__search,
+  .archive-toolbar__refine,
+  .archive-filter-bar {
+    animation: none;
+  }
+
+  .archive-training-chip,
+  .archive-result-card,
+  .upload-btn,
+  .files-view--archive :deep(.file-row),
+  .files-view--archive :deep(.file-filter-tag) {
+    transition: none;
   }
 }
 
