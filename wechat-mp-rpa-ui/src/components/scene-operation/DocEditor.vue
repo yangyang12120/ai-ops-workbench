@@ -165,6 +165,89 @@ const activeDocMetaItems = computed(() => {
   }
   return items
 })
+const docWorkspaceStats = computed(() => {
+  const filtered = searchQuery.value.trim() || docSourceFilter.value !== 'all'
+  return [
+    {
+      key: 'library',
+      label: '资料库',
+      value: docsLoading.value ? '读取中' : `${docsSummary.value.total} 份`,
+      hint: `飞书 ${docsSummary.value.feishu} / 本地 ${docsSummary.value.local}`,
+      tone: 'mint',
+    },
+    {
+      key: 'visible',
+      label: '当前列表',
+      value: `${filteredDocs.value.length} 份`,
+      hint: filtered ? '已按条件筛选' : '全部文档可见',
+      tone: 'blue',
+    },
+    {
+      key: 'issues',
+      label: '同步异常',
+      value: docsSummary.value.issues ? `${docsSummary.value.issues} 条` : '无异常',
+      hint: docsSummary.value.issues ? '优先处理异常文档' : '同步状态稳定',
+      tone: docsSummary.value.issues ? 'danger' : 'mint',
+    },
+    {
+      key: 'session',
+      label: '飞书会话',
+      value: feishuSessionTagText.value,
+      hint: feishuSessionPanelText.value,
+      tone: feishuSessionReady.value ? 'mint' : 'amber',
+    },
+  ]
+})
+const activeDocFlowSteps = computed(() => {
+  if (!activeDoc.value) return []
+  const importMethod = activeDocImportSource.value?.method
+  const savedText = saving.value
+    ? '自动保存中'
+    : (activeDoc.value.lastSaved ? `已保存 ${formatTime(activeDoc.value.lastSaved)}` : '等待首次保存')
+  const syncValue = (() => {
+    if (activeDoc.value.source !== 'feishu') return '本地保存'
+    if (activeDocSyncError.value) return '同步异常'
+    if (syncing.value) return '同步中'
+    return lastSyncFromFeishu.value || (activeDoc.value.lastSync ? '已同步' : '待同步')
+  })()
+  const syncHint = (() => {
+    if (activeDoc.value.source !== 'feishu') return '不依赖飞书会话'
+    if (activeDocSyncError.value) return '查看上方异常提示'
+    if (syncing.value) return '正在拉取最新内容'
+    return activeDoc.value.lastSync ? formatTime(activeDoc.value.lastSync) : '可手动同步飞书'
+  })()
+  return [
+    {
+      key: 'source',
+      index: '01',
+      label: '资料来源',
+      value: activeDocSourceText.value,
+      hint: importMethod ? `导入方式 ${importMethod}` : (activeDoc.value.source === 'feishu' ? '共享资料进入工作台' : '本地资料沉淀'),
+      tone: 'mint',
+      state: 'done',
+    },
+    {
+      key: 'sync',
+      index: '02',
+      label: '同步状态',
+      value: syncValue,
+      hint: syncHint,
+      tone: activeDocSyncError.value ? 'danger' : (syncing.value ? 'blue' : 'mint'),
+      state: activeDocSyncError.value ? 'error' : (syncing.value ? 'active' : 'done'),
+    },
+    {
+      key: 'mode',
+      index: '03',
+      label: '处理模式',
+      value: activeDocIsFolderImport.value && !showImportedRawView ? '目录概览' : '正文编辑',
+      hint: activeDocIsFolderImport.value
+        ? (showImportedRawView.value ? '正在查看原始导入正文' : '先核对目录项再展开原文')
+        : savedText,
+      tone: activeDocIsFolderImport.value ? 'amber' : 'blue',
+      state: activeDocIsFolderImport.value ? 'active' : 'done',
+    },
+  ]
+})
 const currentShareUrl = computed(() => feishuDocUrl.value.trim() || undefined)
 const shouldShowFeishuLoginPreview = computed(() => {
   if (feishuLoginStarting.value || feishuLoginTaskMessage.value || feishuLoginImageError.value) return true
@@ -1036,7 +1119,38 @@ onBeforeUnmount(() => {
         @open-wiki="activeToolPanel = 'wiki'"
       />
 
+      <section class="doc-editor__status-strip" aria-label="文档工作台状态">
+        <article
+          v-for="stat in docWorkspaceStats"
+          :key="stat.key"
+          class="doc-editor__status-item"
+          :class="`doc-editor__status-item--${stat.tone}`"
+        >
+          <span class="doc-editor__status-label">{{ stat.label }}</span>
+          <strong class="doc-editor__status-value">{{ stat.value }}</strong>
+          <span class="doc-editor__status-hint" :title="stat.hint">{{ stat.hint }}</span>
+        </article>
+      </section>
+
       <template v-if="activeDoc">
+        <section class="doc-editor__flow-strip" aria-label="当前文档处理流程">
+          <article
+            v-for="step in activeDocFlowSteps"
+            :key="step.key"
+            class="doc-editor__flow-step"
+            :class="[
+              `doc-editor__flow-step--${step.tone}`,
+              `is-${step.state}`,
+            ]"
+          >
+            <span class="doc-editor__flow-index">{{ step.index }}</span>
+            <span class="doc-editor__flow-copy">
+              <span class="doc-editor__flow-label">{{ step.label }}</span>
+              <strong>{{ step.value }}</strong>
+              <small :title="step.hint">{{ step.hint }}</small>
+            </span>
+          </article>
+        </section>
 
         <div v-if="syncFeedback || activeDocSyncError" class="doc-editor__notice-stack">
           <div v-if="syncFeedback" class="doc-editor__sync-feedback">
@@ -1057,10 +1171,11 @@ onBeforeUnmount(() => {
         />
 
         <template v-else>
-        <div class="doc-editor__toolbar">
+        <section class="doc-editor__workspace-surface" aria-label="文档编辑区">
+        <div class="doc-editor__toolbar" aria-label="富文本编辑工具栏">
 
           <!-- 标题 -->
-          <select class="doc-editor__tool-select" @change="e => editor?.chain().focus().toggleHeading({ level: parseInt(e.target.value) || 0 }).run()">
+          <select class="doc-editor__tool-select" aria-label="段落样式" @change="e => editor?.chain().focus().toggleHeading({ level: parseInt(e.target.value) || 0 }).run()">
             <option value="0">正文</option>
             <option value="1">标题 1</option>
             <option value="2">标题 2</option>
@@ -1189,6 +1304,7 @@ onBeforeUnmount(() => {
         <div class="doc-editor__editor-area">
           <EditorContent :editor="editor" class="doc-editor__content" />
         </div>
+        </section>
         </template>
       </template>
     </main>
@@ -1308,7 +1424,235 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  background: #fff;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 100% 0%, rgba(14, 203, 129, 0.08), transparent 28%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(248, 250, 252, 0.98));
+}
+
+.doc-editor__status-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px 20px 0;
+}
+
+.doc-editor__status-item {
+  position: relative;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
+  animation: doc-editor-rise 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.doc-editor__status-item::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: #0f9f6e;
+}
+
+.doc-editor__status-item--blue::before {
+  background: #2563eb;
+}
+
+.doc-editor__status-item--amber::before {
+  background: #d97706;
+}
+
+.doc-editor__status-item--danger::before {
+  background: #dc2626;
+}
+
+.doc-editor__status-label,
+.doc-editor__flow-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: #667085;
+}
+
+.doc-editor__status-value {
+  display: block;
+  margin-top: 5px;
+  font-size: 21px;
+  line-height: 1.2;
+  font-weight: 700;
+  color: #101828;
+}
+
+.doc-editor__status-hint {
+  display: block;
+  min-width: 0;
+  margin-top: 6px;
+  color: #667085;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.doc-editor__flow-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px 20px 0;
+}
+
+.doc-editor__flow-step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 10px 22px rgba(15, 23, 42, 0.035);
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.doc-editor__flow-step:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 28px rgba(15, 23, 42, 0.06);
+}
+
+.doc-editor__flow-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: rgba(15, 159, 110, 0.13);
+  color: #0f9f6e;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.doc-editor__flow-step--blue .doc-editor__flow-index {
+  background: rgba(37, 99, 235, 0.11);
+  color: #2563eb;
+}
+
+.doc-editor__flow-step--amber .doc-editor__flow-index {
+  background: rgba(217, 119, 6, 0.12);
+  color: #b45309;
+}
+
+.doc-editor__flow-step--danger {
+  border-color: rgba(220, 38, 38, 0.2);
+}
+
+.doc-editor__flow-step--danger .doc-editor__flow-index {
+  background: rgba(220, 38, 38, 0.12);
+  color: #dc2626;
+}
+
+.doc-editor__flow-step.is-active {
+  border-color: rgba(15, 159, 110, 0.2);
+}
+
+.doc-editor__flow-step.is-error {
+  border-color: rgba(220, 38, 38, 0.28);
+  background: rgba(255, 247, 247, 0.92);
+}
+
+.doc-editor__flow-copy {
+  min-width: 0;
+}
+
+.doc-editor__flow-copy strong {
+  display: block;
+  margin-top: 2px;
+  color: #101828;
+  font-size: 14px;
+  line-height: 1.35;
+  font-weight: 700;
+}
+
+.doc-editor__flow-copy small {
+  display: block;
+  min-width: 0;
+  margin-top: 3px;
+  color: #667085;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.doc-editor__workspace-surface {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  margin: 12px 20px 20px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.06);
+  overflow: hidden;
+}
+
+.doc-editor__main :deep(.feishu-folder-overview) {
+  flex: 1;
+  min-height: 0;
+  margin-top: 12px;
+}
+
+.doc-editor__main :deep(.doc-editor__doc-hero) {
+  margin: 16px 20px 0;
+  padding: 16px;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.05);
+}
+
+.doc-editor__main :deep(.doc-editor__doc-hero:hover) {
+  transform: none;
+}
+
+.doc-editor__main :deep(.doc-editor__doc-kicker) {
+  letter-spacing: 0;
+  text-transform: none;
+  font-weight: 700;
+}
+
+.doc-editor__main :deep(.doc-editor__doc-name) {
+  margin: 6px 0 8px;
+  font-size: 24px;
+  line-height: 1.18;
+  letter-spacing: 0;
+}
+
+.doc-editor__main :deep(.doc-editor__doc-summary) {
+  margin-bottom: 10px;
+  line-height: 1.62;
+}
+
+.doc-editor__main :deep(.doc-editor__doc-meta-grid) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.doc-editor__main :deep(.doc-editor__meta-card) {
+  padding: 9px 11px;
+  border-radius: 12px;
+}
+
+.doc-editor__main :deep(.doc-editor__meta-card strong) {
+  font-size: 15px;
+  font-weight: 700;
 }
 
 /* ── 工具栏 ── */
@@ -1325,41 +1669,58 @@ onBeforeUnmount(() => {
 .doc-editor__toolbar {
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 8px 20px;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  align-content: center;
+  gap: 4px;
+  width: 204px;
+  flex: 0 0 204px;
+  padding: 12px;
+  border-right: 1px solid rgba(15, 23, 42, 0.08);
   flex-wrap: wrap;
+  background: linear-gradient(180deg, rgba(248, 250, 252, 0.98), rgba(255, 255, 255, 0.96));
+  overflow-y: auto;
 }
 
 .doc-editor__tool-btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 28px;
-  border-radius: 5px;
-  border: none;
-  background: transparent;
+  width: 34px;
+  height: 32px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.78);
   color: #474d56;
   font-size: 13px;
   cursor: pointer;
-  transition: all 0.1s;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
   font-family: inherit;
 }
 .doc-editor__tool-btn:hover {
-  background: rgba(0, 0, 0, 0.06);
+  transform: translateY(-1px);
+  border-color: rgba(15, 159, 110, 0.18);
+  background: rgba(14, 203, 129, 0.08);
   color: #1e2329;
 }
+.doc-editor__tool-btn:focus-visible,
+.doc-editor__tool-select:focus-visible,
+.doc-editor__tool-toggle:focus-visible,
+.doc-editor__link-input:focus-visible {
+  outline: 3px solid rgba(14, 203, 129, 0.18);
+  outline-offset: 2px;
+}
 .doc-editor__tool-btn--active {
-  background: rgba(14, 203, 129, 0.1);
-  color: #0ecb81;
+  border-color: rgba(15, 159, 110, 0.28);
+  background: rgba(14, 203, 129, 0.14);
+  color: #0f9f6e;
 }
 
 .doc-editor__tool-select {
-  padding: 3px 6px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 9px;
   font-size: 12px;
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  border-radius: 5px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  border-radius: 10px;
   background: #fff;
   color: #474d56;
   outline: none;
@@ -1374,8 +1735,9 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   min-height: 28px;
+  width: 100%;
   padding: 0 10px;
-  border-radius: 999px;
+  border-radius: 10px;
   border: 1px solid rgba(14, 203, 129, 0.16);
   background: rgba(14, 203, 129, 0.08);
   color: #0d7a53;
@@ -1391,18 +1753,18 @@ onBeforeUnmount(() => {
 }
 
 .doc-editor__tool-divider {
-  width: 1px;
-  height: 18px;
-  background: rgba(0, 0, 0, 0.08);
-  margin: 0 4px;
+  width: 100%;
+  height: 1px;
+  background: rgba(15, 23, 42, 0.08);
+  margin: 5px 0;
 }
 
 .doc-editor__link-input {
-  width: 160px;
-  padding: 3px 8px;
+  width: 100%;
+  padding: 7px 9px;
   font-size: 12px;
   border: 1px solid var(--brand, #0ecb81);
-  border-radius: 5px;
+  border-radius: 10px;
   outline: none;
   color: #1e2329;
 }
@@ -1410,18 +1772,28 @@ onBeforeUnmount(() => {
 /* ── 编辑区域 ─────────────────────────────────── */
 .doc-editor__editor-area {
   flex: 1;
+  min-width: 0;
   overflow-y: auto;
-  padding: 0;
+  padding: 20px 18px;
+  background:
+    linear-gradient(90deg, rgba(15, 23, 42, 0.025) 1px, transparent 1px),
+    linear-gradient(180deg, rgba(15, 23, 42, 0.025) 1px, transparent 1px),
+    #f8fafc;
+  background-size: 32px 32px;
 }
 
 .doc-editor__content {
-  padding: 24px 32px;
+  padding: 34px 42px;
   max-width: 860px;
   margin: 0 auto;
-  min-height: 400px;
+  min-height: 620px;
   font-size: 15px;
   line-height: 1.75;
   color: #1e2329;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 18px 34px rgba(15, 23, 42, 0.08);
 }
 
 /* ── TipTap 内容样式 ── */
@@ -1703,7 +2075,7 @@ onBeforeUnmount(() => {
 
 .doc-editor__bind-card-title {
   font-size: 15px;
-  font-weight: 800;
+  font-weight: 700;
   color: #101828;
 }
 
@@ -1721,7 +2093,9 @@ onBeforeUnmount(() => {
 }
 
 .doc-editor__main {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(248, 250, 252, 0.98));
+  background:
+    radial-gradient(circle at 100% 0%, rgba(14, 203, 129, 0.08), transparent 28%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(248, 250, 252, 0.98));
 }
 
 .doc-editor__notice-stack {
@@ -1741,7 +2115,7 @@ onBeforeUnmount(() => {
 }
 
 .doc-editor__toolbar {
-  margin-top: 12px;
+  margin-top: 0;
 }
 
 .doc-editor__modal--wide {
@@ -1803,7 +2177,7 @@ onBeforeUnmount(() => {
   background: rgba(15, 23, 42, 0.06);
   color: #475467;
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .doc-editor__bind-step.is-active .doc-editor__bind-step-index,
@@ -1815,7 +2189,7 @@ onBeforeUnmount(() => {
 .doc-editor__bind-step strong {
   display: block;
   font-size: 14px;
-  font-weight: 800;
+  font-weight: 700;
   color: #101828;
 }
 
@@ -1933,9 +2307,66 @@ onBeforeUnmount(() => {
   max-height: 420px;
 }
 
+@keyframes doc-editor-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @media (max-width: 1023px) {
   .doc-editor {
     flex-direction: column;
+  }
+
+  .doc-editor__main {
+    overflow: auto;
+  }
+
+  .doc-editor__status-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-inline: 16px;
+  }
+
+  .doc-editor__flow-strip {
+    grid-template-columns: 1fr;
+    padding-inline: 16px;
+  }
+
+  .doc-editor__workspace-surface {
+    flex-direction: column;
+    margin: 12px 16px 16px;
+  }
+
+  .doc-editor__toolbar {
+    width: auto;
+    flex: 0 0 auto;
+    align-content: flex-start;
+    padding: 10px;
+    border-right: none;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+    overflow-x: auto;
+  }
+
+  .doc-editor__tool-select {
+    width: auto;
+    min-width: 108px;
+  }
+
+  .doc-editor__tool-toggle,
+  .doc-editor__link-input {
+    width: auto;
+  }
+
+  .doc-editor__tool-divider {
+    width: 1px;
+    height: 28px;
+    margin: 0 4px;
   }
 
   .doc-editor__modal-shell {
@@ -1944,10 +2375,38 @@ onBeforeUnmount(() => {
 
   .doc-editor__content {
     padding: 18px 16px;
+    min-height: 520px;
   }
 }
 
 @media (max-width: 767px) {
+  .doc-editor__status-strip {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    padding: 10px 12px 0;
+  }
+
+  .doc-editor__status-item {
+    padding: 10px 12px;
+  }
+
+  .doc-editor__status-value {
+    font-size: 18px;
+  }
+
+  .doc-editor__flow-strip {
+    padding: 10px 12px 0;
+  }
+
+  .doc-editor__workspace-surface {
+    margin: 10px 12px 12px;
+    border-radius: 14px;
+  }
+
+  .doc-editor__editor-area {
+    padding: 12px;
+  }
+
   .doc-editor__bind-body,
   .doc-editor__bind-guide {
     padding: 14px;
@@ -1959,7 +2418,7 @@ onBeforeUnmount(() => {
   }
 
   .doc-editor__toolbar {
-    padding: 6px 8px;
+    padding: 8px;
   }
 
   .doc-editor__link-input {
@@ -1969,6 +2428,16 @@ onBeforeUnmount(() => {
   .doc-editor__modal {
     width: calc(100vw - 32px);
     max-width: 400px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .doc-editor__status-item,
+  .doc-editor__flow-step,
+  .doc-editor__tool-btn,
+  .doc-editor__tool-toggle {
+    animation: none;
+    transition: none;
   }
 }
 
