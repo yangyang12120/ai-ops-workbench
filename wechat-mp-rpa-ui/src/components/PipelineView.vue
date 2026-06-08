@@ -104,13 +104,103 @@
               <strong>{{ category.count }}</strong>
             </article>
           </div>
+          <div class="material-library-tools">
+            <label class="material-search-field">
+              <span>搜索素材</span>
+              <input v-model="materialSearchQuery" type="search" class="glass-input" placeholder="标题、来源、正文、标签" />
+            </label>
+            <label>
+              <span>来源类型</span>
+              <select v-model="materialFilterCategory" class="glass-input">
+                <option value="">全部来源</option>
+                <option v-for="category in store.materialCategories" :key="category.key" :value="category.key">{{ category.label }}</option>
+              </select>
+            </label>
+            <label>
+              <span>内容支柱</span>
+              <select v-model="materialFilterPillar" class="glass-input">
+                <option value="">全部栏目</option>
+                <option v-for="pillar in store.contentPillars" :key="pillar.key" :value="pillar.key">{{ pillar.label }}</option>
+              </select>
+            </label>
+            <label>
+              <span>状态</span>
+              <select v-model="materialFilterStatus" class="glass-input">
+                <option value="">全部状态</option>
+                <option v-for="status in store.materialStatusOptions" :key="status.key" :value="status.key">{{ status.label }}</option>
+              </select>
+            </label>
+            <label>
+              <span>最低价值</span>
+              <select v-model.number="materialFilterMinScore" class="glass-input">
+                <option :value="0">全部价值</option>
+                <option :value="3">可成稿以上</option>
+                <option :value="4">优先写以上</option>
+                <option :value="5">爆款种子</option>
+              </select>
+            </label>
+            <label>
+              <span>排序</span>
+              <select v-model="materialSortMode" class="glass-input">
+                <option value="value">价值优先</option>
+                <option value="recent">最近更新</option>
+                <option value="title">标题 A-Z</option>
+              </select>
+            </label>
+          </div>
+          <div class="material-batch-bar">
+            <div>
+              <strong>{{ filteredStructuredMaterials.length }} 条匹配</strong>
+              <span>{{ selectedMaterials.length }} 条已选{{ materialActiveFilterCount ? ` · ${materialActiveFilterCount} 个筛选条件` : '' }}</span>
+            </div>
+            <button type="button" :disabled="!filteredStructuredMaterials.length" @click="selectFilteredMaterials">全选匹配</button>
+            <button type="button" :disabled="!selectedMaterials.length" @click="clearMaterialSelection">取消选择</button>
+            <button type="button" :disabled="!materialActiveFilterCount" @click="resetMaterialFilters">清空筛选</button>
+          </div>
+          <div v-if="selectedMaterials.length" class="material-batch-panel">
+            <label>
+              <span>批量来源</span>
+              <select v-model="batchMaterialCategory" class="glass-input">
+                <option value="">不修改</option>
+                <option v-for="category in store.materialCategories" :key="category.key" :value="category.key">{{ category.label }}</option>
+              </select>
+            </label>
+            <label>
+              <span>批量栏目</span>
+              <select v-model="batchMaterialPillar" class="glass-input">
+                <option value="">不修改</option>
+                <option v-for="pillar in store.contentPillars" :key="pillar.key" :value="pillar.key">{{ pillar.label }}</option>
+              </select>
+            </label>
+            <label>
+              <span>批量状态</span>
+              <select v-model="batchMaterialStatus" class="glass-input">
+                <option value="">不修改</option>
+                <option v-for="status in store.materialStatusOptions" :key="status.key" :value="status.key">{{ status.label }}</option>
+              </select>
+            </label>
+            <label>
+              <span>批量价值</span>
+              <select v-model="batchMaterialValueScore" class="glass-input">
+                <option value="">不修改</option>
+                <option v-for="level in store.materialValueLevels" :key="level.value" :value="level.value">{{ level.label }}</option>
+              </select>
+            </label>
+            <div class="material-batch-panel__actions">
+              <button type="button" :disabled="!hasMaterialBatchPatch" @click="applyMaterialBatchPatch">应用整理</button>
+              <button type="button" @click="archiveSelectedMaterials">批量归档</button>
+            </div>
+          </div>
           <div v-if="structuredMaterialPreview.length" class="structured-material-list">
             <article
               v-for="item in structuredMaterialPreview"
               :key="item.id"
-              :class="{ 'is-active': item.id === store.activeHotMaterialId }"
+              :class="{ 'is-active': item.id === store.activeHotMaterialId, 'is-selected': isMaterialSelected(item.id) }"
               @click="store.selectHotMaterial(item.id)"
             >
+              <label class="structured-material-check" @click.stop>
+                <input type="checkbox" :checked="isMaterialSelected(item.id)" @change="toggleMaterialSelection(item.id)" />
+              </label>
               <div>
                 <span>{{ materialCategoryLabel(item.category) }} · {{ pillarLabel(item.pillar) }} · {{ materialStatusLabel(item.status) }}</span>
                 <strong>{{ item.title }}</strong>
@@ -119,6 +209,12 @@
               <em>{{ materialValueLabel(item.valueScore) }}</em>
             </article>
           </div>
+          <EmptyState
+            v-else
+            compact
+            title="没有匹配素材"
+            description="换个关键词、降低价值门槛，或清空筛选后再整理。"
+          />
         </div>
 
         <div class="hotspot-ai-card">
@@ -1070,6 +1166,17 @@ const hotMaterialText = ref('')
 const hotMaterialCategory = ref('hotspot')
 const hotMaterialPillar = ref('market-hotspot')
 const hotMaterialValueScore = ref(3)
+const materialSearchQuery = ref('')
+const materialFilterCategory = ref('')
+const materialFilterPillar = ref('')
+const materialFilterStatus = ref('')
+const materialFilterMinScore = ref(0)
+const materialSortMode = ref('value')
+const selectedMaterialIds = ref([])
+const batchMaterialCategory = ref('')
+const batchMaterialPillar = ref('')
+const batchMaterialStatus = ref('')
+const batchMaterialValueScore = ref('')
 const crawlerKeyword = ref('')
 const crawlerArticleLimit = ref(5)
 const crawlerIncludeContent = ref(false)
@@ -1099,7 +1206,54 @@ const statusMap = { pending: '待处理', running: '进行中', done: '已完成
 const nextActionList = computed(() => store.creatorNextActions)
 const recentActionLogs = computed(() => store.creatorActionLogs.slice(0, 5))
 const materialLibrarySummary = computed(() => store.materialLibrarySummary)
-const structuredMaterialPreview = computed(() => store.structuredHotMaterials.slice(0, 8))
+const filteredStructuredMaterials = computed(() => {
+  const keyword = materialSearchQuery.value.trim().toLowerCase()
+  const minScore = Number(materialFilterMinScore.value) || 0
+  const list = store.structuredHotMaterials.filter(item => {
+    if (materialFilterCategory.value && item.category !== materialFilterCategory.value) return false
+    if (materialFilterPillar.value && item.pillar !== materialFilterPillar.value) return false
+    if (materialFilterStatus.value && item.status !== materialFilterStatus.value) return false
+    if (minScore && Number(item.valueScore) < minScore) return false
+    if (!keyword) return true
+    const haystack = [
+      item.title,
+      item.source,
+      item.rawText,
+      materialCategoryLabel(item.category),
+      pillarLabel(item.pillar),
+      materialStatusLabel(item.status),
+      ...(item.tags || []),
+    ].join(' ').toLowerCase()
+    return haystack.includes(keyword)
+  })
+  return list.slice().sort((a, b) => {
+    if (materialSortMode.value === 'recent') {
+      return new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime()
+    }
+    if (materialSortMode.value === 'title') {
+      return a.title.localeCompare(b.title, 'zh-CN')
+    }
+    return (Number(b.valueScore) - Number(a.valueScore)) ||
+      new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime()
+  })
+})
+const structuredMaterialPreview = computed(() => filteredStructuredMaterials.value.slice(0, 12))
+const selectedMaterialSet = computed(() => new Set(selectedMaterialIds.value))
+const selectedMaterials = computed(() =>
+  store.hotMaterials.filter(item => selectedMaterialSet.value.has(item.id))
+)
+const materialActiveFilterCount = computed(() =>
+  [
+    materialSearchQuery.value.trim(),
+    materialFilterCategory.value,
+    materialFilterPillar.value,
+    materialFilterStatus.value,
+    Number(materialFilterMinScore.value) || 0,
+  ].filter(Boolean).length
+)
+const hasMaterialBatchPatch = computed(() =>
+  Boolean(batchMaterialCategory.value || batchMaterialPillar.value || batchMaterialStatus.value || batchMaterialValueScore.value)
+)
 const weekScheduleView = computed(() => store.publishScheduleWeekView)
 const secondTopicPreview = computed(() => store.reviewSecondTopicCandidates.slice(0, 4))
 const aiRecommendationPreview = computed(() => store.aiRecommendationDrafts.slice(0, 6))
@@ -1284,6 +1438,73 @@ function materialStatusLabel(key) {
 
 function materialValueLabel(value) {
   return store.materialValueLevels.find(item => item.value === Number(value))?.label || '可成稿'
+}
+
+function isMaterialSelected(id) {
+  return selectedMaterialSet.value.has(id)
+}
+
+function toggleMaterialSelection(id) {
+  const next = new Set(selectedMaterialIds.value)
+  if (next.has(id)) {
+    next.delete(id)
+  } else {
+    next.add(id)
+  }
+  selectedMaterialIds.value = Array.from(next)
+}
+
+function selectFilteredMaterials() {
+  selectedMaterialIds.value = filteredStructuredMaterials.value.map(item => item.id)
+}
+
+function clearMaterialSelection() {
+  selectedMaterialIds.value = []
+}
+
+function resetMaterialFilters() {
+  materialSearchQuery.value = ''
+  materialFilterCategory.value = ''
+  materialFilterPillar.value = ''
+  materialFilterStatus.value = ''
+  materialFilterMinScore.value = 0
+}
+
+function clearMaterialBatchFields() {
+  batchMaterialCategory.value = ''
+  batchMaterialPillar.value = ''
+  batchMaterialStatus.value = ''
+  batchMaterialValueScore.value = ''
+}
+
+function buildMaterialBatchPatch() {
+  const patch = {}
+  if (batchMaterialCategory.value) patch.category = batchMaterialCategory.value
+  if (batchMaterialPillar.value) patch.pillar = batchMaterialPillar.value
+  if (batchMaterialStatus.value) patch.status = batchMaterialStatus.value
+  if (batchMaterialValueScore.value !== '') patch.valueScore = Number(batchMaterialValueScore.value)
+  return patch
+}
+
+function applyMaterialBatchPatch() {
+  const ids = selectedMaterials.value.map(item => item.id)
+  const patch = buildMaterialBatchPatch()
+  if (!ids.length || !Object.keys(patch).length) return
+  const updated = store.updateHotMaterials(ids, patch)
+  composeMessage.value = `已整理 ${updated.length} 条素材`
+  composeError.value = false
+  clearMaterialSelection()
+  clearMaterialBatchFields()
+}
+
+function archiveSelectedMaterials() {
+  const ids = selectedMaterials.value.map(item => item.id)
+  if (!ids.length) return
+  const updated = store.updateHotMaterials(ids, { status: 'archive' })
+  composeMessage.value = `已归档 ${updated.length} 条素材`
+  composeError.value = false
+  clearMaterialSelection()
+  clearMaterialBatchFields()
 }
 
 function formatWeekDay(day) {
@@ -3103,6 +3324,105 @@ function isRunSuccess(run) {
   font-weight: 950;
 }
 
+.material-library-tools {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.4fr) repeat(5, minmax(120px, 1fr));
+  gap: 9px;
+  align-items: end;
+}
+
+.material-library-tools label,
+.material-batch-panel label {
+  display: grid;
+  gap: 5px;
+}
+
+.material-library-tools span,
+.material-batch-panel span {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 950;
+}
+
+.material-search-field {
+  min-width: 0;
+}
+
+.material-batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid rgba(20, 184, 166, 0.16);
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 0% 0%, rgba(20, 184, 166, 0.1), transparent 34%),
+    rgba(255, 255, 255, 0.74);
+}
+
+.material-batch-bar div {
+  min-width: 0;
+}
+
+.material-batch-bar strong {
+  display: block;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 950;
+}
+
+.material-batch-bar span {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.material-batch-bar button,
+.material-batch-panel__actions button {
+  flex-shrink: 0;
+  padding: 7px 10px;
+  border: 1px solid rgba(20, 184, 166, 0.2);
+  border-radius: 999px;
+  background: rgba(240, 253, 250, 0.9);
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 950;
+}
+
+.material-batch-bar button:disabled,
+.material-batch-panel__actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.material-batch-panel {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+  gap: 9px;
+  align-items: end;
+  padding: 12px;
+  border: 1px solid rgba(245, 158, 11, 0.18);
+  border-radius: 20px;
+  background:
+    radial-gradient(circle at 8% 0%, rgba(245, 158, 11, 0.12), transparent 36%),
+    rgba(255, 251, 235, 0.76);
+}
+
+.material-batch-panel__actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.material-batch-panel__actions button {
+  border-color: rgba(245, 158, 11, 0.24);
+  background: rgba(255, 247, 237, 0.94);
+  color: #b45309;
+}
+
 .structured-material-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3111,7 +3431,7 @@ function isRunSuccess(run) {
 
 .structured-material-list article {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 10px;
   align-items: center;
   padding: 12px;
@@ -3124,6 +3444,28 @@ function isRunSuccess(run) {
 .structured-material-list article.is-active {
   border-color: rgba(20, 184, 166, 0.36);
   background: rgba(240, 253, 250, 0.88);
+}
+
+.structured-material-list article.is-selected {
+  border-color: rgba(245, 158, 11, 0.36);
+  box-shadow: 0 14px 28px rgba(245, 158, 11, 0.1);
+}
+
+.structured-material-check {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(20, 184, 166, 0.18);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.86);
+  cursor: pointer;
+}
+
+.structured-material-check input {
+  width: 14px;
+  height: 14px;
+  accent-color: #0f766e;
 }
 
 .structured-material-list span,
@@ -4432,8 +4774,14 @@ function isRunSuccess(run) {
   .creator-flow-grid,
   .platform-draft-grid,
   .structured-material-list,
+  .material-library-tools,
+  .material-batch-panel,
   .hotspot-ai-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .material-batch-panel__actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
   }
   .material-library-stats,
   .publish-week-grid {
@@ -4476,6 +4824,8 @@ function isRunSuccess(run) {
   .platform-draft-grid,
   .material-library-stats,
   .structured-material-list,
+  .material-library-tools,
+  .material-batch-panel,
   .hotspot-ai-grid,
   .material-structure-row,
   .publish-week-grid {
@@ -4488,11 +4838,24 @@ function isRunSuccess(run) {
   .visual-channel-list article,
   .followup-product-list article,
   .publish-schedule-list article,
+  .material-batch-bar,
   .hotspot-crawler-row,
   .hotspot-crawler-results article,
   .ai-topic-draft-list article,
   .second-topic-list article {
     grid-template-columns: 1fr;
+  }
+  .material-batch-bar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .material-batch-bar button,
+  .material-batch-panel__actions button {
+    width: 100%;
+  }
+  .material-batch-panel__actions {
+    grid-column: auto;
+    flex-direction: column;
   }
   .creator-enhancer__head {
     flex-direction: column;

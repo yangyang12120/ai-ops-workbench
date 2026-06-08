@@ -1120,6 +1120,29 @@ export const useAppStore = defineStore('app', () => {
     return next
   }
 
+  function updateHotMaterials(ids = [], patch = {}) {
+    const idSet = new Set((Array.isArray(ids) ? ids : []).filter(Boolean))
+    if (!idSet.size || !patch || typeof patch !== 'object') return []
+
+    const updated = []
+    const now = new Date().toISOString()
+    hotMaterials.value = hotMaterials.value.map(item => {
+      if (!idSet.has(item.id)) return item
+      const next = normalizeHotMaterial({
+        ...item,
+        ...patch,
+        id: item.id,
+        updatedAt: now,
+      })
+      updated.push(next)
+      return next
+    })
+    if (updated.length) {
+      saveCreatorWorkflow()
+    }
+    return updated
+  }
+
   function applyHotMaterialToCompose(material = activeHotMaterial.value) {
     if (!material) return
     const text = material.rawText || material.title
@@ -1375,7 +1398,7 @@ export const useAppStore = defineStore('app', () => {
     loadCreatorWorkflow, saveCreatorWorkflow,
     queueCreatorAction, consumeQueuedCreatorAction,
     addCreatorActionLog, clearCreatorActionLogs, setAiRecommendationDrafts, clearAiRecommendationDrafts,
-    addHotMaterial, addAiRecommendationToMaterial, removeHotMaterial, selectHotMaterial, updateHotMaterial,
+    addHotMaterial, addAiRecommendationToMaterial, removeHotMaterial, selectHotMaterial, updateHotMaterial, updateHotMaterials,
     applyHotMaterialToCompose, backflowScheduleItemToMaterial, addPillarGapMaterial, createSecondTopicFromReview,
     addWechatArticlesToMaterials, addHotspotSourcesToMaterials, setPlatformDrafts,
     addPublishScheduleItem, addPlatformDraftToSchedule,
