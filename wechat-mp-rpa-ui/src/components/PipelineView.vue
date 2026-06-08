@@ -463,11 +463,70 @@
             </div>
             <em>{{ store.publishSchedule.length }} 个内容</em>
           </div>
+          <div class="publish-week-summary">
+            <article>
+              <span>本周计划</span>
+              <strong>{{ weeklyScheduleStats.total }}</strong>
+            </article>
+            <article>
+              <span>质检完成</span>
+              <strong>{{ weeklyScheduleStats.ready }}</strong>
+            </article>
+            <article>
+              <span>已发布</span>
+              <strong>{{ weeklyScheduleStats.published }}</strong>
+            </article>
+            <article>
+              <span>待复盘</span>
+              <strong>{{ weeklyScheduleStats.needsReview }}</strong>
+            </article>
+          </div>
+          <div class="publish-quick-scheduler">
+            <label class="publish-quick-source">
+              <span>排期来源</span>
+              <select v-model="selectedQuickScheduleSourceKey" class="glass-input">
+                <option v-for="source in quickScheduleSources" :key="source.key" :value="source.key">{{ source.label }}</option>
+              </select>
+            </label>
+            <label>
+              <span>发布日</span>
+              <select v-model="selectedQuickScheduleDay" class="glass-input">
+                <option v-for="day in weekScheduleView" :key="day.key" :value="day.key">{{ formatWeekDay(day) }}</option>
+              </select>
+            </label>
+            <label>
+              <span>时间</span>
+              <input v-model="quickScheduleTime" type="time" class="glass-input" />
+            </label>
+            <label>
+              <span>平台</span>
+              <select
+                v-model="quickSchedulePlatform"
+                class="glass-input"
+                :disabled="selectedQuickScheduleSource?.type === 'draft'"
+                @change="quickScheduleTime = getPlatformDefaultTime(quickSchedulePlatform)"
+              >
+                <option v-for="platform in quickPlatformOptions" :key="platform" :value="platform">{{ platform }}</option>
+              </select>
+            </label>
+            <label>
+              <span>栏目</span>
+              <select v-model="quickSchedulePillar" class="glass-input">
+                <option v-for="pillar in store.contentPillars" :key="pillar.key" :value="pillar.key">{{ pillar.label }}</option>
+              </select>
+            </label>
+            <div class="publish-quick-actions">
+              <button type="button" :disabled="!canQuickSchedule" @click="quickScheduleSelected">安排进周视图</button>
+              <button type="button" :disabled="!unscheduledPlatformDrafts.length" @click="scheduleAllUnscheduledDrafts">
+                一键排未排拆稿
+              </button>
+            </div>
+          </div>
           <div class="publish-week-grid">
             <article v-for="day in weekScheduleView" :key="day.key" :class="{ 'is-today': day.isToday, 'is-empty': !day.items.length }">
               <header>
                 <span>{{ formatWeekDay(day) }}</span>
-                <strong>{{ day.items.length }}</strong>
+                <strong>{{ day.ready }}/{{ day.items.length }}</strong>
               </header>
               <div v-if="day.items.length" class="publish-week-items">
                 <div
@@ -475,12 +534,44 @@
                   :key="item.id"
                   :class="{ 'is-published': item.status === 'published' }"
                 >
-                  <span>{{ item.platform }}</span>
+                  <span>{{ item.platform }} · {{ formatScheduleTimeInput(item.plannedFor) }}</span>
                   <strong>{{ item.title }}</strong>
+                  <div class="publish-week-item-actions">
+                    <button type="button" @click="toggleSchedulePublished(item)">
+                      {{ item.status === 'published' ? '回待发' : '发布' }}
+                    </button>
+                    <select :value="day.key" @change="moveScheduleItemToDay(item, $event.target.value)">
+                      <option v-for="target in weekScheduleView" :key="target.key" :value="target.key">{{ target.label }} {{ target.day }}日</option>
+                    </select>
+                  </div>
                 </div>
               </div>
               <p v-else>留白</p>
             </article>
+          </div>
+          <div v-if="weekPrepublishQueue.length || weekReviewQueue.length" class="publish-week-lanes">
+            <section>
+              <div>
+                <strong>发布前待补齐</strong>
+                <span>{{ weekPrepublishQueue.length }} 个内容需要质检</span>
+              </div>
+              <article v-for="item in weekPrepublishQueue" :key="item.id">
+                <span>{{ item.platform }} · {{ formatTime(item.plannedFor) }}</span>
+                <strong>{{ item.title }}</strong>
+                <button type="button" @click="markScheduleChecksDone(item)">一键完成质检</button>
+              </article>
+            </section>
+            <section>
+              <div>
+                <strong>发布后待复盘</strong>
+                <span>{{ weekReviewQueue.length }} 个内容等表现数据</span>
+              </div>
+              <article v-for="item in weekReviewQueue" :key="item.id">
+                <span>{{ item.platform }} · {{ formatTime(item.plannedFor) }}</span>
+                <strong>{{ item.title }}</strong>
+                <button type="button" @click="copyReviewBrief(item)">复制复盘提纲</button>
+              </article>
+            </section>
           </div>
           <div v-if="publishSchedulePreview.length" class="publish-schedule-list">
             <article
@@ -495,6 +586,33 @@
                 <p>{{ item.body }}</p>
                 <div class="publish-check-progress">
                   <i :style="{ width: `${store.getPublishChecklistProgress(item).percent}%` }" />
+                </div>
+                <div class="publish-date-row">
+                  <label>
+                    <span>日期</span>
+                    <input
+                      type="date"
+                      :value="formatScheduleDateInput(item.plannedFor)"
+                      @change="updateSchedulePlannedDate(item, $event.target.value)"
+                    />
+                  </label>
+                  <label>
+                    <span>时间</span>
+                    <input
+                      type="time"
+                      :value="formatScheduleTimeInput(item.plannedFor)"
+                      @change="updateSchedulePlannedTime(item, $event.target.value)"
+                    />
+                  </label>
+                  <label>
+                    <span>平台</span>
+                    <select
+                      :value="item.platform"
+                      @change="store.updatePublishScheduleItem(item.id, { platform: $event.target.value })"
+                    >
+                      <option v-for="platform in quickPlatformOptions" :key="platform" :value="platform">{{ platform }}</option>
+                    </select>
+                  </label>
                 </div>
                 <select
                   class="publish-pillar-select"
@@ -1138,7 +1256,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, nextTick } from 'vue'
+import { ref, computed, onMounted, nextTick, watch } from 'vue'
 import GlassCard from './ui/GlassCard.vue'
 import EmptyState from './ui/EmptyState.vue'
 import StatusBadge from './ui/StatusBadge.vue'
@@ -1177,6 +1295,11 @@ const batchMaterialCategory = ref('')
 const batchMaterialPillar = ref('')
 const batchMaterialStatus = ref('')
 const batchMaterialValueScore = ref('')
+const selectedQuickScheduleSourceKey = ref('compose')
+const selectedQuickScheduleDay = ref('')
+const quickScheduleTime = ref('20:30')
+const quickSchedulePlatform = ref('公众号摘要')
+const quickSchedulePillar = ref('market-hotspot')
 const crawlerKeyword = ref('')
 const crawlerArticleLimit = ref(5)
 const crawlerIncludeContent = ref(false)
@@ -1255,6 +1378,78 @@ const hasMaterialBatchPatch = computed(() =>
   Boolean(batchMaterialCategory.value || batchMaterialPillar.value || batchMaterialStatus.value || batchMaterialValueScore.value)
 )
 const weekScheduleView = computed(() => store.publishScheduleWeekView)
+const quickPlatformOptions = ['公众号摘要', '视频号口播', '小红书笔记', '朋友圈短文']
+const unscheduledPlatformDrafts = computed(() =>
+  store.platformDrafts.filter(draft =>
+    !store.publishSchedule.some(item => item.sourceDraftPlatform === draft.platform && item.title === draft.title)
+  )
+)
+const quickScheduleSources = computed(() => {
+  const composeTitle = store.publishForm.title || store.composeForm.theme || store.activeHotMaterial?.title || ''
+  const sources = [
+    {
+      key: 'compose',
+      type: 'compose',
+      label: composeTitle ? `当前 Brief：${composeTitle}` : '当前 Brief/正文',
+      title: composeTitle,
+      platform: quickSchedulePlatform.value,
+      body: store.publishForm.content || store.composeForm.notes || store.activeHotMaterial?.rawText || '',
+      pillar: store.activeHotMaterial?.pillar || (store.composeForm.contentType === 'commodity-analysis' ? 'commodity-research' : quickSchedulePillar.value),
+    },
+  ]
+  unscheduledPlatformDrafts.value.forEach((draft, index) => {
+    sources.push({
+      key: `draft-${index}-${draft.platform}`,
+      type: 'draft',
+      label: `${draft.platform}：${draft.title}`,
+      title: draft.title,
+      platform: draft.platform,
+      body: draft.body,
+      pillar: quickSchedulePillar.value,
+      draft,
+    })
+  })
+  return sources
+})
+const selectedQuickScheduleSource = computed(() =>
+  quickScheduleSources.value.find(item => item.key === selectedQuickScheduleSourceKey.value) || quickScheduleSources.value[0] || null
+)
+const weeklyScheduleItems = computed(() => weekScheduleView.value.flatMap(day => day.items))
+const weeklyScheduleStats = computed(() => {
+  const items = weeklyScheduleItems.value
+  const ready = items.filter(item => store.getPublishChecklistProgress(item).done === store.publishCheckItems.length).length
+  const published = items.filter(item => item.status === 'published').length
+  const needsReview = items.filter(item => item.status === 'published' && !store.getScheduleReviewScore(item).hasMetrics).length
+  return { total: items.length, ready, published, needsReview }
+})
+const weekPrepublishQueue = computed(() =>
+  weeklyScheduleItems.value
+    .filter(item => item.status !== 'published' && store.getPublishChecklistProgress(item).done < store.publishCheckItems.length)
+    .slice(0, 4)
+)
+const weekReviewQueue = computed(() =>
+  weeklyScheduleItems.value
+    .filter(item => item.status === 'published' && !store.getScheduleReviewScore(item).hasMetrics)
+    .slice(0, 4)
+)
+const canQuickSchedule = computed(() =>
+  Boolean(selectedQuickScheduleSource.value?.title || selectedQuickScheduleSource.value?.body) &&
+  Boolean(selectedQuickScheduleDay.value || weekScheduleView.value.length) &&
+  Boolean(quickScheduleTime.value)
+)
+watch(weekScheduleView, days => {
+  if (!selectedQuickScheduleDay.value && days.length) {
+    selectedQuickScheduleDay.value = days[0].key
+  }
+}, { immediate: true })
+watch(selectedQuickScheduleSource, source => {
+  if (!source) return
+  if (source.platform) {
+    quickSchedulePlatform.value = source.platform
+    quickScheduleTime.value = getPlatformDefaultTime(source.platform)
+  }
+  if (source.pillar) quickSchedulePillar.value = source.pillar
+})
 const secondTopicPreview = computed(() => store.reviewSecondTopicCandidates.slice(0, 4))
 const aiRecommendationPreview = computed(() => store.aiRecommendationDrafts.slice(0, 6))
 const crawlerArticles = computed(() => crawlerResult.value?.articles ?? [])
@@ -1438,6 +1633,114 @@ function materialStatusLabel(key) {
 
 function materialValueLabel(value) {
   return store.materialValueLevels.find(item => item.value === Number(value))?.label || '可成稿'
+}
+
+function padDatePart(value) {
+  return String(value).padStart(2, '0')
+}
+
+function formatScheduleDateInput(value) {
+  const date = new Date(value || Date.now())
+  if (Number.isNaN(date.getTime())) return ''
+  return `${date.getFullYear()}-${padDatePart(date.getMonth() + 1)}-${padDatePart(date.getDate())}`
+}
+
+function formatScheduleTimeInput(value) {
+  const date = new Date(value || Date.now())
+  if (Number.isNaN(date.getTime())) return '19:30'
+  return `${padDatePart(date.getHours())}:${padDatePart(date.getMinutes())}`
+}
+
+function buildScheduleDateTime(dateKey, time = '19:30', fallback = Date.now()) {
+  const [hour = '19', minute = '30'] = String(time || '19:30').split(':')
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(dateKey || ''))
+    ? new Date(`${dateKey}T00:00:00`)
+    : new Date(fallback || Date.now())
+  date.setHours(Number(hour) || 19, Number(minute) || 0, 0, 0)
+  return date.toISOString()
+}
+
+function getPlatformDefaultTime(platform) {
+  if (platform === '公众号摘要') return '20:30'
+  if (platform === '视频号口播') return '12:20'
+  if (platform === '小红书笔记') return '21:10'
+  if (platform === '朋友圈短文') return '18:40'
+  return '19:30'
+}
+
+function updateSchedulePlannedDate(item, dateKey) {
+  if (!item || !dateKey) return
+  store.updatePublishScheduleItem(item.id, {
+    plannedFor: buildScheduleDateTime(dateKey, formatScheduleTimeInput(item.plannedFor), item.plannedFor),
+  })
+}
+
+function updateSchedulePlannedTime(item, time) {
+  if (!item || !time) return
+  store.updatePublishScheduleItem(item.id, {
+    plannedFor: buildScheduleDateTime(formatScheduleDateInput(item.plannedFor), time, item.plannedFor),
+  })
+}
+
+function moveScheduleItemToDay(item, dayKey) {
+  if (!item || !dayKey) return
+  store.updatePublishScheduleItem(item.id, {
+    plannedFor: buildScheduleDateTime(dayKey, formatScheduleTimeInput(item.plannedFor), item.plannedFor),
+  })
+  composeMessage.value = `已挪到 ${dayKey}：${item.title}`
+  composeError.value = false
+}
+
+function toggleSchedulePublished(item) {
+  if (!item) return
+  const nextStatus = item.status === 'published' ? 'planned' : 'published'
+  store.updatePublishScheduleItem(item.id, { status: nextStatus })
+  composeMessage.value = nextStatus === 'published' ? `已标记发布：${item.title}` : `已回到待发：${item.title}`
+  composeError.value = false
+}
+
+function markScheduleChecksDone(item) {
+  if (!item) return
+  store.publishCheckItems.forEach(check => store.updatePublishScheduleCheck(item.id, check.key, true))
+  composeMessage.value = `已完成发布前质检：${item.title}`
+  composeError.value = false
+}
+
+function quickScheduleSelected() {
+  const source = selectedQuickScheduleSource.value
+  if (!source || !canQuickSchedule.value) return
+  const dayKey = selectedQuickScheduleDay.value || weekScheduleView.value[0]?.key
+  const item = store.addPublishScheduleItem({
+    platform: source.platform || quickSchedulePlatform.value,
+    title: source.title || store.composeForm.theme || '待命名内容',
+    body: source.body || '',
+    pillar: quickSchedulePillar.value || source.pillar,
+    plannedFor: buildScheduleDateTime(dayKey, quickScheduleTime.value),
+    sourceDraftPlatform: source.type === 'draft' ? source.platform : '',
+  })
+  if (!item) return
+  composeMessage.value = `已安排：${item.platform} · ${formatTime(item.plannedFor)}`
+  composeError.value = false
+  selectedQuickScheduleSourceKey.value = 'compose'
+}
+
+function scheduleAllUnscheduledDrafts() {
+  const days = weekScheduleView.value
+  const drafts = unscheduledPlatformDrafts.value.slice()
+  if (!days.length || !drafts.length) return
+  drafts.forEach((draft, index) => {
+    const day = days[index % days.length]
+    store.addPublishScheduleItem({
+      platform: draft.platform,
+      title: draft.title,
+      body: draft.body,
+      pillar: quickSchedulePillar.value,
+      plannedFor: buildScheduleDateTime(day.key, getPlatformDefaultTime(draft.platform)),
+      sourceDraftPlatform: draft.platform,
+    })
+  })
+  composeMessage.value = `已把 ${drafts.length} 个未排平台稿铺到本周`
+  composeError.value = false
 }
 
 function isMaterialSelected(id) {
@@ -3739,6 +4042,79 @@ function isRunSuccess(run) {
   gap: 8px;
 }
 
+.publish-week-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.publish-week-summary article {
+  padding: 10px;
+  border: 1px solid rgba(20, 184, 166, 0.14);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.publish-week-summary span,
+.publish-quick-scheduler span {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 950;
+}
+
+.publish-week-summary strong {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-primary);
+  font-size: 22px;
+  font-weight: 950;
+}
+
+.publish-quick-scheduler {
+  display: grid;
+  grid-template-columns: minmax(190px, 1.4fr) repeat(4, minmax(110px, 1fr)) auto;
+  gap: 8px;
+  align-items: end;
+  padding: 12px;
+  border: 1px solid rgba(245, 158, 11, 0.18);
+  border-radius: 20px;
+  background:
+    radial-gradient(circle at 8% 0%, rgba(245, 158, 11, 0.13), transparent 34%),
+    rgba(255, 251, 235, 0.78);
+}
+
+.publish-quick-scheduler label {
+  display: grid;
+  gap: 5px;
+}
+
+.publish-quick-source {
+  min-width: 0;
+}
+
+.publish-quick-actions {
+  display: flex;
+  gap: 7px;
+  justify-content: flex-end;
+}
+
+.publish-quick-actions button,
+.publish-week-item-actions button,
+.publish-week-lanes button {
+  padding: 7px 10px;
+  border: 1px solid rgba(245, 158, 11, 0.24);
+  border-radius: 999px;
+  background: rgba(255, 247, 237, 0.94);
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 950;
+}
+
+.publish-quick-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.52;
+}
+
 .publish-week-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -3780,8 +4156,9 @@ function isRunSuccess(run) {
 .publish-week-grid header strong {
   display: inline-grid;
   place-items: center;
-  width: 24px;
+  min-width: 34px;
   height: 24px;
+  padding: 0 7px;
   border-radius: 999px;
   background: rgba(20, 184, 166, 0.12);
   color: #0f766e;
@@ -3802,14 +4179,14 @@ function isRunSuccess(run) {
   gap: 6px;
 }
 
-.publish-week-items div {
+.publish-week-items > div {
   padding: 7px;
   border: 1px solid rgba(20, 184, 166, 0.12);
   border-radius: 12px;
   background: rgba(240, 253, 250, 0.62);
 }
 
-.publish-week-items div.is-published {
+.publish-week-items > div.is-published {
   border-color: rgba(16, 185, 129, 0.2);
   background: rgba(236, 253, 245, 0.88);
 }
@@ -3830,6 +4207,85 @@ function isRunSuccess(run) {
   line-height: 1.3;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+
+.publish-week-item-actions {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.publish-week-item-actions button,
+.publish-week-item-actions select {
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid rgba(20, 184, 166, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+  color: #0f766e;
+  font-size: 10px;
+  font-weight: 950;
+}
+
+.publish-week-lanes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.publish-week-lanes section {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.publish-week-lanes section > div {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.publish-week-lanes section > div strong {
+  display: block;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 950;
+}
+
+.publish-week-lanes section > div span,
+.publish-week-lanes article span {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 850;
+}
+
+.publish-week-lanes article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 10px;
+  align-items: center;
+  padding: 9px;
+  border: 1px solid rgba(20, 184, 166, 0.1);
+  border-radius: 14px;
+  background: rgba(240, 253, 250, 0.56);
+}
+
+.publish-week-lanes article span {
+  grid-column: 1 / -1;
+}
+
+.publish-week-lanes article strong {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 950;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .creator-flow-panel {
@@ -4145,6 +4601,37 @@ function isRunSuccess(run) {
   border-radius: inherit;
   background: linear-gradient(90deg, #f59e0b, #14b8a6);
   transition: width 0.2s ease;
+}
+
+.publish-date-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  margin-top: 9px;
+}
+
+.publish-date-row label {
+  display: grid;
+  gap: 4px;
+}
+
+.publish-date-row span {
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 950;
+}
+
+.publish-date-row input,
+.publish-date-row select {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.84);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 850;
 }
 
 .publish-pillar-select {
@@ -4784,8 +5271,16 @@ function isRunSuccess(run) {
     justify-content: flex-start;
   }
   .material-library-stats,
+  .publish-week-summary,
+  .publish-quick-scheduler,
+  .publish-week-lanes,
+  .publish-date-row,
   .publish-week-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .publish-quick-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
   }
   /* 侧栏内的 GlassCard 横排展示 */
   .pipeline__sidebar > *,
@@ -4826,6 +5321,10 @@ function isRunSuccess(run) {
   .structured-material-list,
   .material-library-tools,
   .material-batch-panel,
+  .publish-week-summary,
+  .publish-quick-scheduler,
+  .publish-week-lanes,
+  .publish-date-row,
   .hotspot-ai-grid,
   .material-structure-row,
   .publish-week-grid {
@@ -4855,6 +5354,24 @@ function isRunSuccess(run) {
   }
   .material-batch-panel__actions {
     grid-column: auto;
+    flex-direction: column;
+  }
+  .publish-quick-actions {
+    grid-column: auto;
+    flex-direction: column;
+  }
+  .publish-quick-actions button,
+  .publish-week-lanes button {
+    width: 100%;
+  }
+  .publish-week-item-actions {
+    grid-template-columns: 1fr;
+  }
+  .publish-week-lanes section > div,
+  .publish-week-lanes article {
+    grid-template-columns: 1fr;
+  }
+  .publish-week-lanes section > div {
     flex-direction: column;
   }
   .creator-enhancer__head {
