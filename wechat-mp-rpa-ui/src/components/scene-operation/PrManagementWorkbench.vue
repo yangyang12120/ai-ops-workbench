@@ -1213,6 +1213,68 @@ const currentStats = computed(() => {
   ]
 })
 
+const activeTabActionLabel = computed(() => ({
+  products: '新建产品',
+  customers: '新增客户',
+  operations: '新增人员',
+  monitoring: '新增排班',
+}[activeTab.value] || '新建记录'))
+
+const activeTabRecordCount = computed(() => ({
+  products: filteredProducts.value.length,
+  customers: filteredCustomers.value.length,
+  operations: filteredStaff.value.length,
+  monitoring: filteredMonitoringSchedules.value.length,
+}[activeTab.value] || 0))
+
+const workbenchFlow = computed(() => [
+  {
+    key: 'products',
+    label: '资料底座',
+    value: workbenchSummary.value.productCount,
+    desc: '产品报价与资料库',
+    tone: 'mint',
+  },
+  {
+    key: 'customers',
+    label: '客户推进',
+    value: workbenchSummary.value.customerCount,
+    desc: `${workbenchSummary.value.trialCount} 个试用跟进`,
+    tone: 'blue',
+  },
+  {
+    key: 'operations',
+    label: '人员池',
+    value: workbenchSummary.value.staffCount,
+    desc: '在岗可排班成员',
+    tone: 'green',
+  },
+  {
+    key: 'monitoring',
+    label: '监测排班',
+    value: sumScheduleShifts(monitoringSchedules.value),
+    desc: `${monitoringSchedules.value.length} 个周表`,
+    tone: 'gold',
+  },
+])
+
+const workbenchTabs = computed(() =>
+  tabOptions.map((tab) => {
+    const countMap = {
+      products: store.products.length,
+      customers: store.customers.length,
+      operations: store.staff.length,
+      monitoring: monitoringSchedules.value.length,
+    }
+    const reminderCount = reminderCards.value.filter((item) => item.tab === tab.key).length
+    return {
+      ...tab,
+      count: countMap[tab.key] || 0,
+      status: reminderCount ? `${reminderCount} 条提醒` : '状态稳定',
+    }
+  }),
+)
+
 const managementOverview = computed(() => {
   const snapshot = taskBoardSnapshot.value
 
@@ -1699,6 +1761,13 @@ function createNewStaff() {
   activeTab.value = 'operations'
   selections.staffId = null
   drafts.staff = createEmptyStaff()
+}
+
+function createActiveTabRecord() {
+  if (activeTab.value === 'products') createNewProduct()
+  else if (activeTab.value === 'customers') createNewCustomer()
+  else if (activeTab.value === 'monitoring') createNewSchedule('monitoring')
+  else createNewStaff()
 }
 
 function getStaffRoleTemplate(id) {
@@ -2802,12 +2871,25 @@ onMounted(() => {
           <button
             type="button"
             class="pr-button pr-button--primary"
-            @click="activeTab === 'products' ? createNewProduct() : activeTab === 'customers' ? createNewCustomer() : activeTab === 'monitoring' ? createNewSchedule('monitoring') : createNewStaff()"
+            @click="createActiveTabRecord"
           >
-            新建记录
+            {{ activeTabActionLabel }}
           </button>
           <button type="button" class="pr-button" :disabled="loading" @click="loadAllData">刷新</button>
         </div>
+      </div>
+
+      <div class="pr-workbench__flow-strip" aria-label="当前工作流状态">
+        <article
+          v-for="item in workbenchFlow"
+          :key="`compact-flow-${item.key}`"
+          class="pr-flow-step"
+          :class="[`tone-${item.tone}`, { 'is-active': activeTab === item.key }]"
+        >
+          <span>{{ item.label }}</span>
+          <strong>{{ item.value }}</strong>
+          <small>{{ item.desc }}</small>
+        </article>
       </div>
 
       <div class="pr-workbench__compact-grid">
@@ -2883,9 +2965,9 @@ onMounted(() => {
       </div>
     </section>
 
-    <section v-else class="pr-workbench__hero glass-card hover-lift card-accent-left card-gradient-overlay">
+    <section v-else class="pr-workbench__hero glass-card">
       <div class="pr-workbench__hero-copy">
-        <p class="pr-workbench__eyebrow">Business Control Center</p>
+        <p class="pr-workbench__eyebrow">业务资料中台</p>
         <h1>业务协同工作台</h1>
         <p class="pr-workbench__hero-text">
           产品、客户、运营工作、监测排班统一管理；先维护人员池，再进行排班。
@@ -2898,11 +2980,26 @@ onMounted(() => {
           <button type="button" class="pr-button" :disabled="loading" @click="loadAllData">刷新数据</button>
         </div>
       </div>
-      <div class="pr-workbench__hero-metrics">
-        <article class="pr-mini-metric"><span>产品</span><strong>{{ workbenchSummary.productCount }}</strong></article>
-        <article class="pr-mini-metric"><span>客户</span><strong>{{ workbenchSummary.customerCount }}</strong></article>
-        <article class="pr-mini-metric"><span>试用</span><strong>{{ workbenchSummary.trialCount }}</strong></article>
-        <article class="pr-mini-metric"><span>在岗</span><strong>{{ workbenchSummary.staffCount }}</strong></article>
+      <div class="pr-workbench__hero-console">
+        <div class="pr-workbench__hero-status">
+          <span>当前工作域</span>
+          <strong>{{ activeTabMeta.label }}</strong>
+          <small>{{ activeTabRecordCount }} 条匹配记录</small>
+        </div>
+        <div class="pr-workbench__flow-strip" aria-label="业务工作流状态">
+          <button
+            v-for="item in workbenchFlow"
+            :key="`hero-flow-${item.key}`"
+            type="button"
+            class="pr-flow-step"
+            :class="[`tone-${item.tone}`, { 'is-active': activeTab === item.key }]"
+            @click="activeTab = item.key"
+          >
+            <span>{{ item.label }}</span>
+            <strong>{{ item.value }}</strong>
+            <small>{{ item.desc }}</small>
+          </button>
+        </div>
       </div>
     </section>
 
@@ -2944,16 +3041,18 @@ onMounted(() => {
       </div>
     </section>
 
-    <nav v-if="!isSingleTab" class="pr-tabs">
+    <nav v-if="!isSingleTab" class="pr-tabs" aria-label="业务管理模块">
       <button
-        v-for="tab in tabOptions"
+        v-for="tab in workbenchTabs"
         :key="tab.key"
         type="button"
         class="pr-tabs__item"
         :class="{ 'is-active': activeTab === tab.key }"
         @click="activeTab = tab.key"
       >
-        {{ tab.label }}
+        <span>{{ tab.label }}</span>
+        <strong>{{ tab.count }}</strong>
+        <small>{{ tab.status }}</small>
       </button>
     </nav>
 
@@ -2973,15 +3072,15 @@ onMounted(() => {
       <aside class="pr-panel pr-list-panel" :class="{ 'pr-list-panel--schedule': activeTab === 'monitoring' }">
         <div class="pr-section-head">
           <div>
-            <p class="pr-section-kicker">List & Filter</p>
+            <p class="pr-section-kicker">列表筛选</p>
             <h2>{{ tabOptions.find((item) => item.key === activeTab)?.label }}</h2>
           </div>
           <button
             type="button"
             class="pr-link-btn"
-            @click="activeTab === 'products' ? createNewProduct() : activeTab === 'customers' ? createNewCustomer() : activeTab === 'monitoring' ? createNewSchedule('monitoring') : createNewStaff()"
+            @click="createActiveTabRecord"
           >
-            新建
+            {{ activeTabActionLabel }}
           </button>
         </div>
 
@@ -4081,10 +4180,15 @@ onMounted(() => {
 
 <style scoped>
 .pr-workbench {
+  --pr-mint: #0f9f6e;
+  --pr-mint-strong: #0a8f62;
+  --pr-line: rgba(15, 23, 42, 0.08);
+  --pr-soft-line: rgba(14, 203, 129, 0.14);
+  --pr-surface: rgba(255, 255, 255, 0.96);
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
   color: var(--text-primary, #1e2329);
 }
 
@@ -4095,14 +4199,15 @@ onMounted(() => {
   flex-direction: column;
   gap: 14px;
   padding: 18px;
-  border: 1px solid rgba(14, 203, 129, 0.14);
-  border-radius: 24px;
+  border: 1px solid var(--pr-soft-line);
+  border-radius: 18px;
   background:
     radial-gradient(circle at 88% 8%, rgba(14, 203, 129, 0.12), transparent 28%),
     linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(246, 254, 250, 0.94));
   box-shadow:
-    0 14px 36px rgba(15, 23, 42, 0.055),
+    0 14px 32px rgba(15, 23, 42, 0.055),
     inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  animation: prWorkbenchRise 0.42s ease both;
 }
 
 .pr-workbench__compact-overview::before {
@@ -4134,10 +4239,10 @@ onMounted(() => {
 .pr-workbench__compact-head h1 {
   margin: 6px 0 0;
   color: #101827;
-  font-size: clamp(24px, 3vw, 34px);
+  font-size: 28px;
   font-weight: 700;
-  line-height: 1.05;
-  letter-spacing: -0.04em;
+  line-height: 1.12;
+  letter-spacing: 0;
 }
 
 .pr-workbench__compact-head p:not(.pr-workbench__eyebrow) {
@@ -4161,13 +4266,89 @@ onMounted(() => {
   gap: 12px;
 }
 
+.pr-workbench__flow-strip {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pr-flow-step {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "label value"
+    "desc value";
+  align-items: center;
+  gap: 2px 10px;
+  min-height: 76px;
+  padding: 13px 14px;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.78);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.74);
+}
+
+button.pr-flow-step {
+  cursor: pointer;
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+}
+
+button.pr-flow-step:hover {
+  transform: translateY(-1px);
+  border-color: rgba(15, 159, 110, 0.22);
+  box-shadow: 0 10px 22px rgba(15, 23, 42, 0.07);
+}
+
+.pr-flow-step::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: var(--chart-color, var(--pr-mint));
+  opacity: 0.72;
+}
+
+.pr-flow-step.is-active {
+  border-color: rgba(15, 159, 110, 0.28);
+  background: linear-gradient(135deg, rgba(14, 203, 129, 0.11), rgba(255, 255, 255, 0.92));
+  box-shadow: 0 12px 24px rgba(15, 159, 110, 0.11);
+}
+
+.pr-flow-step span {
+  grid-area: label;
+  color: rgba(30, 35, 41, 0.78);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.pr-flow-step strong {
+  grid-area: value;
+  color: #101827;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.pr-flow-step small {
+  grid-area: desc;
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+}
+
 .pr-compact-metric {
   position: relative;
   overflow: hidden;
   min-height: 82px;
   padding: 14px 16px;
   border: 1px solid rgba(14, 203, 129, 0.12);
-  border-radius: 18px;
+  border-radius: 14px;
   background: rgba(255, 255, 255, 0.86);
   box-shadow: 0 8px 22px rgba(15, 23, 42, 0.045);
 }
@@ -4202,7 +4383,7 @@ onMounted(() => {
   color: #101827;
   font-size: 28px;
   font-weight: 700;
-  letter-spacing: -0.05em;
+  letter-spacing: 0;
 }
 
 .pr-workbench__chart-row {
@@ -4214,7 +4395,7 @@ onMounted(() => {
 .pr-chart-card {
   padding: 16px;
   border: 1px solid rgba(15, 23, 42, 0.07);
-  border-radius: 20px;
+  border-radius: 16px;
   background: rgba(255, 255, 255, 0.92);
   box-shadow: 0 10px 26px rgba(15, 23, 42, 0.045);
 }
@@ -4230,7 +4411,7 @@ onMounted(() => {
   margin: 4px 0 0;
   font-size: 18px;
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: 0;
 }
 
 .pr-chart-card__desc {
@@ -4310,7 +4491,7 @@ onMounted(() => {
   min-height: 70px;
   padding: 12px;
   border: 1px solid rgba(15, 23, 42, 0.06);
-  border-radius: 16px;
+  border-radius: 14px;
   background: rgba(248, 250, 252, 0.9);
 }
 
@@ -4318,7 +4499,7 @@ onMounted(() => {
   display: block;
   margin-top: 6px;
   font-size: 23px;
-  letter-spacing: -0.04em;
+  letter-spacing: 0;
 }
 
 .pr-focus-list {
@@ -4336,30 +4517,31 @@ onMounted(() => {
 
 .pr-workbench__hero {
   display: grid;
-  grid-template-columns: minmax(0, 1.7fr) minmax(250px, 0.8fr);
+  grid-template-columns: minmax(0, 0.92fr) minmax(480px, 1.08fr);
   gap: 16px;
-  padding: 22px;
-  border-radius: 22px;
+  align-items: stretch;
+  padding: 18px;
+  border-radius: 18px;
   border: 1px solid rgba(11, 151, 108, 0.12);
   background:
-    radial-gradient(circle at top right, rgba(15, 159, 110, 0.16), transparent 35%),
+    radial-gradient(circle at top right, rgba(15, 159, 110, 0.1), transparent 34%),
     linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(240, 251, 247, 0.92));
-  box-shadow: 0 12px 32px rgba(15, 159, 110, 0.07);
+  box-shadow: 0 12px 30px rgba(15, 159, 110, 0.065);
+  animation: prWorkbenchRise 0.42s ease both;
 }
 .pr-workbench__hero.glass-card {
   background:
-    radial-gradient(circle at top right, rgba(15, 159, 110, 0.16), transparent 35%),
+    radial-gradient(circle at top right, rgba(15, 159, 110, 0.1), transparent 34%),
     linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(240, 251, 247, 0.92)) !important;
-  backdrop-filter: blur(16px) saturate(140%) !important;
-  -webkit-backdrop-filter: blur(16px) saturate(140%) !important;
+  backdrop-filter: blur(10px) saturate(120%) !important;
+  -webkit-backdrop-filter: blur(10px) saturate(120%) !important;
 }
 
 .pr-workbench__eyebrow,
 .pr-section-kicker {
   font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
+  letter-spacing: 0;
   color: #0f9f6e;
 }
 
@@ -4368,8 +4550,8 @@ onMounted(() => {
 .pr-detail-head h2 {
   margin: 6px 0 0;
   font-size: 26px;
-  font-weight: 750;
-  letter-spacing: -0.03em;
+  font-weight: 700;
+  letter-spacing: 0;
   line-height: 1.15;
 }
 
@@ -4388,10 +4570,39 @@ onMounted(() => {
   margin-top: 14px;
 }
 
-.pr-workbench__hero-metrics {
+.pr-workbench__hero-console {
   display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 12px;
+}
+
+.pr-workbench__hero-console .pr-workbench__flow-strip {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+}
+
+.pr-workbench__hero-status {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid rgba(15, 159, 110, 0.12);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.pr-workbench__hero-status span,
+.pr-workbench__hero-status small {
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.pr-workbench__hero-status strong {
+  color: #101827;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0;
 }
 
 .pr-mini-metric,
@@ -4419,8 +4630,8 @@ onMounted(() => {
 
 .pr-mini-metric strong {
   font-size: 28px;
-  font-weight: 750;
-  letter-spacing: -0.04em;
+  font-weight: 700;
+  letter-spacing: 0;
 }
 
 .pr-workbench__toolbar {
@@ -4542,11 +4753,11 @@ onMounted(() => {
   color: var(--text-secondary, #5e6673);
 }
 
-.tone-mint { border-color: rgba(15, 159, 110, 0.14); }
-.tone-green { border-color: rgba(34, 197, 94, 0.14); }
-.tone-gold { border-color: rgba(234, 179, 8, 0.18); }
-.tone-blue { border-color: rgba(59, 130, 246, 0.16); }
-.tone-danger { border-color: rgba(239, 68, 68, 0.18); }
+.tone-mint { --chart-color: #0f9f6e; border-color: rgba(15, 159, 110, 0.14); }
+.tone-green { --chart-color: #22c55e; border-color: rgba(34, 197, 94, 0.14); }
+.tone-gold { --chart-color: #f59e0b; border-color: rgba(234, 179, 8, 0.18); }
+.tone-blue { --chart-color: #3b82f6; border-color: rgba(59, 130, 246, 0.16); }
+.tone-danger { --chart-color: #ef4444; border-color: rgba(239, 68, 68, 0.18); }
 
 .pr-compact-metric.tone-mint { --metric-glow: rgba(14, 203, 129, 0.14); }
 .pr-compact-metric.tone-green { --metric-glow: rgba(34, 197, 94, 0.14); }
@@ -4574,25 +4785,80 @@ onMounted(() => {
 .pr-tabs {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  gap: 10px;
 }
 
 .pr-tabs__item {
-  border: none;
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "label count"
+    "status count";
+  align-items: center;
+  gap: 3px 10px;
+  min-height: 68px;
+  border: 1px solid rgba(15, 23, 42, 0.07);
   border-radius: 14px;
-  padding: 11px 14px;
-  background: rgba(255, 255, 255, 0.72);
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.82);
   color: var(--text-secondary, #5e6673);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.04);
+  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+
+.pr-tabs__item::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: rgba(15, 159, 110, 0.2);
+}
+
+.pr-tabs__item span {
+  grid-area: label;
+  color: #1e2329;
   font-size: 14px;
   font-weight: 700;
-  cursor: pointer;
-  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.pr-tabs__item strong {
+  grid-area: count;
+  color: #101827;
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.pr-tabs__item small {
+  grid-area: status;
+  color: rgba(94, 102, 115, 0.78);
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .pr-tabs__item.is-active {
-  background: linear-gradient(135deg, #0f9f6e, #22c55e);
-  color: white;
-  box-shadow: 0 10px 22px rgba(15, 159, 110, 0.2);
+  border-color: rgba(15, 159, 110, 0.28);
+  background: linear-gradient(135deg, rgba(14, 203, 129, 0.14), rgba(255, 255, 255, 0.94));
+  box-shadow: 0 12px 24px rgba(15, 159, 110, 0.12);
+}
+
+.pr-tabs__item.is-active::before {
+  background: #0f9f6e;
+}
+
+.pr-button:focus-visible,
+.pr-link-btn:focus-visible,
+.pr-icon-btn:focus-visible,
+.pr-tabs__item:focus-visible,
+button.pr-flow-step:focus-visible,
+.pr-list-item:focus-visible {
+  outline: 3px solid rgba(15, 159, 110, 0.22);
+  outline-offset: 3px;
 }
 
 .pr-stats {
@@ -4606,7 +4872,8 @@ onMounted(() => {
   flex-direction: column;
   gap: 6px;
   padding: 14px;
-  border-radius: 16px;
+  border-radius: 14px;
+  animation: prWorkbenchRise 0.36s ease both;
 }
 
 .pr-stat-card span {
@@ -4616,14 +4883,14 @@ onMounted(() => {
 
 .pr-stat-card strong {
   font-size: 26px;
-  font-weight: 750;
-  letter-spacing: -0.04em;
+  font-weight: 700;
+  letter-spacing: 0;
 }
 
 .pr-layout {
   display: grid;
-  grid-template-columns: 330px minmax(0, 1fr);
-  gap: 14px;
+  grid-template-columns: minmax(320px, 0.36fr) minmax(0, 1fr);
+  gap: 16px;
   align-items: start;
 }
 
@@ -4634,12 +4901,15 @@ onMounted(() => {
 
 .pr-panel {
   padding: 18px;
-  border-radius: 20px;
+  border-radius: 18px;
 }
 
 .pr-list-panel {
   position: sticky;
   top: 72px;
+  border-color: rgba(15, 159, 110, 0.12);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(247, 254, 251, 0.94));
 }
 
 .pr-list-panel--schedule {
@@ -4675,11 +4945,12 @@ onMounted(() => {
   background: rgba(248, 250, 252, 0.92);
   cursor: pointer;
   text-align: left;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease, background 0.18s ease;
 }
 
 .pr-list-item.is-active {
   border-color: rgba(15, 159, 110, 0.36);
+  background: rgba(255, 255, 255, 0.98);
   box-shadow: 0 0 0 4px rgba(15, 159, 110, 0.08);
 }
 
@@ -5908,6 +6179,10 @@ onMounted(() => {
     grid-template-columns: 1fr;
   }
 
+  .pr-workbench__hero-console .pr-workbench__flow-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
   .pr-layout--schedule-focus {
     --schedule-list-width: 0px;
   }
@@ -5947,8 +6222,9 @@ onMounted(() => {
   .pr-stats,
   .pr-tabs,
   .pr-workbench__compact-grid,
+  .pr-workbench__flow-strip,
+  .pr-workbench__hero-console .pr-workbench__flow-strip,
   .pr-signal-grid,
-  .pr-workbench__hero-metrics,
   .pr-form-grid,
   .pr-filter-grid {
     grid-template-columns: 1fr 1fr;
@@ -5991,6 +6267,10 @@ onMounted(() => {
     font-size: 24px;
   }
 
+  .pr-flow-step {
+    min-height: 68px;
+  }
+
   .pr-bar,
   .pr-focus-item {
     grid-template-columns: 1fr;
@@ -5999,6 +6279,36 @@ onMounted(() => {
 
   .pr-matrix__row {
     min-width: 680px;
+  }
+}
+
+@keyframes prWorkbenchRise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pr-workbench__compact-overview,
+  .pr-workbench__hero,
+  .pr-stat-card {
+    animation: none;
+  }
+
+  .pr-reminder,
+  .pr-list-item,
+  .pr-chip,
+  .pr-button,
+  .pr-link-btn,
+  .pr-icon-btn,
+  .pr-tabs__item,
+  button.pr-flow-step {
+    transition: none;
   }
 }
 </style>
