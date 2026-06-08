@@ -114,6 +114,7 @@ function createPillarGapBrief(gap) {
 }
 
 function openNextAction(action) {
+  store.queueCreatorAction(action)
   ws.setPage(action.targetPage || 'pipeline')
 }
 

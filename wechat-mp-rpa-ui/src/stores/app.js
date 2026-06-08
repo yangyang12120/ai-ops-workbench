@@ -284,6 +284,7 @@ export const useAppStore = defineStore('app', () => {
   const activeHotMaterialId = ref('')
   const platformDrafts = ref([])
   const publishSchedule = ref([])
+  const pendingCreatorAction = ref(null)
 
   const activeTask = computed(() => serverState.value?.activeTask ?? serverState.value?.task ?? null)
   const isRunning = computed(() => activeTask.value?.status === 'running')
@@ -628,6 +629,22 @@ export const useAppStore = defineStore('app', () => {
     } catch { /* ignore */ }
   }
 
+  function queueCreatorAction(action) {
+    pendingCreatorAction.value = action
+      ? {
+          key: action.key,
+          payload: action.payload || {},
+          queuedAt: new Date().toISOString(),
+        }
+      : null
+  }
+
+  function consumeQueuedCreatorAction() {
+    const action = pendingCreatorAction.value
+    pendingCreatorAction.value = null
+    return action
+  }
+
   function addHotMaterial(input) {
     const rawTitle = String(input?.title || '').trim()
     const rawText = String(input?.rawText || input?.text || input?.summary || '').trim()
@@ -797,7 +814,8 @@ export const useAppStore = defineStore('app', () => {
     composeForm, publishForm, gptImagePrompt, packageResult,
     hotMaterials, activeHotMaterialId, activeHotMaterial, platformDrafts,
     publishSchedule, publishScheduleSorted, publishScheduleReadiness,
-    publishReviewSummary, publishReuseCandidates, contentPillarCoverage, contentPillarGaps, creatorNextActions, nextPublishScheduleItem,
+    publishReviewSummary, publishReuseCandidates, contentPillarCoverage, contentPillarGaps, creatorNextActions,
+    pendingCreatorAction, nextPublishScheduleItem,
     publishCheckItems: PUBLISH_CHECK_ITEMS,
     contentPillars: CONTENT_PILLARS,
     history,
@@ -809,6 +827,7 @@ export const useAppStore = defineStore('app', () => {
     loadSettings, saveSettings, fetchState, startPolling, stopPolling,
     fetchTemplates, fetchHistory, taskStatusLabel, taskLabelText,
     loadCreatorWorkflow, saveCreatorWorkflow,
+    queueCreatorAction, consumeQueuedCreatorAction,
     addHotMaterial, removeHotMaterial, selectHotMaterial,
     applyHotMaterialToCompose, backflowScheduleItemToMaterial, addPillarGapMaterial, setPlatformDrafts,
     addPublishScheduleItem, addPlatformDraftToSchedule,

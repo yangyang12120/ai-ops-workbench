@@ -809,7 +809,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, nextTick } from 'vue'
 import GlassCard from './ui/GlassCard.vue'
 import EmptyState from './ui/EmptyState.vue'
 import StatusBadge from './ui/StatusBadge.vue'
@@ -820,6 +820,10 @@ import { findStrategyPreset } from '../services/aiStrategies.js'
 const store = useAppStore()
 onMounted(() => {
   store.loadCreatorWorkflow()
+  nextTick(() => {
+    const action = store.consumeQueuedCreatorAction()
+    if (action) runNextAction(action)
+  })
 })
 
 const composeBusy = ref(false)
@@ -1888,6 +1892,11 @@ function runNextAction(action) {
 
   if (action.key === 'fill-pillar-gap') {
     const gap = store.contentPillarGaps.find(item => item.key === action.payload?.pillarKey) || store.contentPillarGaps[0]
+    if (!gap) {
+      composeMessage.value = '当前内容支柱已经补齐，暂时没有补位动作'
+      composeError.value = false
+      return
+    }
     createPillarGapMaterial(gap, true)
     return
   }
