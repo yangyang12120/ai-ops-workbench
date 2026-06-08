@@ -73,7 +73,10 @@
               <strong>今日行动结果</strong>
               <span>记录从执行队列触发的动作，方便团队接手继续做</span>
             </div>
-            <button type="button" @click="store.clearCreatorActionLogs()">清空记录</button>
+            <div class="action-log-card__actions">
+              <button type="button" @click="copyHandoffText">复制交接单</button>
+              <button type="button" @click="store.clearCreatorActionLogs()">清空记录</button>
+            </div>
           </div>
           <div class="action-log-list">
             <article v-for="log in recentActionLogs" :key="log.id">
@@ -1840,6 +1843,17 @@ async function copyPlatformDraft(draft) {
   }
 }
 
+async function copyHandoffText() {
+  try {
+    await navigator.clipboard.writeText(store.creatorHandoffText)
+    composeMessage.value = '今日交接单已复制'
+    composeError.value = false
+  } catch {
+    composeMessage.value = '复制交接单失败，请手动选中文本'
+    composeError.value = true
+  }
+}
+
 function schedulePlatformDraft(draft) {
   const item = store.addPlatformDraftToSchedule(draft)
   if (!item) return
@@ -3585,6 +3599,13 @@ function isRunSuccess(run) {
   color: rgba(71, 85, 105, 0.76);
   font-size: 12px;
   font-weight: 800;
+}
+
+.action-log-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .action-log-card__head button {

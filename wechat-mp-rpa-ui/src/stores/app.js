@@ -516,6 +516,56 @@ export const useAppStore = defineStore('app', () => {
 
     return actions.sort((a, b) => a.priority - b.priority).slice(0, 6)
   })
+  const creatorHandoffText = computed(() => {
+    const lines = [
+      '【新媒体今日交接】',
+      `生成时间：${new Date().toLocaleString('zh-CN', { hour12: false })}`,
+      '',
+      '一、已执行动作',
+    ]
+
+    const logs = creatorActionLogs.value.slice(0, 5)
+    if (logs.length) {
+      logs.forEach((log, index) => {
+        lines.push(`${index + 1}. [${log.stage}] ${log.title}${log.detail ? `：${log.detail}` : ''}`)
+      })
+    } else {
+      lines.push('暂无执行记录。')
+    }
+
+    lines.push('', '二、下一步待办')
+    const actions = creatorNextActions.value.slice(0, 5)
+    if (actions.length) {
+      actions.forEach((action, index) => {
+        lines.push(`${index + 1}. [${action.stage}] ${action.title} - ${action.detail}`)
+      })
+    } else {
+      lines.push('暂无待办动作。')
+    }
+
+    lines.push('', '三、发布排期')
+    const schedule = publishScheduleSorted.value.slice(0, 4)
+    if (schedule.length) {
+      schedule.forEach((item, index) => {
+        const progress = getPublishChecklistProgress(item)
+        lines.push(`${index + 1}. ${item.platform}｜${item.title}｜${item.status === 'published' ? '已发布' : '待发布'}｜质检 ${progress.done}/${progress.total}`)
+      })
+    } else {
+      lines.push('暂无发布排期。')
+    }
+
+    lines.push('', '四、栏目缺口')
+    const gaps = contentPillarGaps.value.slice(0, 3)
+    if (gaps.length) {
+      gaps.forEach((gap, index) => {
+        lines.push(`${index + 1}. ${gap.label} 还差 ${gap.gap} 条：${gap.ideas[0]?.title || `${gap.label}补位选题`}`)
+      })
+    } else {
+      lines.push('内容支柱目标已覆盖。')
+    }
+
+    return lines.join('\n')
+  })
 
   const sessionStatus = computed(() => serverState.value?.wechatSession ?? '未准备')
   const browserChannel = computed(() => serverState.value?.browserChannel ?? '-')
@@ -848,7 +898,7 @@ export const useAppStore = defineStore('app', () => {
     composeForm, publishForm, gptImagePrompt, packageResult,
     hotMaterials, activeHotMaterialId, activeHotMaterial, platformDrafts,
     publishSchedule, publishScheduleSorted, publishScheduleReadiness, creatorActionLogs,
-    publishReviewSummary, publishReuseCandidates, contentPillarCoverage, contentPillarGaps, creatorNextActions,
+    publishReviewSummary, publishReuseCandidates, contentPillarCoverage, contentPillarGaps, creatorNextActions, creatorHandoffText,
     pendingCreatorAction, nextPublishScheduleItem,
     publishCheckItems: PUBLISH_CHECK_ITEMS,
     contentPillars: CONTENT_PILLARS,

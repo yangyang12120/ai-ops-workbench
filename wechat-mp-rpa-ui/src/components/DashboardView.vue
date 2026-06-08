@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import GlassCard from './ui/GlassCard.vue'
 import EmptyState from './ui/EmptyState.vue'
 import { useAppStore } from '../stores/app.js'
@@ -8,6 +8,7 @@ import { useCountUp } from '../composables/useCountUp.js'
 
 const store = useAppStore()
 const ws = useWorkspaceStore()
+const handoffMessage = ref('')
 
 onMounted(() => {
   store.loadCreatorWorkflow()
@@ -117,6 +118,15 @@ function createPillarGapBrief(gap) {
 function openNextAction(action) {
   store.queueCreatorAction(action)
   ws.setPage(action.targetPage || 'pipeline')
+}
+
+async function copyHandoffText() {
+  try {
+    await navigator.clipboard.writeText(store.creatorHandoffText)
+    handoffMessage.value = '交接单已复制'
+  } catch {
+    handoffMessage.value = '复制失败，请到流水线里手动复制'
+  }
 }
 
 const visualDistributionSlots = computed(() => {
@@ -305,7 +315,10 @@ function handleVisualSlot(slot) {
       <div v-if="recentActionLogs.length" class="dashboard__action-log">
         <div class="dashboard__action-log-head">
           <strong>最近行动结果</strong>
-          <button type="button" @click="store.clearCreatorActionLogs()">清空</button>
+          <div>
+            <button type="button" @click="copyHandoffText">复制交接单</button>
+            <button type="button" @click="store.clearCreatorActionLogs()">清空</button>
+          </div>
         </div>
         <article v-for="log in recentActionLogs" :key="log.id">
           <span>{{ log.stage }}</span>
@@ -317,7 +330,9 @@ function handleVisualSlot(slot) {
       </div>
       <div class="dashboard__workflow-actions">
         <button class="btn-primary" type="button" @click="ws.setPage('pipeline')">进入内容流水线</button>
+        <button class="btn-ghost-sm" type="button" @click="copyHandoffText">复制今日交接单</button>
         <button class="btn-ghost-sm" type="button" @click="ws.setPage('files')">查看素材库</button>
+        <span v-if="handoffMessage">{{ handoffMessage }}</span>
       </div>
     </GlassCard>
 
@@ -834,6 +849,13 @@ function handleVisualSlot(slot) {
   color: #14532d;
   font-size: 13px;
   font-weight: 950;
+}
+
+.dashboard__action-log-head div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
 }
 
 .dashboard__action-log-head button {
