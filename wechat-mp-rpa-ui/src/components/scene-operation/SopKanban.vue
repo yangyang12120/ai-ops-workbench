@@ -103,6 +103,59 @@ const compactBoardSummary = computed(() => {
     { label: '完成率', value: `${stats.value.donePercent}%`, tone: 'green' },
   ]
 })
+const commandFlow = computed(() => [
+  {
+    key: 'intake',
+    label: '接入',
+    value: stats.value.total,
+    hint: '业务 / 危机 / SOP / AI',
+    state: stats.value.total ? 'complete' : 'idle',
+  },
+  {
+    key: 'assign',
+    label: '分派',
+    value: stats.value.counts.todo || 0,
+    hint: '待定负责人和优先级',
+    state: stats.value.counts.todo ? 'active' : 'complete',
+  },
+  {
+    key: 'doing',
+    label: '推进',
+    value: stats.value.counts.doing || 0,
+    hint: '正在处置',
+    state: stats.value.counts.doing ? 'active' : 'idle',
+  },
+  {
+    key: 'review',
+    label: '复核',
+    value: stats.value.counts.review || 0,
+    hint: '等待复盘确认',
+    state: stats.value.counts.review ? 'active' : 'idle',
+  },
+  {
+    key: 'done',
+    label: '闭环',
+    value: `${stats.value.donePercent}%`,
+    hint: `${stats.value.counts.done || 0} 项已完成`,
+    state: stats.value.donePercent >= 80 ? 'complete' : 'idle',
+  },
+])
+const sourceSummary = computed(() => Object.entries(SOURCE_META)
+  .map(([key, label]) => ({
+    key,
+    label,
+    count: cards.value.filter((card) => card.source === key).length,
+  }))
+  .filter((item) => item.count)
+)
+const hasActiveFilters = computed(() => filterArea.value !== 'all' || filterPriority.value !== 'all')
+const filterSummaryText = computed(() => {
+  const parts = []
+  if (filterArea.value !== 'all') parts.push(AREA_META[filterArea.value] || filterArea.value)
+  if (filterPriority.value !== 'all') parts.push(PRIORITY_META[filterPriority.value]?.label || filterPriority.value)
+  const label = parts.length ? parts.join(' / ') : '全部任务'
+  return `${label} · ${filteredCards.value.length}/${cards.value.length} 项`
+})
 
 const tableCards = computed(() => {
   const colOrder = Object.fromEntries(COLUMNS.map((item, index) => [item.key, index]))
@@ -315,6 +368,41 @@ function focusActionCard(card) {
   viewMode.value = 'board'
   expandedCardId.value = card.id
 }
+function clearFilters() {
+  filterArea.value = 'all'
+  filterPriority.value = 'all'
+}
+function priorityColor(priority) {
+  return PRIORITY_META[priority]?.color || '#64748b'
+}
+function priorityBg(priority) {
+  const map = {
+    urgent: 'rgba(220, 38, 38, 0.12)',
+    high: 'rgba(217, 119, 6, 0.13)',
+    mid: 'rgba(37, 99, 235, 0.11)',
+    low: 'rgba(100, 116, 139, 0.1)',
+  }
+  return map[priority] || 'rgba(100, 116, 139, 0.1)'
+}
+function priorityBorder(priority) {
+  const map = {
+    urgent: 'rgba(220, 38, 38, 0.42)',
+    high: 'rgba(217, 119, 6, 0.42)',
+    mid: 'rgba(37, 99, 235, 0.34)',
+    low: 'rgba(100, 116, 139, 0.28)',
+  }
+  return map[priority] || 'rgba(100, 116, 139, 0.28)'
+}
+function cardStyle(card) {
+  return {
+    '--priority-color': priorityColor(card.priority),
+    '--priority-bg': priorityBg(card.priority),
+    '--priority-border': priorityBorder(card.priority),
+  }
+}
+function stepDelay(index) {
+  return `${Math.min(index, 8) * 42}ms`
+}
 function formatSyncTime(value) { if (!value) return '未同步'; const date = new Date(value); return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) }
 function changePriority(card, priority) { card.priority = normalizePriority(priority) }
 function changeOwner(card, owner) { card.owner = owner }
@@ -375,6 +463,11 @@ onBeforeUnmount(() => {
         <p class="sk__eyebrow">任务指挥条</p>
         <h2>统一任务看板</h2>
         <p>业务提醒、AI 推送、危机雷达和 SOP 生成的动作统一进入看板，先筛优先级，再拖动推进。</p>
+        <div class="sk__source-strip" aria-label="任务来源分布">
+          <span v-for="source in sourceSummary" :key="source.key">
+            {{ source.label }} <strong>{{ source.count }}</strong>
+          </span>
+        </div>
       </div>
       <div class="sk__command-metrics sk__command-metrics--compact">
         <article
@@ -393,6 +486,23 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
+    <section class="sk__flow-strip glass-card" aria-label="任务处置流程">
+      <article
+        v-for="(step, index) in commandFlow"
+        :key="step.key"
+        class="sk__flow-step"
+        :class="`is-${step.state}`"
+        :style="{ '--entry-delay': stepDelay(index) }"
+      >
+        <span>{{ index + 1 }}</span>
+        <div>
+          <strong>{{ step.label }}</strong>
+          <b>{{ step.value }}</b>
+          <small>{{ step.hint }}</small>
+        </div>
+      </article>
+    </section>
+
     <div class="sk__filters sk__filters--sticky">
       <div class="sk__chips">
         <button class="sk__chip" :class="{ active: filterArea === 'all' }" @click="filterArea = 'all'">全部</button>
@@ -409,6 +519,10 @@ onBeforeUnmount(() => {
       <div class="sk__chips">
         <button class="sk__chip" :class="{ active: filterPriority === 'all' }" @click="filterPriority = 'all'">全部优先级</button>
         <button v-for="(meta, key) in PRIORITY_META" :key="key" class="sk__chip" :class="{ active: filterPriority === key }" @click="filterPriority = key">{{ meta.label }}</button>
+      </div>
+      <div class="sk__filter-summary" :class="{ active: hasActiveFilters }">
+        <span>{{ filterSummaryText }}</span>
+        <button v-if="hasActiveFilters" type="button" @click="clearFilters">清除</button>
       </div>
       <div class="sk__view-toggle" aria-label="任务视图切换">
         <button
@@ -562,38 +676,45 @@ onBeforeUnmount(() => {
           <button class="sk__col-add" @click="startAdd(column.key)">+</button>
         </div>
 
-        <div
-          v-for="card in colFilteredCards(column.key)"
-          :key="card.id"
-          class="sk__card hover-lift"
-          :class="{ dragging: dragCardId === card.id }"
-          draggable="true"
-          @dragstart="onDragStart(card, $event)"
-          @dragend="onDragEnd"
-          @click="toggleExpand(card.id)"
-        >
-          <div class="sk__card-top">
-            <span
-              class="sk__badge sk__badge--priority"
-              :style="{ color: PRIORITY_META[card.priority]?.color }"
-            >{{ PRIORITY_META[card.priority]?.label || card.priority }}</span>
-            <span class="sk__badge">{{ card.areaLabel }}</span>
-            <span class="sk__badge">{{ sourceLabel(card.source) }}</span>
-            <button class="sk__delete" @click.stop="deleteCard(card.id)">×</button>
-          </div>
-          <h4>{{ card.title }}</h4>
-          <p>{{ card.owner }}</p>
-          <button type="button" class="sk__source-link" @click.stop="openCardSource(card)">
-            去{{ card.areaLabel || '对应板块' }}处理
-          </button>
-          <div v-if="expandedCardId === card.id" class="sk__expand" @click.stop>
-            <div v-if="card.desc" class="sk__note">{{ card.desc }}</div>
-            <select class="sk__input" :value="card.priority" @change="changePriority(card, $event.target.value)">
-              <option v-for="(meta, key) in PRIORITY_META" :key="key" :value="key">{{ meta.label }}</option>
-            </select>
-            <input class="sk__input" :value="card.owner" @input="changeOwner(card, $event.target.value)" />
-          </div>
-        </div>
+        <TransitionGroup name="sk-card-list" tag="div" class="sk__card-stack">
+          <article
+            v-for="(card, index) in colFilteredCards(column.key)"
+            :key="card.id"
+            class="sk__card"
+            :class="{ dragging: dragCardId === card.id }"
+            :style="{ ...cardStyle(card), '--entry-delay': stepDelay(index) }"
+            draggable="true"
+            role="button"
+            tabindex="0"
+            :aria-expanded="expandedCardId === card.id"
+            @dragstart="onDragStart(card, $event)"
+            @dragend="onDragEnd"
+            @click="toggleExpand(card.id)"
+            @keydown.enter.prevent="toggleExpand(card.id)"
+            @keydown.space.prevent="toggleExpand(card.id)"
+          >
+            <div class="sk__card-top">
+              <span class="sk__badge sk__badge--priority">{{ PRIORITY_META[card.priority]?.label || card.priority }}</span>
+              <span class="sk__badge">{{ card.areaLabel }}</span>
+              <span class="sk__badge">{{ sourceLabel(card.source) }}</span>
+              <button class="sk__delete" @click.stop="deleteCard(card.id)">×</button>
+            </div>
+            <h4>{{ card.title }}</h4>
+            <p>{{ card.owner }}</p>
+            <button type="button" class="sk__source-link" @click.stop="openCardSource(card)">
+              去{{ card.areaLabel || '对应板块' }}处理
+            </button>
+            <Transition name="sk-expand">
+              <div v-if="expandedCardId === card.id" class="sk__expand" @click.stop>
+                <div v-if="card.desc" class="sk__note">{{ card.desc }}</div>
+                <select class="sk__input" :value="card.priority" @change="changePriority(card, $event.target.value)">
+                  <option v-for="(meta, key) in PRIORITY_META" :key="key" :value="key">{{ meta.label }}</option>
+                </select>
+                <input class="sk__input" :value="card.owner" @input="changeOwner(card, $event.target.value)" />
+              </div>
+            </Transition>
+          </article>
+        </TransitionGroup>
 
         <div v-if="addingCol === column.key" class="sk__card sk__form glass-inset glass-inset--brand">
           <input v-model="newCard.title" class="sk__input" placeholder="任务标题" />
@@ -724,7 +845,11 @@ onBeforeUnmount(() => {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
+  --sk-accent: #0ecb81;
+  --sk-accent-strong: #0f766e;
+  --sk-border: rgba(15, 23, 42, 0.08);
+  --sk-shadow: 0 14px 34px rgba(15, 23, 42, 0.065);
   font-family: var(--font-sans, -apple-system, 'PingFang SC', sans-serif);
   color: var(--text-primary, #1e2329);
 }
@@ -737,13 +862,12 @@ onBeforeUnmount(() => {
   overflow: hidden;
   padding: 30px;
   border: 1px solid rgba(14, 203, 129, 0.18);
-  border-radius: 34px;
+  border-radius: 20px;
   background:
-    radial-gradient(circle at 14% 18%, rgba(14, 203, 129, 0.22), transparent 30%),
-    radial-gradient(circle at 86% 8%, rgba(59, 130, 246, 0.13), transparent 28%),
-    linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(239, 255, 248, 0.9) 56%, rgba(245, 249, 255, 0.96));
+    linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(246, 253, 250, 0.94)),
+    radial-gradient(circle at 14% 18%, rgba(14, 203, 129, 0.12), transparent 32%);
   box-shadow:
-    0 24px 68px rgba(14, 203, 129, 0.12),
+    var(--sk-shadow),
     inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
@@ -751,7 +875,7 @@ onBeforeUnmount(() => {
   content: '';
   position: absolute;
   inset: 12px;
-  border-radius: 26px;
+  border-radius: 16px;
   background-image:
     linear-gradient(rgba(14, 203, 129, 0.055) 1px, transparent 1px),
     linear-gradient(90deg, rgba(14, 203, 129, 0.055) 1px, transparent 1px);
@@ -771,10 +895,10 @@ onBeforeUnmount(() => {
   max-width: 680px;
   margin: 8px 0 0;
   color: #101827;
-  font-size: clamp(30px, 4.4vw, 54px);
-  font-weight: 950;
-  line-height: 0.98;
-  letter-spacing: -0.06em;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0;
 }
 
 .sk__command-copy p:not(.sk__eyebrow) {
@@ -804,15 +928,15 @@ onBeforeUnmount(() => {
   background: linear-gradient(135deg, #0ecb81, #14b8a6);
   color: #fff;
   font-size: 10px;
-  font-weight: 950;
-  letter-spacing: 0.12em;
+  font-weight: 700;
+  letter-spacing: 0;
   white-space: nowrap;
 }
 
 .sk__phase-callout b {
   color: #0f766e;
   font-size: 12px;
-  font-weight: 900;
+  font-weight: 700;
   line-height: 1.45;
 }
 
@@ -827,7 +951,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   padding: 18px;
   border: 1px solid rgba(14, 203, 129, 0.14);
-  border-radius: 22px;
+  border-radius: 14px;
   background: rgba(255, 255, 255, 0.76);
   box-shadow: 0 12px 30px rgba(14, 203, 129, 0.08);
 }
@@ -841,7 +965,7 @@ onBeforeUnmount(() => {
   height: 94px;
   border-radius: 999px;
   background: var(--metric-glow, rgba(14, 203, 129, 0.12));
-  filter: blur(14px);
+  filter: blur(10px);
 }
 
 .sk__metric span,
@@ -854,15 +978,15 @@ onBeforeUnmount(() => {
 .sk__metric span {
   color: rgba(94, 102, 115, 0.82);
   font-size: 12px;
-  font-weight: 850;
+  font-weight: 700;
 }
 
 .sk__metric strong {
   margin-top: 6px;
   color: #101827;
-  font-size: 34px;
-  font-weight: 950;
-  letter-spacing: -0.05em;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0;
 }
 
 .sk__metric--slate { --metric-glow: rgba(100, 116, 139, 0.12); }
@@ -878,8 +1002,8 @@ onBeforeUnmount(() => {
 .sk__command--compact {
   grid-template-columns: minmax(0, 0.92fr) minmax(420px, 1fr);
   gap: 14px 18px;
-  padding: 20px 22px;
-  border-radius: 26px;
+  padding: 18px;
+  border-radius: 18px;
   box-shadow:
     0 14px 38px rgba(14, 203, 129, 0.09),
     inset 0 1px 0 rgba(255, 255, 255, 0.88);
@@ -894,9 +1018,9 @@ onBeforeUnmount(() => {
 .sk__command--compact .sk__command-copy h2 {
   max-width: 520px;
   margin-top: 6px;
-  font-size: clamp(26px, 3.2vw, 42px);
+  font-size: 26px;
   font-weight: 700;
-  letter-spacing: -0.05em;
+  letter-spacing: 0;
 }
 
 .sk__command--compact .sk__command-copy p:not(.sk__eyebrow) {
@@ -913,9 +1037,9 @@ onBeforeUnmount(() => {
 }
 
 .sk__command-metrics--compact .sk__metric {
-  min-height: 92px;
+  min-height: 84px;
   padding: 12px;
-  border-radius: 18px;
+  border-radius: 14px;
 }
 
 .sk__command-metrics--compact .sk__metric span {
@@ -924,12 +1048,131 @@ onBeforeUnmount(() => {
 
 .sk__command-metrics--compact .sk__metric strong {
   margin-top: 8px;
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 700;
 }
 
 .sk__command--compact .sk__command-actions {
   margin-top: -2px;
+}
+
+.sk__source-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.sk__source-strip span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border: 1px solid rgba(14, 203, 129, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.8);
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sk__source-strip strong {
+  color: var(--sk-accent-strong);
+  font-size: 12px;
+}
+
+.sk__flow-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--sk-border);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.95) !important;
+  box-shadow: var(--sk-shadow);
+}
+
+.sk__flow-step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 10px;
+  min-height: 78px;
+  padding: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  border-radius: 14px;
+  background: #f8fafc;
+  opacity: 0;
+  transform: translateY(8px);
+  animation: skRise 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation-delay: var(--entry-delay, 0ms);
+}
+
+.sk__flow-step::after {
+  content: "";
+  position: absolute;
+  inset: auto 12px 0;
+  height: 3px;
+  border-radius: 999px 999px 0 0;
+  background: transparent;
+}
+
+.sk__flow-step > span {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: #fff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  color: #111827;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.sk__flow-step strong,
+.sk__flow-step b,
+.sk__flow-step small {
+  display: block;
+}
+
+.sk__flow-step strong {
+  color: #111827;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.sk__flow-step b {
+  margin-top: 4px;
+  color: #0f172a;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.sk__flow-step small {
+  margin-top: 2px;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.sk__flow-step.is-complete {
+  border-color: rgba(14, 203, 129, 0.24);
+  background: linear-gradient(135deg, rgba(14, 203, 129, 0.12), rgba(255, 255, 255, 0.94));
+}
+
+.sk__flow-step.is-complete::after {
+  background: var(--sk-accent);
+}
+
+.sk__flow-step.is-active {
+  border-color: rgba(37, 99, 235, 0.22);
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.09), rgba(255, 255, 255, 0.94));
+}
+
+.sk__flow-step.is-active::after {
+  background: #2563eb;
 }
 
 .sk__route-strip {
@@ -985,7 +1228,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   color: #0f766e;
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -994,7 +1237,7 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
   color: var(--text-secondary, #5e6673);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 /* ── Flex 工具行 ─────────────────────────────────────── */
@@ -1013,7 +1256,7 @@ onBeforeUnmount(() => {
   font-size: var(--text-xl, 18px);
   font-weight: 700;
   color: var(--text-primary, #1e2329);
-  letter-spacing: -0.3px;
+  letter-spacing: 0;
 }
 .sk__header p,
 .sk__today-action p,
@@ -1024,7 +1267,7 @@ onBeforeUnmount(() => {
 }
 .sk__today-action h3 { margin: 0; font-size: var(--text-xl, 18px); font-weight: 700; color: var(--text-primary, #1e2329); }
 .sk__card h4 { margin: 4px 0 2px; font-size: var(--text-md, 14px); font-weight: 600; color: var(--text-primary, #1e2329); line-height: 1.45; }
-.sk__panel h4 { margin: 0 0 4px; font-size: var(--text-xs, 11px); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary, #5e6673); }
+.sk__panel h4 { margin: 0 0 4px; font-size: var(--text-xs, 11px); font-weight: 700; letter-spacing: 0; text-transform: uppercase; color: var(--text-secondary, #5e6673); }
 .sk__modal h3 { margin: 0; font-size: var(--text-lg, 16px); font-weight: 700; color: var(--text-primary, #1e2329); }
 
 .sk__actions,
@@ -1051,7 +1294,7 @@ onBeforeUnmount(() => {
   color: #fff;
   font-weight: 700;
   box-shadow: 0 2px 8px rgba(14, 203, 129, 0.28);
-  letter-spacing: 0.01em;
+  letter-spacing: 0;
 }
 .sk__btn:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(14, 203, 129, 0.38); }
 .sk__btn:active { transform: translateY(0); }
@@ -1104,8 +1347,8 @@ onBeforeUnmount(() => {
 
 .sk__eyebrow {
   font-size: var(--text-xs, 11px);
-  font-weight: 800;
-  letter-spacing: .2em;
+  font-weight: 700;
+  letter-spacing: 0;
   text-transform: uppercase;
   color: var(--color-success);
   margin-bottom: 4px;
@@ -1547,6 +1790,39 @@ onBeforeUnmount(() => {
   box-shadow: 0 10px 26px rgba(15, 23, 42, 0.055);
 }
 
+.sk__filter-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 4px 8px 4px 10px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 999px;
+  background: rgba(248, 250, 252, 0.86);
+  color: var(--text-secondary, #5e6673);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sk__filter-summary.active {
+  border-color: rgba(14, 203, 129, 0.36);
+  background: rgba(14, 203, 129, 0.12);
+  color: var(--sk-accent-strong);
+  box-shadow: inset 3px 0 0 var(--sk-accent);
+}
+
+.sk__filter-summary button {
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.86);
+  color: var(--sk-accent-strong);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 8px;
+}
+
 .sk__chip {
   padding: 5px 12px;
   font-size: var(--text-sm, 12px);
@@ -1652,7 +1928,7 @@ onBeforeUnmount(() => {
   flex: 1;
   font-size: var(--text-md, 14px);
   font-weight: 700;
-  letter-spacing: 0.01em;
+  letter-spacing: 0;
 }
 
 /* 列计数气泡 */
@@ -1691,24 +1967,47 @@ onBeforeUnmount(() => {
   background: rgba(14,203,129,.07) !important;
 }
 
+.sk__card-stack {
+  display: grid;
+  gap: 8px;
+}
+
 /* ── 卡片 ────────────────────────────────────────────── */
 .sk__card {
-  margin-top: 8px;
+  position: relative;
+  margin-top: 0;
   padding: 10px 12px;
   border-radius: 12px;
-  border: 1px solid rgba(15,23,42,.08);
-  background: #fff;
+  border: 1px solid var(--priority-border, rgba(15,23,42,.08));
+  background:
+    linear-gradient(135deg, var(--priority-bg, rgba(255, 255, 255, 0.95)), rgba(255, 255, 255, 0.96));
   box-shadow: 0 1px 4px rgba(15,23,42,.05), 0 4px 12px rgba(15,23,42,.04);
   cursor: pointer;
+  opacity: 0;
+  transform: translateY(8px);
+  animation: skRise 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation-delay: var(--entry-delay, 0ms);
   transition: transform 0.18s var(--ease-out-expo, ease), box-shadow 0.18s ease, border-color 0.18s ease;
   user-select: none;
 }
+.sk__card::before {
+  content: "";
+  position: absolute;
+  inset: 10px auto 10px 0;
+  width: 3px;
+  border-radius: 0 999px 999px 0;
+  background: var(--priority-color, #64748b);
+}
 .sk__card:hover {
-  transform: translateY(-2px);
+  transform: translateY(-1px);
   box-shadow: 0 4px 18px rgba(15,23,42,.10), 0 1px 4px rgba(15,23,42,.06);
-  border-color: rgba(15,23,42,.13);
+  border-color: var(--priority-border, rgba(15,23,42,.13));
 }
 .sk__card:active { transform: translateY(0); }
+.sk__card:focus-visible {
+  outline: 3px solid rgba(14, 203, 129, 0.2);
+  outline-offset: 2px;
+}
 
 /* 拖拽中的卡片 */
 .sk__card.dragging {
@@ -1732,7 +2031,7 @@ onBeforeUnmount(() => {
   font-size: var(--text-xs, 11px);
   font-weight: 700;
   line-height: 1.5;
-  letter-spacing: 0.03em;
+  letter-spacing: 0;
   background: rgba(15,23,42,.06);
   color: var(--text-secondary, #5e6673);
   border: 1px solid transparent;
@@ -1740,8 +2039,9 @@ onBeforeUnmount(() => {
 
 /* 优先级 badge 颜色（通过 inline style color 继承） */
 .sk__badge--priority {
-  border-color: currentColor;
-  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: var(--priority-color, #64748b);
+  border-color: var(--priority-border, rgba(100, 116, 139, 0.28));
+  background: var(--priority-bg, rgba(100, 116, 139, 0.1));
   opacity: 0.95;
 }
 
@@ -1801,7 +2101,7 @@ onBeforeUnmount(() => {
   cursor: pointer;
   font: inherit;
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 700;
   transition: background 0.16s ease, transform 0.16s ease;
 }
 
@@ -1919,6 +2219,32 @@ onBeforeUnmount(() => {
   margin-top: 12px;
 }
 
+.sk-expand-enter-active,
+.sk-expand-leave-active {
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.sk-expand-enter-from,
+.sk-expand-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+.sk-card-list-enter-active,
+.sk-card-list-leave-active {
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.sk-card-list-enter-from,
+.sk-card-list-leave-to {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+.sk-card-list-move {
+  transition: transform 0.2s ease;
+}
+
 .sk__virtual-list {
   overflow-y: auto;
   padding-right: 4px;
@@ -1998,7 +2324,7 @@ onBeforeUnmount(() => {
   color: #0f766e;
   font-size: 11px;
   font-style: normal;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .sk__table {
@@ -2044,7 +2370,7 @@ button.sk__table-row:hover {
   color: var(--text-tertiary, #848e9c);
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0;
 }
 
 .sk__table-row span {
@@ -2060,7 +2386,7 @@ button.sk__table-row:hover {
   background: rgba(14, 203, 129, 0.1);
   color: #0f766e;
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .sk__table-row strong,
@@ -2085,6 +2411,13 @@ button.sk__table-row:hover {
   border-radius: 14px;
   color: var(--text-tertiary, #848e9c);
   font-size: 12px;
+}
+
+@keyframes skRise {
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* ── SOP 导入弹窗 ─────────────────────────────────────── */
@@ -2115,7 +2448,8 @@ button.sk__table-row:hover {
   .sk__command,
   .sk__analysis-grid,
   .sk__board,
-  .sk__calendar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sk__calendar,
+  .sk__flow-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sk__today-head,
   .sk__today-grid {
     grid-template-columns: 1fr;
@@ -2134,13 +2468,20 @@ button.sk__table-row:hover {
   .sk__table-row span:nth-child(4),
   .sk__table-row span:nth-child(5) { display: none; }
   .sk__header { flex-wrap: wrap; gap: 8px; }
+  .sk__route-strip {
+    grid-template-columns: 1fr;
+  }
+  .sk__route-actions {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 @media (max-width: 767px) {
   .sk__command,
   .sk__command-metrics,
   .sk__analysis-grid,
   .sk__board,
-  .sk__calendar { grid-template-columns: 1fr; }
+  .sk__calendar,
+  .sk__flow-strip { grid-template-columns: 1fr; }
   .sk__today-action {
     padding: 14px;
     border-radius: 16px;
@@ -2172,11 +2513,42 @@ button.sk__table-row:hover {
     justify-content: space-between;
   }
   .sk__view-btn { flex: 1; }
+  .sk__filter-summary {
+    width: 100%;
+    justify-content: space-between;
+    border-radius: 12px;
+  }
+  .sk__route-actions {
+    grid-template-columns: 1fr;
+  }
   .sk__table-row {
     grid-template-columns: 1fr;
     gap: 5px;
   }
   .sk__table-row--head { display: none; }
   .sk__col { min-height: 200px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sk__flow-step,
+  .sk__card {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+  .sk__btn,
+  .sk__chip,
+  .sk__route-btn,
+  .sk__today-step,
+  .sk__card,
+  .sk__source-link,
+  .sk__calendar-card,
+  button.sk__table-row,
+  .sk-expand-enter-active,
+  .sk-expand-leave-active,
+  .sk-card-list-enter-active,
+  .sk-card-list-leave-active,
+  .sk-card-list-move {
+    transition: none;
+  }
 }
 </style>
