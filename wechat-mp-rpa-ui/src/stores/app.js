@@ -1264,6 +1264,34 @@ export const useAppStore = defineStore('app', () => {
     return imported
   }
 
+  function addHotspotSourcesToMaterials(items = [], { category = '综合热点' } = {}) {
+    const imported = []
+    for (const item of Array.isArray(items) ? items : []) {
+      const title = String(item?.title || '').trim()
+      const source = String(item?.url || item?.source || '').trim()
+      const rawText = String(item?.summary || item?.description || '').trim()
+      if (!title && !rawText) continue
+      const duplicated = source && hotMaterials.value.some(material => material.source === source)
+      if (duplicated) continue
+      const material = addHotMaterial({
+        title,
+        source,
+        rawText: [
+          item?.provider ? `来源媒体：${item.provider}` : '',
+          item?.publishedAt ? `发布时间：${item.publishedAt}` : '',
+          rawText,
+        ].filter(Boolean).join('\n'),
+        tags: ['热点聚合', category, item?.provider].filter(Boolean),
+        status: 'inbox',
+        category: 'hotspot',
+        pillar: inferMaterialPillar('', ['热点聚合', category, title], rawText),
+        valueScore: rawText ? 4 : 3,
+      })
+      if (material) imported.push(material)
+    }
+    return imported
+  }
+
   function setPlatformDrafts(drafts) {
     platformDrafts.value = Array.isArray(drafts) ? drafts.slice(0, 12) : []
     saveCreatorWorkflow()
@@ -1349,7 +1377,7 @@ export const useAppStore = defineStore('app', () => {
     addCreatorActionLog, clearCreatorActionLogs, setAiRecommendationDrafts, clearAiRecommendationDrafts,
     addHotMaterial, addAiRecommendationToMaterial, removeHotMaterial, selectHotMaterial, updateHotMaterial,
     applyHotMaterialToCompose, backflowScheduleItemToMaterial, addPillarGapMaterial, createSecondTopicFromReview,
-    addWechatArticlesToMaterials, setPlatformDrafts,
+    addWechatArticlesToMaterials, addHotspotSourcesToMaterials, setPlatformDrafts,
     addPublishScheduleItem, addPlatformDraftToSchedule,
     updatePublishScheduleItem, updatePublishScheduleCheck, updatePublishScheduleMetric, removePublishScheduleItem,
     getPublishChecklistProgress, getScheduleReviewScore,

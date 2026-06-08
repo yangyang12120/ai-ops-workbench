@@ -131,6 +131,10 @@
           </div>
           <div class="hotspot-ai-grid">
             <section>
+              <div class="hotspot-source-title">
+                <strong>公众号抓取</strong>
+                <span>需要公众号登录态，适合盯固定账号</span>
+              </div>
               <label>
                 <span class="field-label">公众号/关键词</span>
                 <input v-model="crawlerKeyword" type="text" class="glass-input" placeholder="例如：AI前线、期货日报、36氪 AI" @keydown.enter.prevent="runHotspotCrawler" />
@@ -157,6 +161,47 @@
                   <span>{{ article.digest || article.url || '已抓取文章' }}</span>
                 </article>
                 <button type="button" @click="importCrawlerArticles">抓取结果入库</button>
+              </div>
+            </section>
+            <section>
+              <div class="hotspot-source-title">
+                <strong>全网热点源</strong>
+                <span>复用后端 Bing/Google RSS 聚合，不需要公众号登录</span>
+              </div>
+              <label>
+                <span class="field-label">关键词</span>
+                <input v-model="hotspotQuery" type="text" class="glass-input" placeholder="例如：AI 视频工具、纯碱 供需、内容自动化" @keydown.enter.prevent="fetchHotspotSources" />
+              </label>
+              <div class="hotspot-crawler-row">
+                <label>
+                  <span>分类</span>
+                  <select v-model="hotspotCategory" class="glass-input">
+                    <option value="AI 工具">AI 工具</option>
+                    <option value="市场热点">市场热点</option>
+                    <option value="期货品种">期货品种</option>
+                    <option value="运营方法">运营方法</option>
+                    <option value="社群故事">社群故事</option>
+                  </select>
+                </label>
+                <label>
+                  <span>条数</span>
+                  <select v-model="hotspotLimit" class="glass-input">
+                    <option :value="5">5</option>
+                    <option :value="8">8</option>
+                    <option :value="12">12</option>
+                  </select>
+                </label>
+                <button class="btn-secondary text-xs" type="button" :disabled="hotspotLoading" @click="fetchHotspotSources">
+                  {{ hotspotLoading ? '聚合中...' : '聚合热点' }}
+                </button>
+              </div>
+              <p v-if="hotspotError" class="hotspot-crawler-error">{{ hotspotError }}</p>
+              <div v-if="hotspotItems.length" class="hotspot-crawler-results">
+                <article v-for="item in hotspotItems.slice(0, 4)" :key="item.url || item.title">
+                  <strong>{{ item.title }}</strong>
+                  <span>{{ item.provider || 'news' }} · {{ item.summary || item.publishedAt || item.url }}</span>
+                </article>
+                <button type="button" @click="importHotspotSources">聚合结果入库</button>
               </div>
             </section>
             <section class="hotspot-ai-prompt">
@@ -1031,6 +1076,12 @@ const crawlerIncludeContent = ref(false)
 const crawlerLoading = ref(false)
 const crawlerResult = ref(null)
 const crawlerError = ref('')
+const hotspotQuery = ref('')
+const hotspotCategory = ref('AI 工具')
+const hotspotLimit = ref(8)
+const hotspotLoading = ref(false)
+const hotspotResult = ref(null)
+const hotspotError = ref('')
 const aiRecommendBusy = ref(false)
 const aiRecommendRawText = ref('')
 const aiRecommendError = ref('')
@@ -1055,6 +1106,7 @@ const aiRecommendationPreview = computed(() => store.aiRecommendationDrafts.slic
 const crawlerArticles = computed(() => crawlerResult.value?.articles ?? [])
 const crawlerAccounts = computed(() => crawlerResult.value?.accounts ?? [])
 const crawlerSelectedAccount = computed(() => crawlerResult.value?.selectedAccount ?? null)
+const hotspotItems = computed(() => hotspotResult.value?.items ?? hotspotResult.value?.data?.items ?? [])
 const activeWechatLoginTask = computed(() => {
   const task = store.activeTask
   return ['login', 'wechat-login'].includes(task?.kind) && task?.status === 'running' ? task : null
@@ -2127,6 +2179,51 @@ function importCrawlerArticles() {
   composeError.value = imported.length === 0
 }
 
+async function fetchHotspotSources() {
+  const query = hotspotQuery.value.trim() || hotspotCategory.value.trim()
+  if (!query) {
+    composeMessage.value = '请先输入热点关键词或选择分类'
+    composeError.value = true
+    return
+  }
+  hotspotLoading.value = true
+  hotspotError.value = ''
+  try {
+    const params = new URLSearchParams({
+      q: query,
+      category: hotspotCategory.value,
+      limit: String(hotspotLimit.value || 8),
+    })
+    const res = await authorizedFetch(`/api/new-media/hotspots?${params.toString()}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok || json.ok === false) {
+      throw new Error(json.error || `HTTP ${res.status}`)
+    }
+    hotspotResult.value = json.data || json
+    composeMessage.value = hotspotItems.value.length
+      ? `已聚合 ${hotspotItems.value.length} 条热点源，可一键入库`
+      : '热点源暂时没有返回结果'
+    composeError.value = hotspotItems.value.length === 0
+  } catch (error) {
+    hotspotError.value = error.message || String(error)
+    composeMessage.value = `热点源聚合失败：${hotspotError.value}`
+    composeError.value = true
+  } finally {
+    hotspotLoading.value = false
+  }
+}
+
+function importHotspotSources() {
+  const imported = store.addHotspotSourcesToMaterials(hotspotItems.value, { category: hotspotCategory.value })
+  composeMessage.value = imported.length
+    ? `已入库 ${imported.length} 条聚合热点素材`
+    : '没有新增热点素材，可能已经入库过'
+  composeError.value = imported.length === 0
+}
+
 async function copyHotspotAiPrompt() {
   try {
     await navigator.clipboard.writeText(store.hotspotAiRecommendationPrompt)
@@ -3072,7 +3169,7 @@ function isRunSuccess(run) {
 
 .hotspot-ai-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -3083,6 +3180,27 @@ function isRunSuccess(run) {
   border: 1px solid rgba(15, 23, 42, 0.08);
   border-radius: 20px;
   background: rgba(255, 255, 255, 0.76);
+}
+
+.hotspot-source-title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.hotspot-source-title strong {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 950;
+}
+
+.hotspot-source-title span {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 850;
+  line-height: 1.45;
+  text-align: right;
 }
 
 .hotspot-crawler-row {

@@ -1110,6 +1110,60 @@ async function fetchNewsRssSources(queries, limit = 6) {
   throw new Error(lastError || "News RSS request failed");
 }
 
+function normalizeHotspotQuery(value) {
+  return ensureString(value).replace(/\s+/g, " ").trim().slice(0, 120);
+}
+
+function normalizeHotspotSources(rawSources = []) {
+  const seen = new Set();
+  return rawSources
+    .filter((item) => item?.title && item?.url)
+    .filter((item) => {
+      const key = String(item.url || item.title).trim();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .map((item) => ({
+      title: ensureString(item.title),
+      url: ensureString(item.url),
+      summary: ensureString(item.summary),
+      provider: ensureString(item.provider || "news"),
+      publishedAt: ensureString(item.publishedAt),
+    }));
+}
+
+async function handleNewMediaHotspots(req, res) {
+  try {
+    const rawQuery = normalizeHotspotQuery(req.query.q || req.query.keyword || req.body?.q || req.body?.keyword);
+    const category = normalizeHotspotQuery(req.query.category || req.body?.category || "综合热点");
+    const limit = Math.min(Math.max(Number(req.query.limit || req.body?.limit) || 8, 1), 20);
+    const query = rawQuery || category || "AI 工具 新媒体 期货 市场热点";
+    const queryExpansions = [
+      query,
+      category && !query.includes(category) ? `${query} ${category}` : "",
+      /ai|人工智能|模型/i.test(query) ? `${query} AI tools product update` : "",
+      /期货|商品|市场|财经|宏观/i.test(query) ? `${query} 期货 市场 供需 库存` : "",
+    ].filter(Boolean);
+    const sources = normalizeHotspotSources(await fetchNewsRssSources([...new Set(queryExpansions)], limit));
+    res.json({
+      ok: true,
+      data: {
+        query,
+        category,
+        fetchedAt: new Date().toISOString(),
+        items: sources.slice(0, limit),
+      },
+      items: sources.slice(0, limit),
+    });
+  } catch (error) {
+    res.status(502).json({
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
 function buildResearchBriefText(request, sources = [], error = "") {
   const labels = {
     "hot-commentary": "热点快评",
@@ -2315,6 +2369,8 @@ async function handleComposeArticleRequest(req, res) {
 
 app.post("/api/compose-article", handleComposeArticleRequest);
 app.post("/api/compose", handleComposeArticleRequest);
+app.get("/api/new-media/hotspots", handleNewMediaHotspots);
+app.post("/api/new-media/hotspots", express.json({ limit: "256kb" }), handleNewMediaHotspots);
 
 app.post(
   "/api/publish",
