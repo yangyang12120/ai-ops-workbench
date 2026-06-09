@@ -148,6 +148,7 @@ At task start:
 - Choose only 1 to 3 relevant skills.
 - Prefer project-specific skills such as `ops-dashboard-ui`, `scene-login-ui`, `new-media-ops-ui`, `operation-light-3d-ui`.
 - For login loops or Cloudflare Worker API proxy failures, use `xiaoyingying-cloudflare-api-proxy`.
+- For Tencent Lighthouse backend sync/restart work, use `xiaoyingying-tencent-backend-deploy`, especially when server GitHub connectivity or TAT `PATH` is unreliable.
 
 During task:
 
