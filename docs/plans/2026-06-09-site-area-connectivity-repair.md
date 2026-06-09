@@ -21,6 +21,22 @@
 - Mobile screenshots show the ICP footer overlapping the bottom navigation.
 - `/api/v1/wechat/crawl` returns 500 for an empty request body. It should fail early with a user-facing 400 validation error.
 
+## Execution Notes: 2026-06-09
+
+- Frontend ICP footer fix was committed in `fb27269` and pushed to `master`.
+- WeChat crawl validation was committed in `509070f` and pushed to `master`.
+- Production backend is on Tencent Lighthouse `YOUR_SERVER_IP`, not this workstation. Do not treat local `D:\www\wechat-mp-rpa` as production.
+- Production backend runtime path is `C:\www\wechat-mp-rpa\backend`; production shared repo path is `C:\www\shared`.
+- Production server could not fetch GitHub raw or `git fetch origin master` during this run, so backend files were deployed through Tencent Cloud TAT in chunks.
+- Production backup created before overwrite: `C:\www\backups\backend-sync-20260609-111519`.
+- Production PM2 process `xiaoyingying-api` was restarted; observed process path `C:\Users\Administrator\.workbuddy\binaries\node\versions\22.12.0\node.exe C:\www\wechat-mp-rpa\backend\server.mjs`.
+- Verified public `https://www.xiaoyingying.top/api/new-media/hotspots` with an `operation` login returned HTTP 200.
+- Verified public `https://www.xiaoyingying.top/api/pr/crisis-radar?limit=20` with an `operation` login returned HTTP 200.
+- Verified public `https://www.xiaoyingying.top/api/v1/wechat/crawl` empty POST with an `operation` login returned HTTP 400.
+- Verified `https://api.xiaoyingying.top/api/state` returned HTTP 200.
+- Verified `https://www.xiaoyingying.top/` and `/login` contain `豫ICP备2026023711号` and the responsive `site-icp-footer` class.
+- Remaining known degraded feature: `https://www.xiaoyingying.top/api/codx/health` returns HTTP 503 because Codx upstream `127.0.0.1:3001` is not running on the production server.
+
 ## Task 1: Production Backend Route Parity
 
 **Files:**
