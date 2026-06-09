@@ -46,6 +46,15 @@ After Phase 1 is stable, extract only the most independent visual groups:
 
 Keep `PipelineView.vue` as the orchestration layer until the workflow proves stable.
 
+### Phase 2a - Shell Component Extraction
+
+Implemented first because it is the safest boundary:
+
+- `pipeline/PipelineWorkspaceNav.vue`
+- `pipeline/PipelineOverviewGrid.vue`
+
+These components own the new workspace shell and overview cards from Phase 1. The high-coupling business sections remain in `PipelineView.vue` until their props/events can be split without scattering store actions across many files.
+
 ## Phase 3 - Workflow Link Polish
 
 - Add stronger "send to next step" actions between workspaces.

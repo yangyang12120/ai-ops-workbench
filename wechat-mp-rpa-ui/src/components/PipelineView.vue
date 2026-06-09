@@ -37,36 +37,12 @@
 
     <!-- ═══ 中栏：选题 + 模板 + 批量 + 排版 ═══ -->
     <section class="pipeline__main anim-stagger">
-      <GlassCard class="!p-5 hover-lift pipeline-focus-map card-accent-top">
-        <div class="pipeline-focus-map__hero">
-          <div>
-            <p class="kicker">Creator Workspace</p>
-            <span class="pipeline-focus-map__eyebrow">{{ activePipelineWorkspaceMeta.kicker }}</span>
-            <h2>{{ activePipelineWorkspaceMeta.title }}</h2>
-            <p>{{ activePipelineWorkspaceMeta.description }}</p>
-          </div>
-          <div class="pipeline-focus-map__signal">
-            <span>当前聚焦</span>
-            <strong>{{ activePipelineWorkspaceMeta.label }}</strong>
-            <em>{{ activePipelineWorkspaceMeta.badge }}</em>
-          </div>
-        </div>
-        <div class="pipeline-focus-tabs" role="tablist" aria-label="新媒体工作区">
-          <button
-            v-for="workspace in pipelineWorkspaceTabs"
-            :key="workspace.key"
-            type="button"
-            role="tab"
-            :aria-selected="activePipelineWorkspace === workspace.key"
-            :class="{ 'is-active': activePipelineWorkspace === workspace.key }"
-            @click="setPipelineWorkspace(workspace.key)"
-          >
-            <span>{{ workspace.kicker }}</span>
-            <strong>{{ workspace.label }}</strong>
-            <em>{{ workspace.badge }}</em>
-          </button>
-        </div>
-      </GlassCard>
+      <PipelineWorkspaceNav
+        :tabs="pipelineWorkspaceTabs"
+        :active-key="activePipelineWorkspace"
+        :active-meta="activePipelineWorkspaceMeta"
+        @select="setPipelineWorkspace"
+      />
 
       <GlassCard
         v-show="isPipelineWorkspaceVisible('overview', 'research', 'schedule', 'growth')"
@@ -124,38 +100,15 @@
           </div>
         </div>
 
-        <div v-show="isPipelineWorkspaceVisible('overview')" class="pipeline-overview-grid">
-          <article>
-            <span>素材研究</span>
-            <strong>{{ materialLibrarySummary.total }} 条素材</strong>
-            <p>{{ materialLibrarySummary.highValue }} 条高价值，{{ materialLibrarySummary.readyBriefs }} 条可成稿线索。</p>
-            <button type="button" @click="setPipelineWorkspace('research')">进入素材台</button>
-          </article>
-          <article>
-            <span>排期发布</span>
-            <strong>{{ weeklyScheduleStats.total }} 个计划</strong>
-            <p>{{ weeklyScheduleStats.ready }} 个质检完成，{{ weeklyScheduleStats.needsReview }} 个待复盘。</p>
-            <button type="button" @click="setPipelineWorkspace('schedule')">查看周视图</button>
-          </article>
-          <article>
-            <span>复盘增长</span>
-            <strong>{{ secondTopicPreview.length }} 条二次选题</strong>
-            <p>从发布表现回流到新选题，减少从零开始找角度。</p>
-            <button type="button" @click="setPipelineWorkspace('growth')">看复盘候选</button>
-          </article>
-          <article>
-            <span>创作生产</span>
-            <strong>{{ store.platformDrafts.length }} 个拆稿</strong>
-            <p>选题 Brief、模板、批量队列和多平台拆稿集中处理。</p>
-            <button type="button" @click="setPipelineWorkspace('compose')">进入创作台</button>
-          </article>
-          <article>
-            <span>资产分发</span>
-            <strong>{{ store.coverPreviewSrc ? '封面已就绪' : '待封面' }}</strong>
-            <p>封面、社交卡片、交付文件和后续增强独立处理，发布前再回到排期。</p>
-            <button type="button" @click="setPipelineWorkspace('assets')">进入资产台</button>
-          </article>
-        </div>
+        <PipelineOverviewGrid
+          v-show="isPipelineWorkspaceVisible('overview')"
+          :material-summary="materialLibrarySummary"
+          :schedule-stats="weeklyScheduleStats"
+          :second-topic-count="secondTopicPreview.length"
+          :platform-draft-count="store.platformDrafts.length"
+          :cover-ready="Boolean(store.coverPreviewSrc)"
+          @select="setPipelineWorkspace"
+        />
 
         <div v-show="isPipelineWorkspaceVisible('research')" class="material-library-card">
           <div class="material-library-card__head">
@@ -1335,6 +1288,8 @@ import GlassCard from './ui/GlassCard.vue'
 import EmptyState from './ui/EmptyState.vue'
 import StatusBadge from './ui/StatusBadge.vue'
 import WechatSessionPanel from './WechatSessionPanel.vue'
+import PipelineWorkspaceNav from './pipeline/PipelineWorkspaceNav.vue'
+import PipelineOverviewGrid from './pipeline/PipelineOverviewGrid.vue'
 import { useAppStore } from '../stores/app.js'
 import { findStrategyPreset } from '../services/aiStrategies.js'
 import { authorizedFetch } from '../services/http.js'
@@ -3603,212 +3558,6 @@ function isRunSuccess(run) {
 .pipeline__main   { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .pipeline__right  { display: flex; flex-direction: column; gap: 16px; }
 
-.pipeline-focus-map {
-  overflow: hidden;
-  position: sticky;
-  top: 12px;
-  z-index: 5;
-  background:
-    radial-gradient(circle at 6% 0%, rgba(245, 158, 11, 0.2), transparent 34%),
-    radial-gradient(circle at 92% 16%, rgba(20, 184, 166, 0.18), transparent 32%),
-    linear-gradient(135deg, rgba(255, 255, 255, 0.94), rgba(240, 253, 250, 0.82));
-}
-
-.pipeline-focus-map__hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 18px;
-  align-items: stretch;
-  margin-bottom: 16px;
-}
-
-.pipeline-focus-map__eyebrow {
-  display: inline-flex;
-  width: max-content;
-  margin-bottom: 6px;
-  padding: 3px 9px;
-  border: 1px solid rgba(20, 184, 166, 0.22);
-  border-radius: 999px;
-  background: rgba(20, 184, 166, 0.1);
-  color: #0f766e;
-  font-size: 11px;
-  font-weight: 950;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.pipeline-focus-map__hero h2 {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: clamp(20px, 2vw, 28px);
-  font-weight: 950;
-  letter-spacing: -0.04em;
-}
-
-.pipeline-focus-map__hero p {
-  max-width: 720px;
-  margin: 6px 0 0;
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 800;
-  line-height: 1.65;
-}
-
-.pipeline-focus-map__signal {
-  min-width: 172px;
-  padding: 14px;
-  border: 1px solid rgba(245, 158, 11, 0.24);
-  border-radius: 22px;
-  background:
-    radial-gradient(circle at 80% 0%, rgba(245, 158, 11, 0.2), transparent 36%),
-    rgba(255, 255, 255, 0.74);
-  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.08);
-}
-
-.pipeline-focus-map__signal span,
-.pipeline-focus-map__signal em {
-  display: block;
-  color: var(--text-tertiary);
-  font-size: 11px;
-  font-weight: 900;
-  font-style: normal;
-}
-
-.pipeline-focus-map__signal strong {
-  display: block;
-  margin: 4px 0;
-  color: var(--text-primary);
-  font-size: 18px;
-  font-weight: 950;
-}
-
-.pipeline-focus-tabs {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.pipeline-focus-tabs button {
-  display: grid;
-  gap: 2px;
-  min-height: 86px;
-  padding: 12px;
-  text-align: left;
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.72);
-  color: var(--text-secondary);
-  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
-}
-
-.pipeline-focus-tabs button:hover,
-.pipeline-focus-tabs button.is-active {
-  transform: translateY(-2px);
-  border-color: rgba(245, 158, 11, 0.42);
-  background:
-    radial-gradient(circle at 12% 0%, rgba(245, 158, 11, 0.18), transparent 40%),
-    rgba(255, 255, 255, 0.94);
-  box-shadow: 0 18px 36px rgba(245, 158, 11, 0.13);
-}
-
-.pipeline-focus-tabs span {
-  color: #0f766e;
-  font-size: 10px;
-  font-weight: 950;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.pipeline-focus-tabs strong {
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 950;
-}
-
-.pipeline-focus-tabs em {
-  align-self: end;
-  color: var(--text-tertiary);
-  font-size: 11px;
-  font-style: normal;
-  font-weight: 900;
-}
-
-.pipeline-overview-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 12px;
-  margin-top: 14px;
-}
-
-.pipeline-overview-grid article {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-height: 168px;
-  padding: 16px;
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  border-radius: 22px;
-  background:
-    radial-gradient(circle at 10% 0%, rgba(20, 184, 166, 0.12), transparent 36%),
-    rgba(255, 255, 255, 0.76);
-  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.06);
-  animation: pipelineOverviewRise 0.34s ease both;
-}
-
-.pipeline-overview-grid article:nth-child(2) { animation-delay: 0.04s; }
-.pipeline-overview-grid article:nth-child(3) { animation-delay: 0.08s; }
-.pipeline-overview-grid article:nth-child(4) { animation-delay: 0.12s; }
-
-.pipeline-overview-grid span {
-  color: #0f766e;
-  font-size: 11px;
-  font-weight: 950;
-}
-
-.pipeline-overview-grid strong {
-  color: var(--text-primary);
-  font-size: 18px;
-  font-weight: 950;
-  letter-spacing: -0.03em;
-}
-
-.pipeline-overview-grid p {
-  flex: 1;
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 800;
-  line-height: 1.55;
-}
-
-.pipeline-overview-grid button {
-  width: max-content;
-  padding: 7px 12px;
-  border: 1px solid rgba(245, 158, 11, 0.34);
-  border-radius: 999px;
-  background: rgba(245, 158, 11, 0.1);
-  color: #b45309;
-  font-size: 12px;
-  font-weight: 950;
-  transition: transform 0.18s ease, background 0.18s ease;
-}
-
-.pipeline-overview-grid button:hover {
-  transform: translateY(-1px);
-  background: rgba(245, 158, 11, 0.17);
-}
-
-@keyframes pipelineOverviewRise {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
 .content-type-grid,
 .research-options-grid {
   display: grid;
@@ -5614,22 +5363,6 @@ function isRunSuccess(run) {
     grid-template-columns: 1fr 1fr;
     gap: 16px;
   }
-  .pipeline-focus-map {
-    position: relative;
-    top: auto;
-  }
-  .pipeline-focus-map__hero {
-    grid-template-columns: 1fr;
-  }
-  .pipeline-focus-map__signal {
-    min-width: 0;
-  }
-  .pipeline-focus-tabs {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .pipeline-overview-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .content-type-grid,
   .research-options-grid,
   .creator-enhancer__grid,
@@ -5678,30 +5411,6 @@ function isRunSuccess(run) {
     display: flex;
     flex-direction: column;
     gap: 12px;
-  }
-  .pipeline-focus-map {
-    position: relative;
-    top: auto;
-  }
-  .pipeline-focus-map__hero {
-    grid-template-columns: 1fr;
-    gap: 12px;
-  }
-  .pipeline-focus-tabs {
-    display: flex;
-    gap: 8px;
-    margin: 0 -4px;
-    overflow-x: auto;
-    padding: 0 4px 4px;
-    scroll-snap-type: x proximity;
-  }
-  .pipeline-focus-tabs button {
-    flex: 0 0 156px;
-    min-height: 82px;
-    scroll-snap-align: start;
-  }
-  .pipeline-overview-grid {
-    grid-template-columns: 1fr;
   }
   /* 表单内网格：2列 → 1列 */
   .pipeline__main .grid.grid-cols-2 {
