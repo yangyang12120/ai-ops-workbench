@@ -108,6 +108,14 @@ Second-topic candidates now show a compact source lineage: original review sourc
 - Use sticky workspace context, gradient section headers, and subtle reveal motion.
 - Tune mobile layout so tabs become horizontal chips and dense cards stack cleanly.
 
+### Phase 4a - Sticky Workspace Compass
+
+Implemented in the workspace navigation component:
+
+- `pipeline/PipelineWorkspaceNav.vue`
+
+The workspace switcher now reads more like a compact compass: a subtle beam layer, active-state dot, calmer sticky surface, reduced-motion handling, and mobile horizontal chips with hidden scrollbars. It improves orientation without adding another panel or route.
+
 ## Current First Step
 
 Implement Phase 1 only. This keeps risk low, avoids backend changes, and directly fixes the pain point that one page has too many blocks at once.
