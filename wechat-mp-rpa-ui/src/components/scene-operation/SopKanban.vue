@@ -1,6 +1,6 @@
 ﻿<script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import PR_MOCK_DATA from '../../data/chameleon-pr-mock-data.json'
+import { authorizedFetch } from '../../services/http.js'
 import { drainKanbanCardQueue, loadKanbanCards, loadOperationTaskSync, OPERATION_TASK_SYNC_EVENT, saveKanbanCards } from '../../services/operationTaskSync.js'
 import { useWorkspaceStore } from '../../stores/workspace.js'
 import VirtualScroller from '../ui/VirtualScroller.vue'
@@ -328,13 +328,26 @@ function upsertSyncedCards(nextCards) {
   })
 }
 
-function buildCrisisCards() {
-  const crisisItems = Array.isArray(PR_MOCK_DATA?.crisisRadar?.items) ? PR_MOCK_DATA.crisisRadar.items : []
-  const alertItems = Array.isArray(PR_MOCK_DATA?.alertStream?.items) ? PR_MOCK_DATA.alertStream.items : []
+function buildCrisisCards(snapshot = {}) {
+  const crisisItems = Array.isArray(snapshot?.crisisRadar?.items) ? snapshot.crisisRadar.items : []
+  const alertItems = Array.isArray(snapshot?.alertStream?.items) ? snapshot.alertStream.items : []
   return [
     ...crisisItems.filter((item) => ['RED', 'ORANGE'].includes(item.crisisLevel)).map((item) => ({ externalId: `crisis-${item.id}`, source: 'crisis', area: 'crisis', areaLabel: AREA_META.crisis, title: item.title, owner: item.assignedTo || '舆情值班', priority: item.crisisLevel === 'RED' ? 'urgent' : 'high', tag: '危机预警', sop: '危机响应', desc: item.suggestedAction || item.summary || '', col: 'todo' })),
     ...alertItems.filter((item) => item.actionRequired).map((item) => ({ externalId: `alert-${item.id}`, source: 'crisis', area: 'crisis', areaLabel: AREA_META.crisis, title: item.message, owner: '舆情值班', priority: item.level === 'CRITICAL' ? 'urgent' : 'high', tag: item.source || '实时预警', sop: '危机雷达', desc: '请尽快确认预警来源并回写处理进度。', col: 'todo' })),
   ]
+}
+
+async function syncCrisisRadarCards() {
+  try {
+    const response = await authorizedFetch('/api/pr/crisis-radar?limit=20')
+    const json = await response.json()
+    if (!response.ok || json?.ok === false) return
+    const snapshot = json?.data || json?.snapshot
+    const nextCards = buildCrisisCards(snapshot)
+    if (nextCards.length) upsertSyncedCards(nextCards)
+  } catch {
+    // Keep existing board cards if the radar endpoint is temporarily unavailable.
+  }
 }
 
 function applyBusinessSync(payload) {
@@ -438,11 +451,11 @@ function onOperationTaskSync(event) {
 
 watch(cards, (value) => saveKanbanCards(value), { deep: true })
 
-onMounted(() => {
+onMounted(async () => {
   const persisted = loadKanbanCards([])
   hydrateCards(persisted.length ? persisted : DEFAULT_CARDS)
   applyBusinessSync(loadOperationTaskSync())
-  upsertSyncedCards(buildCrisisCards())
+  await syncCrisisRadarCards()
   const queued = drainKanbanCardQueue()
   if (queued.length) addCardsToBoard(queued, 'ai')
   window.addEventListener('kanban-push', onKanbanPush)
@@ -462,7 +475,7 @@ onBeforeUnmount(() => {
       <div class="sk__command-copy">
         <p class="sk__eyebrow">任务指挥条</p>
         <h2>统一任务看板</h2>
-        <p>业务提醒、AI 推送、危机雷达和 SOP 生成的动作统一进入看板，先筛优先级，再拖动推进。</p>
+        <p>危机、SOP、AI 和业务提醒统一推进。</p>
         <div class="sk__source-strip" aria-label="任务来源分布">
           <span v-for="source in sourceSummary" :key="source.key">
             {{ source.label }} <strong>{{ source.count }}</strong>
@@ -540,7 +553,7 @@ onBeforeUnmount(() => {
     <section class="sk__route-strip glass-card">
       <div>
         <p class="sk__eyebrow">Board Dispatch</p>
-        <h3>从任务看板跳转到对应板块处理</h3>
+        <h3>跳转处理</h3>
       </div>
       <div class="sk__route-actions">
         <button
@@ -845,7 +858,7 @@ onBeforeUnmount(() => {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
   --sk-accent: #0ecb81;
   --sk-accent-strong: #0f766e;
   --sk-border: rgba(15, 23, 42, 0.08);
@@ -857,12 +870,12 @@ onBeforeUnmount(() => {
 .sk__command {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(340px, 0.86fr);
-  gap: 22px;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 0.78fr);
+  gap: 16px;
   overflow: hidden;
-  padding: 30px;
+  padding: 18px;
   border: 1px solid rgba(14, 203, 129, 0.18);
-  border-radius: 20px;
+  border-radius: 16px;
   background:
     linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(246, 253, 250, 0.94)),
     radial-gradient(circle at 14% 18%, rgba(14, 203, 129, 0.12), transparent 32%);
@@ -874,12 +887,12 @@ onBeforeUnmount(() => {
 .sk__command::before {
   content: '';
   position: absolute;
-  inset: 12px;
-  border-radius: 16px;
+  inset: 10px;
+  border-radius: 14px;
   background-image:
     linear-gradient(rgba(14, 203, 129, 0.055) 1px, transparent 1px),
     linear-gradient(90deg, rgba(14, 203, 129, 0.055) 1px, transparent 1px);
-  background-size: 34px 34px;
+  background-size: 30px 30px;
   mask-image: linear-gradient(135deg, #000, transparent 70%);
   pointer-events: none;
 }
@@ -893,9 +906,9 @@ onBeforeUnmount(() => {
 
 .sk__command-copy h2 {
   max-width: 680px;
-  margin: 8px 0 0;
+  margin: 6px 0 0;
   color: #101827;
-  font-size: 28px;
+  font-size: 24px;
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: 0;
@@ -903,10 +916,10 @@ onBeforeUnmount(() => {
 
 .sk__command-copy p:not(.sk__eyebrow) {
   max-width: 660px;
-  margin-top: 14px;
+  margin-top: 8px;
   color: rgba(30, 35, 41, 0.68);
-  font-size: 15px;
-  line-height: 1.76;
+  font-size: 13px;
+  line-height: 1.55;
 }
 
 .sk__phase-callout {
@@ -943,26 +956,26 @@ onBeforeUnmount(() => {
 .sk__command-metrics {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 9px;
 }
 
 .sk__metric {
   position: relative;
   overflow: hidden;
-  padding: 18px;
+  padding: 12px;
   border: 1px solid rgba(14, 203, 129, 0.14);
-  border-radius: 14px;
+  border-radius: 12px;
   background: rgba(255, 255, 255, 0.76);
-  box-shadow: 0 12px 30px rgba(14, 203, 129, 0.08);
+  box-shadow: 0 10px 22px rgba(14, 203, 129, 0.06);
 }
 
 .sk__metric::after {
   content: '';
   position: absolute;
-  right: -26px;
-  bottom: -34px;
-  width: 94px;
-  height: 94px;
+  right: -30px;
+  bottom: -36px;
+  width: 82px;
+  height: 82px;
   border-radius: 999px;
   background: var(--metric-glow, rgba(14, 203, 129, 0.12));
   filter: blur(10px);
@@ -1000,25 +1013,25 @@ onBeforeUnmount(() => {
 }
 
 .sk__command--compact {
-  grid-template-columns: minmax(0, 0.92fr) minmax(420px, 1fr);
-  gap: 14px 18px;
-  padding: 18px;
-  border-radius: 18px;
+  grid-template-columns: minmax(0, 0.86fr) minmax(360px, 1fr);
+  gap: 12px 14px;
+  padding: 16px;
+  border-radius: 16px;
   box-shadow:
-    0 14px 38px rgba(14, 203, 129, 0.09),
+    0 12px 30px rgba(14, 203, 129, 0.07),
     inset 0 1px 0 rgba(255, 255, 255, 0.88);
 }
 
 .sk__command--compact::before {
   inset: 10px;
-  border-radius: 20px;
+  border-radius: 14px;
   background-size: 28px 28px;
 }
 
 .sk__command--compact .sk__command-copy h2 {
   max-width: 520px;
   margin-top: 6px;
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 700;
   letter-spacing: 0;
 }
@@ -1027,19 +1040,19 @@ onBeforeUnmount(() => {
   max-width: 540px;
   margin-top: 8px;
   font-size: 13px;
-  line-height: 1.62;
+  line-height: 1.5;
 }
 
 .sk__command-metrics--compact {
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  gap: 7px;
   align-self: stretch;
 }
 
 .sk__command-metrics--compact .sk__metric {
-  min-height: 84px;
-  padding: 12px;
-  border-radius: 14px;
+  min-height: 68px;
+  padding: 10px;
+  border-radius: 12px;
 }
 
 .sk__command-metrics--compact .sk__metric span {
@@ -1047,8 +1060,8 @@ onBeforeUnmount(() => {
 }
 
 .sk__command-metrics--compact .sk__metric strong {
-  margin-top: 8px;
-  font-size: 24px;
+  margin-top: 6px;
+  font-size: 22px;
   font-weight: 700;
 }
 
@@ -1060,19 +1073,19 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 12px;
+  margin-top: 10px;
 }
 
 .sk__source-strip span {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 9px;
+  padding: 4px 8px;
   border: 1px solid rgba(14, 203, 129, 0.16);
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.8);
   color: var(--text-secondary, #5e6673);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
 }
 
@@ -1084,12 +1097,12 @@ onBeforeUnmount(() => {
 .sk__flow-strip {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 10px;
-  padding: 12px;
+  gap: 8px;
+  padding: 10px;
   border: 1px solid var(--sk-border);
-  border-radius: 18px;
+  border-radius: 16px;
   background: rgba(255, 255, 255, 0.95) !important;
-  box-shadow: var(--sk-shadow);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.05);
 }
 
 .sk__flow-step {
@@ -1097,11 +1110,11 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: 30px minmax(0, 1fr);
   gap: 10px;
-  min-height: 78px;
-  padding: 12px;
+  min-height: 64px;
+  padding: 10px;
   overflow: hidden;
   border: 1px solid rgba(15, 23, 42, 0.07);
-  border-radius: 14px;
+  border-radius: 12px;
   background: #f8fafc;
   opacity: 0;
   transform: translateY(8px);
@@ -1144,9 +1157,9 @@ onBeforeUnmount(() => {
 }
 
 .sk__flow-step b {
-  margin-top: 4px;
+  margin-top: 3px;
   color: #0f172a;
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 700;
 }
 
@@ -1177,12 +1190,12 @@ onBeforeUnmount(() => {
 
 .sk__route-strip {
   display: grid;
-  grid-template-columns: minmax(220px, 0.44fr) minmax(0, 1fr);
+  grid-template-columns: minmax(180px, 0.32fr) minmax(0, 1fr);
   align-items: center;
-  gap: 14px;
-  padding: 14px 16px;
+  gap: 12px;
+  padding: 12px 14px;
   border: 1px solid rgba(14, 203, 129, 0.14);
-  border-radius: 18px;
+  border-radius: 16px;
   background:
     radial-gradient(circle at 2% 0%, rgba(14, 203, 129, 0.12), transparent 30%),
     rgba(255, 255, 255, 0.9);
@@ -1191,7 +1204,7 @@ onBeforeUnmount(() => {
 .sk__route-strip h3 {
   margin: 3px 0 0;
   color: var(--text-primary, #1e2329);
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
 }
 
@@ -1206,10 +1219,10 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 42px;
-  padding: 9px 11px;
+  min-height: 38px;
+  padding: 8px 10px;
   border: 1px solid rgba(15, 159, 110, 0.14);
-  border-radius: 14px;
+  border-radius: 12px;
   background: linear-gradient(135deg, rgba(236, 253, 245, 0.86), rgba(255, 255, 255, 0.9));
   color: var(--text-primary, #1e2329);
   cursor: pointer;
@@ -2476,6 +2489,12 @@ button.sk__table-row:hover {
   }
 }
 @media (max-width: 767px) {
+  .sk {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+
   .sk__command,
   .sk__command-metrics,
   .sk__analysis-grid,
@@ -2507,6 +2526,21 @@ button.sk__table-row:hover {
   .sk__filters { flex-direction: column; align-items: flex-start; }
   .sk__filters--sticky {
     position: static;
+    width: 100%;
+    max-width: 100%;
+    border-radius: 16px;
+  }
+  .sk__chips {
+    width: 100%;
+    max-width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 3px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .sk__chip {
+    flex: 0 0 auto;
+    min-height: 38px;
   }
   .sk__view-toggle {
     width: 100%;
@@ -2521,12 +2555,36 @@ button.sk__table-row:hover {
   .sk__route-actions {
     grid-template-columns: 1fr;
   }
+  .sk__calendar,
+  .sk__table-wrap {
+    padding: 12px;
+    border-radius: 16px;
+    max-width: 100%;
+    overflow: hidden;
+  }
+  .sk__table,
+  .sk__table-body {
+    min-width: 0;
+    max-width: 100%;
+  }
   .sk__table-row {
     grid-template-columns: 1fr;
-    gap: 5px;
+    gap: 6px;
+    min-width: 0;
+    padding: 12px;
   }
   .sk__table-row--head { display: none; }
-  .sk__col { min-height: 200px; }
+  .sk__table-row strong,
+  .sk__table-row small {
+    white-space: normal;
+  }
+  .sk__col {
+    min-height: 200px;
+    max-width: 100%;
+  }
+  .sk__card {
+    min-width: 0;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .sk__flow-step,
