@@ -2,6 +2,8 @@
  * Cloudflare Worker API proxy for the Pages-hosted frontend.
  *
  * Routes to bind in Cloudflare:
+ * - xiaoyingying.top/*
+ * - mp.xiaoyingying.top/*
  * - www.xiaoyingying.top/api/*
  * - www.xiaoyingying.top/files/*
  * - www.xiaoyingying.top/storage/*
@@ -16,6 +18,8 @@
 
 import { connect } from 'cloudflare:sockets'
 
+const CANONICAL_HOST = 'www.xiaoyingying.top'
+const REDIRECT_HOSTS = new Set(['xiaoyingying.top', 'mp.xiaoyingying.top'])
 const PROXY_PREFIXES = ['/api/', '/files/', '/storage/', '/logs/']
 const REQUEST_BODY_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 const TCP_ERROR_HEADER = 'X-Api-Proxy-Tcp-Error'
@@ -43,6 +47,17 @@ const FETCH_ONLY_PATHS = new Set([
 
 function isProxyPath(pathname) {
   return PROXY_PREFIXES.some(prefix => pathname === prefix.slice(0, -1) || pathname.startsWith(prefix))
+}
+
+function redirectCanonicalHost(request) {
+  const incomingUrl = new URL(request.url)
+  if (!REDIRECT_HOSTS.has(incomingUrl.hostname.toLowerCase())) {
+    return null
+  }
+
+  incomingUrl.protocol = 'https:'
+  incomingUrl.hostname = CANONICAL_HOST
+  return Response.redirect(incomingUrl.toString(), 308)
 }
 
 function appendForwardedHeaders(headers, request, backendHostHeader = '') {
@@ -252,6 +267,11 @@ async function fetchViaTcpHttpFallback(request, incomingUrl, env) {
 
 export default {
   async fetch(request, env) {
+    const canonicalRedirect = redirectCanonicalHost(request)
+    if (canonicalRedirect) {
+      return canonicalRedirect
+    }
+
     const backendOrigin = (env.BACKEND_ORIGIN || '').replace(/\/+$/, '')
     if (!backendOrigin) {
       return new Response('BACKEND_ORIGIN is not configured', { status: 500 })

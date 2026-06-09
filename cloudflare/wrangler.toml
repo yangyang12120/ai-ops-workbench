@@ -4,6 +4,14 @@ compatibility_date = "2026-05-03"
 workers_dev = false
 
 [[routes]]
+pattern = "xiaoyingying.top/*"
+zone_name = "xiaoyingying.top"
+
+[[routes]]
+pattern = "mp.xiaoyingying.top/*"
+zone_name = "xiaoyingying.top"
+
+[[routes]]
 pattern = "www.xiaoyingying.top/api/*"
 zone_name = "xiaoyingying.top"
 

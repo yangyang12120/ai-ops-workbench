@@ -50,9 +50,10 @@ Update after remediation on 2026-06-09:
 
 - `https://www.xiaoyingying.top/` now contains `豫ICP备2026023711号` linking to `https://beian.miit.gov.cn/`.
 - Cloudflare DNS for `xiaoyingying.top` and `mp.xiaoyingying.top` was moved away from the old tunnel target and now points to `neirong-yunying.pages.dev`.
-- The bad apex `fd10:aec2:5dae::` response disappeared from public DNS checks.
-- `xiaoyingying.top` and `mp.xiaoyingying.top` still returned Cloudflare 522 immediately after the DNS change because the provided token does not have Cloudflare Pages custom-domain or Redirect Rules permissions.
-- Required remaining Cloudflare Dashboard action: bind `xiaoyingying.top` and `mp.xiaoyingying.top` to the Pages project, or add Redirect Rules for both hosts to `https://www.xiaoyingying.top/`.
+- Cloudflare authoritative DNS and `1.1.1.1` now return Cloudflare IPv6 for apex `AAAA`; domestic recursive DNS (`114.114.114.114`, `223.5.5.5`) may temporarily keep the old `fd10:aec2:5dae::` answer until cache TTL expires.
+- Cloudflare Worker now handles `xiaoyingying.top/*` and `mp.xiaoyingying.top/*` at the edge and returns HTTP 308 to `https://www.xiaoyingying.top/`.
+- Verified `https://xiaoyingying.top/`, `https://mp.xiaoyingying.top/`, and deep paths preserve path/query while redirecting to the canonical `www` host.
+- Cloudflare Pages custom-domain or Redirect Rules access is no longer blocking public reachability, but keeping the redirect in Worker makes `cloudflare/wrangler.toml` the source of truth.
 
 Domestic DNS checks against `114.114.114.114` and `223.5.5.5` produced the same high-risk apex record:
 
@@ -75,12 +76,9 @@ This explains the symptom "it opens on my machine, but not on other computers" w
 Recommended fix:
 
 1. Make `www.xiaoyingying.top` the canonical production site.
-2. In Cloudflare DNS, remove or replace the apex `AAAA` record `fd10:aec2:5dae::`.
-3. Add a Cloudflare-supported apex record:
-   - Preferred: apex CNAME flattening to the Cloudflare Pages target, if the Pages project supports apex custom domains.
-   - Alternative: Cloudflare redirect rule from `xiaoyingying.top/*` to `https://www.xiaoyingying.top/$1`.
-4. Either bind `mp.xiaoyingying.top` to the same Pages project or remove it from public use and redirect it to `www`.
-5. After DNS changes, verify:
+2. Keep Cloudflare DNS for apex/mp on Cloudflare-controlled records, not the old tunnel target.
+3. Keep the Worker routes for `xiaoyingying.top/*` and `mp.xiaoyingying.top/*` until a Cloudflare Pages/Redirect Rules equivalent is configured and verified.
+4. After DNS or Worker changes, verify:
 
 ```powershell
 nslookup xiaoyingying.top 114.114.114.114
@@ -102,8 +100,7 @@ The site filing may be approved, but WeChat users can still be blocked if the li
 
 Likely current triggers:
 
-- Links using apex `xiaoyingying.top`, which currently resolves to a private IPv6 address.
-- Links using `mp.xiaoyingying.top`, which currently returns Cloudflare 530.
+- Links using apex `xiaoyingying.top` or `mp.xiaoyingying.top` from before the redirect fix, especially if cached in WeChat.
 - Homepage does not visibly display an ICP filing number.
 - WeChat Official Account / Open Platform domain configuration may not yet include the exact production hostname.
 
@@ -153,16 +150,16 @@ Recommended fix:
 
 - Either deploy the Codx upstream service on the production server, or hide/disable Codx-specific actions behind the health state until the service is available.
 
-### P2 - Public ICP Footer Is Missing
+### P2 - Public ICP Footer Was Missing
 
-The current public HTML does not expose ICP filing text. This can hurt user trust and platform review.
+The public HTML did not expose ICP filing text before remediation. This can hurt user trust and platform review.
 
-Recommended frontend task:
+Remediated frontend task:
 
-- Add a small legal/footer component visible on login and authenticated shells.
-- Content should use the actual filing number from the filing approval.
-- Link the ICP number to `https://beian.miit.gov.cn/`.
-- Keep it unobtrusive on mobile.
+- Added a small legal/footer block to login and authenticated shells.
+- Used the approved filing number: `豫ICP备2026023711号`.
+- Linked the ICP number to `https://beian.miit.gov.cn/`.
+- Kept it unobtrusive on mobile.
 
 ## Recommended Work Distribution
 
@@ -222,15 +219,12 @@ Tasks:
 
 ## Immediate Action Checklist
 
-1. Confirm the exact ICP filing number.
-2. Update Cloudflare DNS:
-   - Remove bad apex `AAAA fd10:aec2:5dae::`.
-   - Add apex routing or redirect to `www`.
-   - Fix or retire `mp.xiaoyingying.top`.
-3. Configure WeChat admin domains for `www.xiaoyingying.top`.
-4. Add ICP footer and WeChat verification file to frontend.
-5. Redeploy Cloudflare Pages.
-6. Retest domain matrix from non-local networks and WeChat.
+1. Done: confirmed the exact ICP filing number.
+2. Done: moved apex/mp away from the old tunnel target and added Worker edge redirects to `www`.
+3. Done: added ICP footer and redeployed Cloudflare Pages.
+4. Still required in WeChat admin: configure domains for `www.xiaoyingying.top`.
+5. Still required when WeChat provides it: add the `MP_verify_xxx.txt` verification file to `wechat-mp-rpa-ui/public/`.
+6. Still required: retest the domain matrix from mobile network and WeChat after WeChat cache/admin changes settle.
 
 ## Verification Commands
 
