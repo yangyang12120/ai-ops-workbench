@@ -8598,6 +8598,447 @@ async function handleHolidayRotation(req, res) {
   res.json({ ok: true, data: recommendation, recommendation });
 }
 
+const PR_CRISIS_LEVEL_META = {
+  RED: { label: "一级·红色预警", color: "#dc2626", priority: 1, sentiment: 16 },
+  ORANGE: { label: "二级·橙色预警", color: "#d97706", priority: 2, sentiment: 32 },
+  YELLOW: { label: "三级·黄色关注", color: "#ca8a04", priority: 3, sentiment: 52 },
+  GREEN: { label: "四级·绿色监测", color: "#0d9488", priority: 4, sentiment: 78 },
+};
+
+const PR_SENTIMENT_TREND_META = {
+  FALLING: { label: "恶化中" },
+  RISING: { label: "改善中" },
+  VOLATILE: { label: "波动中" },
+  STABLE: { label: "稳定" },
+};
+
+const PR_ALERT_LEVEL_META = {
+  CRITICAL: { label: "紧急", color: "#dc2626" },
+  WARNING: { label: "预警", color: "#d97706" },
+  INFO: { label: "提示", color: "#0d9488" },
+};
+
+const PR_SPREAD_SCOPE_META = {
+  CUSTOMER: { label: "客户侧风险", weight: 4 },
+  INTERNAL: { label: "内部协同", weight: 2 },
+  ARCHIVE: { label: "资料侧线索", weight: 3 },
+  PRODUCT: { label: "产品侧风险", weight: 3 },
+  SCHEDULE: { label: "排班侧风险", weight: 2 },
+  TEAM: { label: "团队侧风险", weight: 2 },
+};
+
+function buildStablePrSignalId(prefix, ...parts) {
+  const hash = crypto.createHash("sha1").update(parts.map((part) => ensureString(part)).join("|")).digest("hex").slice(0, 10);
+  return `${prefix}-${hash}`;
+}
+
+function hoursAgoIso(hours) {
+  return new Date(Date.now() - (Number(hours) || 0) * 60 * 60 * 1000).toISOString();
+}
+
+function dateDeltaDays(dateText) {
+  const normalized = ensureString(dateText);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized)) return null;
+  const target = new Date(`${normalized}T00:00:00`);
+  if (Number.isNaN(target.getTime())) return null;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.ceil((target.getTime() - today.getTime()) / 86400000);
+}
+
+function normalizePrCrisisLevel(level, fallback = "YELLOW") {
+  const normalized = ensureString(level).toUpperCase();
+  return PR_CRISIS_LEVEL_META[normalized] ? normalized : fallback;
+}
+
+function levelPriority(level) {
+  return PR_CRISIS_LEVEL_META[normalizePrCrisisLevel(level)]?.priority || 9;
+}
+
+function buildPrCrisisItem(input = {}) {
+  const level = normalizePrCrisisLevel(input.crisisLevel);
+  const firstSeenAt = ensureString(input.firstSeenAt) || hoursAgoIso(input.ageHours || 4);
+  const lastUpdateAt = ensureString(input.lastUpdateAt) || new Date().toISOString();
+  const sourceCount = Math.max(1, Math.round(toFiniteNumber(input.sourceCount, 1)));
+  const hotnessBase = { RED: 8800, ORANGE: 5200, YELLOW: 2400, GREEN: 700 }[level] || 1200;
+  const hotness = Math.max(1, Math.round(toFiniteNumber(input.hotness, hotnessBase + sourceCount * 320)));
+  const sentimentIndex = Math.max(1, Math.min(99, Math.round(toFiniteNumber(input.sentimentIndex, PR_CRISIS_LEVEL_META[level].sentiment))));
+  const suggestedAction = ensureString(input.suggestedAction)
+    || (level === "RED"
+      ? "立即升级负责人，同步事实、口径和处置节点。"
+      : level === "ORANGE"
+        ? "安排值班同事核实来源并回写处理进度。"
+        : "保持观察，补齐资料和责任人。");
+
+  return {
+    id: ensureString(input.id) || buildStablePrSignalId("CR", input.sourceType, input.sourceId, input.title),
+    sourceType: ensureString(input.sourceType, "system"),
+    sourceId: ensureString(input.sourceId),
+    title: ensureString(input.title, "待确认舆情信号"),
+    crisisLevel: level,
+    crisisLevelLabel: PR_CRISIS_LEVEL_META[level].label,
+    category: ensureString(input.category, "系统信号"),
+    spreadScope: ensureString(input.spreadScope, "INTERNAL"),
+    spreadScopeLabel: ensureString(input.spreadScopeLabel)
+      || PR_SPREAD_SCOPE_META[ensureString(input.spreadScope, "INTERNAL")]?.label
+      || "内部协同",
+    mediaFeedback: level === "GREEN" ? "POSITIVE" : level === "YELLOW" ? "MIXED" : "NEGATIVE",
+    mediaFeedbackLabel: level === "GREEN" ? "正向稳定" : level === "YELLOW" ? "需要观察" : "偏负面",
+    sentimentIndex,
+    sentimentTrend: ensureString(input.sentimentTrend, level === "GREEN" ? "STABLE" : level === "YELLOW" ? "VOLATILE" : "FALLING"),
+    sentimentDelta1h: toFiniteNumber(input.sentimentDelta1h, level === "GREEN" ? 0 : level === "YELLOW" ? -1.6 : -4.2),
+    hotness,
+    hotnessTrend: ensureString(input.hotnessTrend, level === "GREEN" ? "STABLE" : "RISING"),
+    hotnessDelta1h: Math.max(0, Math.round(toFiniteNumber(input.hotnessDelta1h, level === "RED" ? 1400 : level === "ORANGE" ? 760 : level === "YELLOW" ? 220 : 0))),
+    sourceCount,
+    keyPlatforms: normalizeStringArray(input.keyPlatforms, ["系统数据"]),
+    firstSeenAt,
+    lastUpdateAt,
+    timeToPeak: ensureString(input.timeToPeak),
+    summary: ensureString(input.summary, "系统从客户、排班、成员或档案数据中识别到需要跟进的运营信号。"),
+    riskTags: normalizeStringArray(input.riskTags, ["待核实"]),
+    suggestedAction,
+    assignedTo: ensureString(input.assignedTo, "舆情值班"),
+  };
+}
+
+function textHasPrRiskSignal(text) {
+  return /舆情|负面|投诉|危机|预警|风险|曝光|维权|监管|失误|阻塞|异常|逾期|泄露|口径|澄清|复盘/i.test(ensureString(text));
+}
+
+function buildLatestFollowUpText(customer) {
+  const latest = ensureArray(customer?.followUpRecords)[0] || ensureObject(customer?.followUp, {});
+  return [
+    latest.result,
+    latest.feedback,
+    latest.nextStep,
+    latest.nextAction,
+    latest.notes,
+    customer?.status,
+    customer?.renewalIntent,
+  ].map((item) => ensureString(item)).filter(Boolean).join("；");
+}
+
+function pushPrSignal(items, signal, maxCount = 30) {
+  if (!signal?.title || items.length >= maxCount) return;
+  const item = buildPrCrisisItem(signal);
+  if (items.some((entry) => entry.id === item.id)) return;
+  items.push(item);
+}
+
+function buildPrCrisisSignalsFromData({ customers, products, staff, schedules, archiveItems }) {
+  const items = [];
+
+  ensureArray(schedules).forEach((schedule) => {
+    const scheduleType = ensureString(schedule?.scheduleType, "monitoring");
+    ensureArray(schedule?.warnings).forEach((warning) => {
+      const severity = ensureString(warning?.severity, "warning");
+      const level = severity === "danger" || severity === "critical" ? "ORANGE" : "YELLOW";
+      pushPrSignal(items, {
+        id: buildStablePrSignalId("CR-SCH", schedule?.id, warning?.id, warning?.message),
+        sourceType: "schedule",
+        sourceId: ensureString(schedule?.id),
+        title: `监测排班预警：${ensureString(warning?.message, "排班规则需要复核")}`,
+        crisisLevel: level,
+        category: "监测排班",
+        spreadScope: "SCHEDULE",
+        sourceCount: toFiniteNumber(warning?.count, 1),
+        keyPlatforms: ["排班规则", scheduleType === "operations" ? "运营排班" : "监测排班"],
+        summary: `${ensureString(schedule?.weekStart)} ${ensureString(schedule?.summary)} ${ensureString(warning?.message)}`.trim(),
+        riskTags: [ensureString(warning?.rule || warning?.type, "规则预警"), ensureString(warning?.staffName)].filter(Boolean),
+        suggestedAction: "先调整冲突班次，再保存排班并同步任务看板。",
+        assignedTo: ensureString(warning?.staffName, "排班负责人"),
+        firstSeenAt: ensureString(schedule?.createdAt) || hoursAgoIso(5),
+        lastUpdateAt: ensureString(schedule?.updatedAt) || new Date().toISOString(),
+      });
+    });
+  });
+
+  ensureArray(customers).forEach((customer) => {
+    const followText = buildLatestFollowUpText(customer);
+    const days = dateDeltaDays(customer?.trialEndDate);
+    const hasRenewalRisk = ensureString(customer?.renewalIntent) === "risk";
+    const hasNegativeSignal = textHasPrRiskSignal(followText);
+    const trialEnding = days != null && days >= 0 && days <= 14;
+    if (!hasRenewalRisk && !hasNegativeSignal && !trialEnding) return;
+
+    pushPrSignal(items, {
+      id: buildStablePrSignalId("CR-CUST", customer?.id, customer?.updatedAt, followText),
+      sourceType: "customer",
+      sourceId: ensureString(customer?.id),
+      title: `${hasRenewalRisk ? "客户续费风险" : trialEnding ? "试用临期风险" : "客户反馈风险"}：${ensureString(customer?.name, "未命名客户")}`,
+      crisisLevel: hasRenewalRisk || hasNegativeSignal ? "ORANGE" : "YELLOW",
+      category: "客户跟进",
+      spreadScope: "CUSTOMER",
+      sourceCount: Math.max(1, ensureArray(customer?.followUpRecords).length),
+      keyPlatforms: ["客户管理", ensureString(customer?.owner, "客户负责人")],
+      summary: followText || `客户状态为 ${ensureString(customer?.status, "未标记")}，需要补充跟进记录。`,
+      riskTags: [
+        hasRenewalRisk ? "续费风险" : "",
+        trialEnding ? `试用 ${days} 天后到期` : "",
+        hasNegativeSignal ? "负面反馈" : "",
+      ].filter(Boolean),
+      suggestedAction: "补齐最新跟进结果、异议点和下一步承诺，必要时升级负责人。",
+      assignedTo: ensureString(customer?.owner, "客户负责人"),
+      firstSeenAt: ensureString(customer?.createdAt) || hoursAgoIso(24),
+      lastUpdateAt: ensureString(customer?.updatedAt) || new Date().toISOString(),
+    });
+  });
+
+  ensureArray(products).forEach((product) => {
+    ensureArray(product?.salesIssues).forEach((issue) => {
+      const status = ensureString(issue?.status, "open");
+      if (status === "closed" && !textHasPrRiskSignal(`${issue?.title} ${issue?.scenario} ${issue?.solution}`)) return;
+      pushPrSignal(items, {
+        id: buildStablePrSignalId("CR-PROD", product?.id, issue?.id, issue?.title),
+        sourceType: "product",
+        sourceId: ensureString(product?.id),
+        title: `产品问题线索：${ensureString(issue?.title, product?.name || "待确认问题")}`,
+        crisisLevel: status === "open" ? "YELLOW" : "GREEN",
+        category: "产品反馈",
+        spreadScope: "PRODUCT",
+        sourceCount: 1,
+        keyPlatforms: ["产品管理", ensureString(issue?.owner, product?.owner || "产品负责人")],
+        summary: [issue?.scenario, issue?.solution].map((item) => ensureString(item)).filter(Boolean).join("；") || ensureString(product?.description),
+        riskTags: ["产品问题", status === "open" ? "未闭环" : "已记录"],
+        suggestedAction: "确认是否影响客户口径，补充解决方案和负责人。",
+        assignedTo: ensureString(issue?.owner, product?.owner || "产品负责人"),
+        firstSeenAt: ensureString(issue?.createdAt || product?.createdAt) || hoursAgoIso(24),
+        lastUpdateAt: ensureString(product?.updatedAt) || new Date().toISOString(),
+      });
+    });
+  });
+
+  ensureArray(staff).forEach((member) => {
+    const blockerText = ensureString(member?.workStatus?.blockers);
+    const issueCount = ensureArray(member?.issues).length;
+    const hasBlocker = Boolean(blockerText);
+    if (!hasBlocker && !issueCount) return;
+    pushPrSignal(items, {
+      id: buildStablePrSignalId("CR-STAFF", member?.id, member?.updatedAt, blockerText, issueCount),
+      sourceType: "staff",
+      sourceId: ensureString(member?.id),
+      title: `运营协同风险：${ensureString(member?.name, "成员")} ${hasBlocker ? "存在阻塞" : "有异常记录"}`,
+      crisisLevel: hasBlocker ? "YELLOW" : "GREEN",
+      category: "运营协同",
+      spreadScope: "TEAM",
+      sourceCount: Math.max(1, issueCount),
+      keyPlatforms: ["运营工作", ensureString(member?.department, "团队")],
+      summary: blockerText || `${issueCount} 条成员异常记录需要复盘。`,
+      riskTags: [hasBlocker ? "工作阻塞" : "异常记录", ensureString(member?.position)].filter(Boolean),
+      suggestedAction: "在运营工作页补充解决动作，确认是否影响值班或客户响应。",
+      assignedTo: ensureString(member?.directManager || member?.name, "运营负责人"),
+      firstSeenAt: ensureString(member?.createdAt) || hoursAgoIso(36),
+      lastUpdateAt: ensureString(member?.updatedAt) || new Date().toISOString(),
+    });
+  });
+
+  ensureArray(archiveItems).forEach((item) => {
+    const text = `${item?.name}\n${item?.summary}\n${ensureArray(item?.keywords).join(" ")}\n${ensureArray(item?.tags).join(" ")}`;
+    if (!textHasPrRiskSignal(text)) return;
+    pushPrSignal(items, {
+      id: buildStablePrSignalId("CR-ARCH", item?.fileId, item?.indexedAt, item?.name),
+      sourceType: "archive",
+      sourceId: ensureString(item?.fileId),
+      title: `档案风险线索：${ensureString(item?.name, "未命名资料").replace(/^\d{10,14}-/, "")}`,
+      crisisLevel: /负面|危机|投诉|曝光|泄露|监管/.test(text) ? "YELLOW" : "GREEN",
+      category: "资料档案",
+      spreadScope: "ARCHIVE",
+      sourceCount: Math.max(1, ensureArray(item?.keywords).length),
+      keyPlatforms: ["档案库", ensureString(item?.module, "archive")],
+      summary: ensureString(item?.summary, "档案中出现风险或舆情相关关键词，建议补充标签和处置结论。"),
+      riskTags: normalizeStringArray(item?.keywords, ensureArray(item?.tags)).slice(0, 4),
+      suggestedAction: "打开档案核对原文，必要时生成 SOP 或同步任务看板。",
+      assignedTo: "档案负责人",
+      firstSeenAt: ensureString(item?.indexedAt) || hoursAgoIso(72),
+      lastUpdateAt: ensureString(item?.indexedAt) || new Date().toISOString(),
+    });
+  });
+
+  if (!items.length) {
+    items.push(buildPrCrisisItem({
+      id: "CR-SYSTEM-STABLE",
+      sourceType: "system",
+      title: "暂无高优先级舆情风险",
+      crisisLevel: "GREEN",
+      category: "系统巡检",
+      spreadScope: "INTERNAL",
+      sourceCount: 1,
+      keyPlatforms: ["客户", "排班", "档案"],
+      summary: "系统未发现客户续费、排班规则、成员阻塞或档案关键词中的高优风险。",
+      riskTags: ["平稳"],
+      suggestedAction: "继续维护客户跟进、排班预警和档案索引。",
+      assignedTo: "舆情值班",
+      firstSeenAt: hoursAgoIso(2),
+      lastUpdateAt: new Date().toISOString(),
+      sentimentTrend: "STABLE",
+      hotnessTrend: "STABLE",
+    }));
+  }
+
+  return items
+    .sort((left, right) => levelPriority(left.crisisLevel) - levelPriority(right.crisisLevel)
+      || right.hotness - left.hotness
+      || String(right.lastUpdateAt).localeCompare(String(left.lastUpdateAt)));
+}
+
+function buildPrSignalSources({ items, customers, products, staff, schedules, archiveItems }) {
+  const bucketSeeds = [
+    { key: "customer", name: "客户跟进", count: items.filter((item) => item.sourceType === "customer").length, total: ensureArray(customers).length, keyword: "续费/反馈" },
+    { key: "schedule", name: "监测排班", count: items.filter((item) => item.sourceType === "schedule").length, total: ensureArray(schedules).length, keyword: "规则预警" },
+    { key: "archive", name: "档案资料", count: items.filter((item) => item.sourceType === "archive").length, total: ensureArray(archiveItems).length, keyword: "风险关键词" },
+    { key: "product", name: "产品反馈", count: items.filter((item) => item.sourceType === "product").length, total: ensureArray(products).length, keyword: "问题线索" },
+    { key: "staff", name: "运营协同", count: items.filter((item) => item.sourceType === "staff").length, total: ensureArray(staff).length, keyword: "阻塞/异常" },
+  ];
+
+  return bucketSeeds
+    .map((bucket) => {
+      const mentionCount = bucket.count * 100 + bucket.total * 8;
+      const negative = bucket.count ? Math.min(82, 28 + bucket.count * 12) : 8;
+      return {
+        name: bucket.name,
+        type: bucket.key.toUpperCase(),
+        mentionCount,
+        sentimentPositive: Math.max(6, 70 - negative),
+        sentimentNeutral: bucket.count ? 100 - negative - Math.max(6, 70 - negative) : 34,
+        sentimentNegative: negative,
+        topKeyword: bucket.keyword,
+        trend: bucket.count ? "RISING" : "STABLE",
+      };
+    })
+    .filter((bucket) => bucket.mentionCount > 0)
+    .sort((left, right) => right.mentionCount - left.mentionCount);
+}
+
+function buildPrAlertStream(items) {
+  return ensureArray(items).slice(0, 10).map((item, index) => {
+    const level = item.crisisLevel === "RED" ? "CRITICAL" : ["ORANGE", "YELLOW"].includes(item.crisisLevel) ? "WARNING" : "INFO";
+    return {
+      id: buildStablePrSignalId("ALT", item.id, index),
+      timestamp: item.lastUpdateAt || new Date().toISOString(),
+      level,
+      source: item.category || "系统信号",
+      message: item.crisisLevel === "GREEN" ? item.summary : item.suggestedAction || item.title,
+      relatedCrisisId: item.id,
+      actionRequired: level !== "INFO",
+    };
+  });
+}
+
+function buildPrCrisisTimeline(item) {
+  if (!item) return { eventId: "", eventTitle: "", nodes: [] };
+  const impact = item.crisisLevel === "RED" ? "CRITICAL" : item.crisisLevel === "ORANGE" ? "HIGH" : item.crisisLevel === "YELLOW" ? "MEDIUM" : "LOW";
+  return {
+    eventId: item.id,
+    eventTitle: item.title,
+    nodes: [
+      {
+        time: item.firstSeenAt || hoursAgoIso(4),
+        type: "TRIGGER",
+        label: "信号发现",
+        description: `${item.category} 触发：${item.title}`,
+        impact: "LOW",
+      },
+      {
+        time: item.lastUpdateAt || new Date().toISOString(),
+        type: "ASSESS",
+        label: "风险研判",
+        description: item.summary,
+        impact,
+      },
+      {
+        time: new Date().toISOString(),
+        type: "ACTION",
+        label: "处置建议",
+        description: item.suggestedAction,
+        impact,
+      },
+    ],
+  };
+}
+
+function buildPrSentimentPulse(items) {
+  const score = ensureArray(items).reduce((sum, item) => {
+    if (item.crisisLevel === "RED") return sum + 26;
+    if (item.crisisLevel === "ORANGE") return sum + 17;
+    if (item.crisisLevel === "YELLOW") return sum + 8;
+    return sum;
+  }, 0);
+  const index = Math.max(8, Math.min(88, Math.round(78 - score)));
+  const hasMajorRisk = items.some((item) => ["RED", "ORANGE"].includes(item.crisisLevel));
+  const hasWatchRisk = items.some((item) => item.crisisLevel === "YELLOW");
+  return {
+    currentTime: new Date().toISOString(),
+    overallSentiment: {
+      index,
+      trend: hasMajorRisk ? "FALLING" : hasWatchRisk ? "VOLATILE" : "STABLE",
+      delta24h: hasMajorRisk ? -Math.min(18, Math.round(score / 3)) : hasWatchRisk ? -3 : 0,
+      signal: index < 30 ? "RISK" : index < 55 ? "CAUTION" : "STABLE",
+    },
+  };
+}
+
+async function buildPrCrisisRadarSnapshot(limit = 30) {
+  const [customerPayload, productPayload, staffPayload, schedulePayload, archivePayload] = await Promise.all([
+    readPrCollection("customers"),
+    readPrCollection("products"),
+    readPrCollection("staff"),
+    readPrCollection("schedule"),
+    readArchiveIndex(),
+  ]);
+  const customers = customerPayload.customers || [];
+  const products = productPayload.products || [];
+  const staff = staffPayload.staff || [];
+  const schedules = schedulePayload.schedules || [];
+  const archiveItems = archivePayload.items || [];
+  const items = buildPrCrisisSignalsFromData({ customers, products, staff, schedules, archiveItems }).slice(0, limit);
+  const sources = buildPrSignalSources({ items, customers, products, staff, schedules, archiveItems });
+  const topItem = items[0] || null;
+  const updatedAt = new Date().toISOString();
+
+  return {
+    meta: {
+      version: "system-derived-1.0.0",
+      generatedBy: "XY Workspace",
+      generatedAt: updatedAt,
+      dataSource: "system",
+      sourceSummary: {
+        customers: customers.length,
+        products: products.length,
+        staff: staff.length,
+        schedules: schedules.length,
+        archiveItems: archiveItems.length,
+      },
+    },
+    crisisRadar: {
+      refreshInterval: "manual",
+      items,
+    },
+    sentimentPulse: buildPrSentimentPulse(items),
+    mediaWatch: {
+      sources,
+    },
+    crisisTimeline: buildPrCrisisTimeline(topItem),
+    alertStream: {
+      items: buildPrAlertStream(items),
+    },
+    enums: {
+      crisisLevel: PR_CRISIS_LEVEL_META,
+      sentimentTrend: PR_SENTIMENT_TREND_META,
+      alertLevel: PR_ALERT_LEVEL_META,
+      spreadScope: PR_SPREAD_SCOPE_META,
+    },
+    lastUpdated: updatedAt,
+  };
+}
+
+async function handlePrCrisisRadar(req, res) {
+  const limit = Math.min(Math.max(Number(req.query?.limit) || 30, 1), 80);
+  const snapshot = await buildPrCrisisRadarSnapshot(limit);
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ ok: true, data: snapshot, snapshot, lastUpdated: snapshot.lastUpdated });
+}
+
 app.get("/api/pr/products", async (req, res) => {
   try {
     await handlePrCollectionGet("products", res);
@@ -8697,6 +9138,14 @@ app.delete("/api/pr/staff/:id", async (req, res) => {
 app.get("/api/pr/schedule", async (req, res) => {
   try {
     await handlePrCollectionGet("schedule", res);
+  } catch (err) {
+    res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.get("/api/pr/crisis-radar", async (req, res) => {
+  try {
+    await handlePrCrisisRadar(req, res);
   } catch (err) {
     res.status(err?.statusCode || 500).json({ ok: false, error: err?.message || String(err) });
   }

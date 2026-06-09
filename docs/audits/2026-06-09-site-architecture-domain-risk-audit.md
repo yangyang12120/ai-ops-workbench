@@ -46,6 +46,14 @@ Checked on 2026-06-09:
 - `api.xiaoyingying.top` and `api-origin.xiaoyingying.top` resolve to `YOUR_SERVER_IP`.
 - The online homepage HTML does not currently contain `ICP备`, `备案`, `beian`, `miit`, or `公安`.
 
+Update after remediation on 2026-06-09:
+
+- `https://www.xiaoyingying.top/` now contains `豫ICP备2026023711号` linking to `https://beian.miit.gov.cn/`.
+- Cloudflare DNS for `xiaoyingying.top` and `mp.xiaoyingying.top` was moved away from the old tunnel target and now points to `neirong-yunying.pages.dev`.
+- The bad apex `fd10:aec2:5dae::` response disappeared from public DNS checks.
+- `xiaoyingying.top` and `mp.xiaoyingying.top` still returned Cloudflare 522 immediately after the DNS change because the provided token does not have Cloudflare Pages custom-domain or Redirect Rules permissions.
+- Required remaining Cloudflare Dashboard action: bind `xiaoyingying.top` and `mp.xiaoyingying.top` to the Pages project, or add Redirect Rules for both hosts to `https://www.xiaoyingying.top/`.
+
 Domestic DNS checks against `114.114.114.114` and `223.5.5.5` produced the same high-risk apex record:
 
 ```text
