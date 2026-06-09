@@ -132,6 +132,14 @@ Implemented in the workflow progress component:
 
 The workflow thread now has a lighter background texture, slimmer progress line, tighter step cards, reduced-motion handling, hidden mobile scrollbars, and a more directional handoff strip. This keeps the progress chain visible without making it feel like another heavy dashboard block.
 
+### Phase 4d - Review Candidate Polish
+
+Implemented in the review-growth component:
+
+- `pipeline/ReviewGrowthWorkspace.vue`
+
+Second-topic candidates now have clearer score hierarchy, a compact reuse indicator, stronger primary/secondary actions, reduced-motion handling, and mobile full-width action buttons. The change keeps all candidate generation logic unchanged and only improves readability and touch behavior.
+
 ## Current First Step
 
 Implement Phase 1 only. This keeps risk low, avoids backend changes, and directly fixes the pain point that one page has too many blocks at once.
