@@ -86,6 +86,14 @@ Implemented first because it improves page logic without adding task-card overhe
 
 This component renders a clickable chain for material, Brief, main draft, platform split, schedule, review, and second-topic reuse. It uses existing store data only and emits workspace selection back to `PipelineView.vue`.
 
+### Phase 3b - Handoff Guidance
+
+Implemented as an enhancement inside the progress thread to avoid adding another task-card system:
+
+- `pipeline/PipelineWorkflowProgress.vue`
+
+The component now derives the first unfinished step from the workflow chain and renders a compact handoff panel. It explains what is ready, what should move next, and emits the existing workspace selection action for the suggested step.
+
 ## Phase 4 - Visual Refinement
 
 - Keep the existing glass/operations atmosphere, but reduce vertical density.
