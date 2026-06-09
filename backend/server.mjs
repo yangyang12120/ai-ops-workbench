@@ -1987,6 +1987,14 @@ app.post("/api/gemini-web-login", async (req, res) => {
 
 app.post("/api/v1/wechat/crawl", async (req, res) => {
   try {
+    const keyword = ensureString(req.body?.keyword);
+    if (!keyword) {
+      return res.status(400).json({
+        ok: false,
+        error: "公众号文章抓取需要提供关键词",
+      });
+    }
+
     const task = await runAutomation("wechat-crawl", async (runDir) => {
       const webSession = await readWechatWebSession(wechatWebSessionPath);
       let context = null;
@@ -2015,13 +2023,13 @@ app.post("/api/v1/wechat/crawl", async (req, res) => {
         headless,
         loginMode: hasUsableWechatWebSession(webSession) ? "wechat-web-api" : "playwright-profile",
         ok: false,
-        keyword: ensureString(req.body?.keyword),
+        keyword,
       };
 
       try {
         const crawl = await crawlWechatOfficialAccount(page, runDir, {
           webSession: hasUsableWechatWebSession(webSession) ? webSession : null,
-          keyword: req.body?.keyword,
+          keyword,
           selectedFakeid: req.body?.selectedFakeid,
           accountLimit: req.body?.accountLimit,
           articleLimit: req.body?.articleLimit,
