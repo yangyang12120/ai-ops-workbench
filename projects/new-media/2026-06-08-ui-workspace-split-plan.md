@@ -124,6 +124,14 @@ Implemented in the overview grid component:
 
 The overview now has a stronger primary entry for material research and tighter secondary cards for schedule, review, compose, and assets. The component also adds lighter hover polish, reduced-motion handling, and mobile full-width touch targets without changing the underlying workspace actions.
 
+### Phase 4c - Workflow Thread Density Pass
+
+Implemented in the workflow progress component:
+
+- `pipeline/PipelineWorkflowProgress.vue`
+
+The workflow thread now has a lighter background texture, slimmer progress line, tighter step cards, reduced-motion handling, hidden mobile scrollbars, and a more directional handoff strip. This keeps the progress chain visible without making it feel like another heavy dashboard block.
+
 ## Current First Step
 
 Implement Phase 1 only. This keeps risk low, avoids backend changes, and directly fixes the pain point that one page has too many blocks at once.

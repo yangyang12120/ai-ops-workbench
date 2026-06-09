@@ -89,6 +89,7 @@ const handoffActionLabel = computed(() => {
 <style scoped>
 .workflow-progress-card {
   overflow: hidden;
+  position: relative;
   padding: 18px;
   border: 1px solid rgba(20, 184, 166, 0.18);
   border-radius: 28px;
@@ -99,7 +100,19 @@ const handoffActionLabel = computed(() => {
   box-shadow: 0 18px 44px rgba(15, 23, 42, 0.08);
 }
 
+.workflow-progress-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0.58;
+  background: repeating-linear-gradient(90deg, rgba(15, 118, 110, 0.045) 0 1px, transparent 1px 48px);
+  mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+  pointer-events: none;
+}
+
 .workflow-progress-card__head {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -136,6 +149,7 @@ const handoffActionLabel = computed(() => {
 
 .workflow-progress-track {
   position: relative;
+  z-index: 1;
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 9px;
@@ -148,7 +162,7 @@ const handoffActionLabel = computed(() => {
   top: 21px;
   left: 22px;
   right: 22px;
-  height: 3px;
+  height: 2px;
   border-radius: 999px;
   background: rgba(15, 118, 110, 0.12);
 }
@@ -167,10 +181,10 @@ const handoffActionLabel = computed(() => {
   gap: 5px;
   justify-items: start;
   min-width: 0;
-  padding: 11px;
+  padding: 10px;
   text-align: left;
   border: 1px solid rgba(15, 23, 42, 0.08);
-  border-radius: 20px;
+  border-radius: 18px;
   background: rgba(255, 255, 255, 0.76);
   transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
 }
@@ -239,12 +253,21 @@ const handoffActionLabel = computed(() => {
   justify-content: space-between;
   gap: 14px;
   margin-top: 14px;
-  padding: 13px 14px;
+  padding: 12px 14px;
   border: 1px solid rgba(15, 118, 110, 0.12);
-  border-radius: 22px;
+  border-radius: 20px;
   background:
     linear-gradient(135deg, rgba(20, 184, 166, 0.12), rgba(255, 255, 255, 0.8)),
     rgba(255, 255, 255, 0.72);
+}
+
+.workflow-handoff::before {
+  content: '';
+  width: 4px;
+  align-self: stretch;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #14b8a6, #f59e0b);
+  box-shadow: 0 10px 20px rgba(20, 184, 166, 0.16);
 }
 
 .workflow-handoff.is-todo {
@@ -255,6 +278,7 @@ const handoffActionLabel = computed(() => {
 }
 
 .workflow-handoff__copy {
+  flex: 1;
   min-width: 0;
 }
 
@@ -304,6 +328,19 @@ const handoffActionLabel = computed(() => {
   box-shadow: 0 16px 28px rgba(20, 184, 166, 0.26);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .workflow-progress-step,
+  .workflow-handoff button {
+    transition: none;
+  }
+
+  .workflow-progress-step:hover,
+  .workflow-progress-step.is-active,
+  .workflow-handoff button:hover {
+    transform: none;
+  }
+}
+
 @media (max-width: 1023px) {
   .workflow-progress-track {
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -327,6 +364,11 @@ const handoffActionLabel = computed(() => {
     overflow-x: auto;
     padding: 2px 4px 5px;
     scroll-snap-type: x proximity;
+    scrollbar-width: none;
+  }
+
+  .workflow-progress-track::-webkit-scrollbar {
+    display: none;
   }
 
   .workflow-progress-step {
@@ -339,8 +381,14 @@ const handoffActionLabel = computed(() => {
     flex-direction: column;
   }
 
+  .workflow-handoff::before {
+    width: auto;
+    height: 4px;
+  }
+
   .workflow-handoff button {
     width: 100%;
+    min-height: 44px;
   }
 }
 </style>
