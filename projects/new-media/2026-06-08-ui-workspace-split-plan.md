@@ -148,6 +148,14 @@ Implemented in the asset distribution rail:
 
 The cover preview now has a lightweight readiness badge and calmer inner frame. Visual channel rows and follow-up product rows gain clearer readiness rails, hover polish, reduced-motion handling, and preserved mobile touch targets. Existing cover generation, visual strategy, and follow-up export actions remain unchanged.
 
+### Phase 4f - Compose Studio Readiness
+
+Implemented in the main pipeline compose studio:
+
+- `PipelineView.vue`
+
+The compose workspace now starts with a lightweight Brief readiness panel. It shows the current completion percentage, the next missing input, and six practical checkpoints for source, topic, angle, audience, fact boundary, and risk level. The same pass preserves the new media AI strategy context and tightens mobile touch/overflow behavior so the creation form reads as one guided workflow instead of a long field stack.
+
 ## Current First Step
 
 Implement Phase 1 only. This keeps risk low, avoids backend changes, and directly fixes the pain point that one page has too many blocks at once.
