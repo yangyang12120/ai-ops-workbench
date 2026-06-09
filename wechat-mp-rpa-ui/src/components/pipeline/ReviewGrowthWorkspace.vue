@@ -13,6 +13,27 @@
           <div>
             <span>{{ candidate.platform }} · {{ pillarLabel(candidate.pillar) }} · {{ candidate.reviewScore }}/100</span>
             <strong>{{ candidate.title }}</strong>
+            <div class="second-topic-lineage" aria-label="二次选题来源链路">
+              <span>
+                <b>来源</b>
+                {{ sourceLabel(candidate) }}
+              </span>
+              <i />
+              <span>
+                <b>复盘</b>
+                {{ candidate.reviewScore }}/100
+              </span>
+              <i />
+              <span>
+                <b>互动</b>
+                {{ engagementLabel(candidate.engagementRate) }}
+              </span>
+              <i />
+              <span>
+                <b>去向</b>
+                {{ destinationLabel(candidate) }}
+              </span>
+            </div>
             <p>{{ candidate.reason }}</p>
           </div>
           <div class="second-topic-actions">
@@ -27,7 +48,15 @@
       compact
       title="还没有二次选题候选"
       description="先在发布排期里填写表现数据和复用判断，系统会从复盘里长出下一轮选题。"
-    />
+    >
+      <template #action>
+        <div class="second-topic-empty-guide">
+          <span>1. 标记已发布</span>
+          <span>2. 补阅读和互动</span>
+          <span>3. 选择复用动作</span>
+        </div>
+      </template>
+    </EmptyState>
   </div>
 </template>
 
@@ -40,6 +69,19 @@ defineProps({
 })
 
 defineEmits(['create'])
+
+function sourceLabel(candidate) {
+  return candidate.source || `${candidate.platform || '内容'} 复盘`
+}
+
+function destinationLabel(candidate) {
+  return candidate.platform || '下一轮内容'
+}
+
+function engagementLabel(value) {
+  const numeric = Number(value)
+  return Number.isFinite(numeric) ? `${numeric}%` : '待补'
+}
 </script>
 
 <style scoped>
@@ -133,6 +175,41 @@ defineEmits(['create'])
   -webkit-line-clamp: 2;
 }
 
+.second-topic-lineage {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 850;
+}
+
+.second-topic-lineage span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px 7px;
+  border-radius: 999px;
+  background: rgba(240, 253, 250, 0.88);
+  color: #0f766e;
+}
+
+.second-topic-lineage b {
+  color: rgba(15, 23, 42, 0.52);
+  font-size: 10px;
+  font-weight: 950;
+}
+
+.second-topic-lineage i {
+  width: 12px;
+  height: 1px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(20, 184, 166, 0.3), rgba(245, 158, 11, 0.4));
+}
+
 .second-topic-actions {
   display: flex;
   flex-wrap: wrap;
@@ -158,9 +235,40 @@ defineEmits(['create'])
   box-shadow: 0 12px 24px rgba(20, 184, 166, 0.14);
 }
 
+.second-topic-empty-guide {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.second-topic-empty-guide span {
+  padding: 6px 10px;
+  border: 1px solid rgba(20, 184, 166, 0.18);
+  border-radius: 999px;
+  background: rgba(240, 253, 250, 0.9);
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 900;
+}
+
 @media (max-width: 767px) {
   .second-topic-list article {
     grid-template-columns: 1fr;
+  }
+
+  .second-topic-lineage {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .second-topic-lineage span {
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  .second-topic-lineage i {
+    display: none;
   }
 }
 </style>

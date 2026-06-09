@@ -94,6 +94,14 @@ Implemented as an enhancement inside the progress thread to avoid adding another
 
 The component now derives the first unfinished step from the workflow chain and renders a compact handoff panel. It explains what is ready, what should move next, and emits the existing workspace selection action for the suggested step.
 
+### Phase 3c - Review Source Lineage
+
+Implemented inside the review-growth component using existing candidate data only:
+
+- `pipeline/ReviewGrowthWorkspace.vue`
+
+Second-topic candidates now show a compact source lineage: original review source, review score, engagement rate, and destination platform. The empty state also lists the concrete prerequisites for generating candidates: mark published, fill metrics, and choose a reuse action.
+
 ## Phase 4 - Visual Refinement
 
 - Keep the existing glass/operations atmosphere, but reduce vertical density.
