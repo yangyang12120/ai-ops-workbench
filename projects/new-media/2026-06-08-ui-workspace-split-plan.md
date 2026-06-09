@@ -140,6 +140,14 @@ Implemented in the review-growth component:
 
 Second-topic candidates now have clearer score hierarchy, a compact reuse indicator, stronger primary/secondary actions, reduced-motion handling, and mobile full-width action buttons. The change keeps all candidate generation logic unchanged and only improves readability and touch behavior.
 
+### Phase 4e - Asset Rail Polish
+
+Implemented in the asset distribution rail:
+
+- `pipeline/AssetDistributionRail.vue`
+
+The cover preview now has a lightweight readiness badge and calmer inner frame. Visual channel rows and follow-up product rows gain clearer readiness rails, hover polish, reduced-motion handling, and preserved mobile touch targets. Existing cover generation, visual strategy, and follow-up export actions remain unchanged.
+
 ## Current First Step
 
 Implement Phase 1 only. This keeps risk low, avoids backend changes, and directly fixes the pain point that one page has too many blocks at once.

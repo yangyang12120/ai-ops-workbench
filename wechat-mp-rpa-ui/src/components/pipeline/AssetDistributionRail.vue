@@ -11,6 +11,7 @@
       </div>
 
       <div class="cover-preview-box" :class="{ 'cover-preview-box--ready': coverPreviewSrc }">
+        <span class="cover-preview-box__state">{{ coverPreviewSrc ? 'Ready' : 'Draft' }}</span>
         <img v-if="coverPreviewSrc" :src="coverPreviewSrc" alt="封面预览" />
         <div v-else>
           <span>9:16</span>
@@ -159,6 +160,7 @@ function runVisualAction(item) {
 }
 
 .visual-distribution-card {
+  position: relative;
   overflow: hidden;
   background:
     radial-gradient(circle at 12% 0%, rgba(6, 182, 212, 0.18), transparent 32%),
@@ -166,7 +168,19 @@ function runVisualAction(item) {
     rgba(255, 255, 255, 0.9);
 }
 
+.visual-distribution-card::before,
+.followup-enhancer-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0.44;
+  background: linear-gradient(120deg, transparent, rgba(255, 255, 255, 0.54) 42%, transparent 58%);
+  pointer-events: none;
+}
+
 .visual-distribution-card__head {
+  position: relative;
+  z-index: 1;
   display: grid;
   gap: 10px;
   margin-bottom: 14px;
@@ -184,6 +198,36 @@ function runVisualAction(item) {
     linear-gradient(145deg, rgba(255, 247, 237, 0.92), rgba(236, 254, 255, 0.8)),
     repeating-linear-gradient(135deg, rgba(245, 158, 11, 0.08) 0 10px, transparent 10px 20px);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.cover-preview-box::after {
+  content: '';
+  position: absolute;
+  inset: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.46);
+  border-radius: 18px;
+  pointer-events: none;
+}
+
+.cover-preview-box__state {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  padding: 4px 9px;
+  border: 1px solid rgba(14, 116, 144, 0.14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+  color: #0e7490;
+  font-size: 10px;
+  font-weight: 950;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cover-preview-box--ready .cover-preview-box__state {
+  border-color: rgba(20, 184, 166, 0.2);
+  color: #0f766e;
 }
 
 .cover-preview-box img {
@@ -222,12 +266,16 @@ function runVisualAction(item) {
 }
 
 .visual-prompt-field {
+  position: relative;
+  z-index: 1;
   display: grid;
   gap: 7px;
   margin-top: 12px;
 }
 
 .visual-actions-row {
+  position: relative;
+  z-index: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
@@ -258,12 +306,16 @@ function runVisualAction(item) {
 }
 
 .visual-channel-list {
+  position: relative;
+  z-index: 1;
   display: grid;
   gap: 8px;
   margin-top: 14px;
 }
 
 .visual-channel-list article {
+  position: relative;
+  overflow: hidden;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
@@ -272,11 +324,30 @@ function runVisualAction(item) {
   border: 1px solid rgba(15, 23, 42, 0.08);
   border-radius: 16px;
   background: rgba(255, 255, 255, 0.74);
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.visual-channel-list article::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: rgba(148, 163, 184, 0.46);
 }
 
 .visual-channel-list article.is-ready {
   border-color: rgba(16, 185, 129, 0.22);
   background: rgba(236, 253, 245, 0.78);
+}
+
+.visual-channel-list article.is-ready::before {
+  background: linear-gradient(180deg, #14b8a6, #f59e0b);
+}
+
+.visual-channel-list article:hover {
+  transform: translateY(-1px);
+  border-color: rgba(245, 158, 11, 0.22);
+  box-shadow: 0 12px 24px rgba(15, 23, 42, 0.06);
 }
 
 .visual-channel-list strong {
@@ -295,6 +366,7 @@ function runVisualAction(item) {
 }
 
 .visual-channel-list button {
+  position: relative;
   padding: 5px 9px;
   border: 1px solid rgba(245, 158, 11, 0.28);
   border-radius: 999px;
@@ -305,12 +377,16 @@ function runVisualAction(item) {
 }
 
 .followup-enhancer-card {
+  position: relative;
+  overflow: hidden;
   background:
     linear-gradient(135deg, rgba(255, 255, 255, 0.94), rgba(240, 253, 250, 0.78)),
     repeating-linear-gradient(90deg, rgba(20, 184, 166, 0.07) 0 1px, transparent 1px 18px);
 }
 
 .followup-enhancer-card__head {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -319,6 +395,8 @@ function runVisualAction(item) {
 }
 
 .followup-product-list {
+  position: relative;
+  z-index: 1;
   display: grid;
   gap: 9px;
   margin-bottom: 10px;
@@ -353,6 +431,10 @@ function runVisualAction(item) {
 .followup-product-list article.is-ready {
   border-color: rgba(20, 184, 166, 0.24);
   box-shadow: 0 14px 30px rgba(15, 118, 110, 0.08);
+}
+
+.followup-product-list article.is-ready::before {
+  background: rgba(20, 184, 166, 0.14);
 }
 
 .followup-product-list strong {
@@ -406,6 +488,8 @@ function runVisualAction(item) {
 }
 
 .followup-enhancer-divider {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -425,6 +509,8 @@ function runVisualAction(item) {
 }
 
 .followup-enhancer-list {
+  position: relative;
+  z-index: 1;
   display: grid;
   gap: 8px;
 }
@@ -474,11 +560,68 @@ function runVisualAction(item) {
   line-height: 1.45;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .visual-channel-list article,
+  .followup-product-list button,
+  .followup-enhancer-list button {
+    transition: none;
+  }
+
+  .visual-channel-list article:hover,
+  .followup-product-list button:not(:disabled):hover,
+  .followup-enhancer-list button:hover {
+    transform: none;
+  }
+}
+
 @media (max-width: 767px) {
+  .asset-distribution-rail {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .cover-preview-box {
+    min-height: 220px;
+    border-radius: 18px;
+  }
+
+  .cover-preview-box::after {
+    inset: 10px;
+    border-radius: 14px;
+  }
+
   .visual-actions-row,
   .visual-channel-list article,
   .followup-product-list article {
     grid-template-columns: 1fr;
+  }
+
+  .visual-channel-list article,
+  .followup-product-list article {
+    align-items: stretch;
+  }
+
+  .visual-channel-list button,
+  .followup-product-list button {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .visual-actions-row .glass-input,
+  .visual-actions-row .btn-primary,
+  .visual-prompt-field textarea {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .followup-enhancer-card__head {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .followup-enhancer-list button {
+    grid-template-columns: 34px minmax(0, 1fr);
+    min-height: 64px;
   }
 }
 </style>
