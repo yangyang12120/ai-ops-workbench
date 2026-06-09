@@ -78,6 +78,14 @@ This component owns the visual distribution card and follow-up enhancer card. `P
 - Add empty states that suggest the next practical action instead of generic placeholders.
 - Add lightweight visual progress between material, brief, schedule, publish, review, and reuse.
 
+### Phase 3a - Workflow Progress Thread
+
+Implemented first because it improves page logic without adding task-card overhead:
+
+- `pipeline/PipelineWorkflowProgress.vue`
+
+This component renders a clickable chain for material, Brief, main draft, platform split, schedule, review, and second-topic reuse. It uses existing store data only and emits workspace selection back to `PipelineView.vue`.
+
 ## Phase 4 - Visual Refinement
 
 - Keep the existing glass/operations atmosphere, but reduce vertical density.

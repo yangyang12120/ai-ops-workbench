@@ -43,6 +43,10 @@
         :active-meta="activePipelineWorkspaceMeta"
         @select="setPipelineWorkspace"
       />
+      <PipelineWorkflowProgress
+        :steps="pipelineWorkflowSteps"
+        @select="setPipelineWorkspace"
+      />
 
       <GlassCard
         v-show="isPipelineWorkspaceVisible('overview', 'research', 'schedule', 'growth')"
@@ -1193,6 +1197,7 @@ import PipelineWorkspaceNav from './pipeline/PipelineWorkspaceNav.vue'
 import PipelineOverviewGrid from './pipeline/PipelineOverviewGrid.vue'
 import ReviewGrowthWorkspace from './pipeline/ReviewGrowthWorkspace.vue'
 import AssetDistributionRail from './pipeline/AssetDistributionRail.vue'
+import PipelineWorkflowProgress from './pipeline/PipelineWorkflowProgress.vue'
 import { useAppStore } from '../stores/app.js'
 import { findStrategyPreset } from '../services/aiStrategies.js'
 import { authorizedFetch } from '../services/http.js'
@@ -1441,6 +1446,89 @@ const activePipelineWorkspaceMeta = computed(() =>
 const showPipelineRightRail = computed(() =>
   ['overview', 'growth', 'assets'].includes(activePipelineWorkspace.value)
 )
+const pipelineWorkflowSteps = computed(() => {
+  const hasMaterial = materialLibrarySummary.value.total > 0
+  const hasBrief = Boolean(store.composeForm.theme?.trim())
+  const hasMainDraft = Boolean(store.publishForm.content?.trim())
+  const hasPlatformDrafts = store.platformDrafts.length > 0
+  const hasSchedule = weeklyScheduleStats.value.total > 0
+  const hasReviewed = store.publishReviewSummary.reviewed > 0
+  const hasSecondTopic = secondTopicPreview.value.length > 0
+  const makeState = (done, working) => done ? 'done' : working ? 'working' : 'todo'
+
+  return [
+    {
+      key: 'material',
+      index: '01',
+      label: '素材',
+      workspace: 'research',
+      state: makeState(hasMaterial, true),
+      active: activePipelineWorkspace.value === 'research',
+      value: `${materialLibrarySummary.value.total} 条`,
+      hint: hasMaterial ? `${materialLibrarySummary.value.highValue} 条高价值素材` : '先收集热点、链接或评论线索',
+    },
+    {
+      key: 'brief',
+      index: '02',
+      label: 'Brief',
+      workspace: 'compose',
+      state: makeState(hasBrief, hasMaterial),
+      active: activePipelineWorkspace.value === 'compose',
+      value: hasBrief ? '已生成' : '待生成',
+      hint: hasBrief ? store.composeForm.theme : '把素材转成主题、角度和受众',
+    },
+    {
+      key: 'draft',
+      index: '03',
+      label: '主稿',
+      workspace: 'compose',
+      state: makeState(hasMainDraft, hasBrief),
+      active: activePipelineWorkspace.value === 'compose',
+      value: hasMainDraft ? `${store.publishForm.content.length} 字` : '待成稿',
+      hint: hasMainDraft ? store.publishForm.title || store.composeForm.theme : '生成公众号主稿或深度稿',
+    },
+    {
+      key: 'split',
+      index: '04',
+      label: '拆稿',
+      workspace: 'compose',
+      state: makeState(hasPlatformDrafts, hasMainDraft || hasBrief),
+      active: activePipelineWorkspace.value === 'compose',
+      value: `${store.platformDrafts.length} 个`,
+      hint: hasPlatformDrafts ? '公众号摘要、视频号、小红书等版本已准备' : '把主稿拆成多平台表达',
+    },
+    {
+      key: 'schedule',
+      index: '05',
+      label: '排期',
+      workspace: 'schedule',
+      state: makeState(hasSchedule, hasPlatformDrafts),
+      active: activePipelineWorkspace.value === 'schedule',
+      value: `${weeklyScheduleStats.value.total} 个`,
+      hint: hasSchedule ? `${weeklyScheduleStats.value.ready} 个质检完成` : '加入本周发布周视图',
+    },
+    {
+      key: 'review',
+      index: '06',
+      label: '复盘',
+      workspace: 'growth',
+      state: makeState(hasReviewed, weeklyScheduleStats.value.published > 0),
+      active: activePipelineWorkspace.value === 'growth',
+      value: `${store.publishReviewSummary.reviewed} 个`,
+      hint: hasReviewed ? `复盘率 ${store.publishReviewSummary.reviewRate}%` : '发布后录入阅读、互动和备注',
+    },
+    {
+      key: 'reuse',
+      index: '07',
+      label: '二次选题',
+      workspace: 'growth',
+      state: makeState(hasSecondTopic, hasReviewed),
+      active: activePipelineWorkspace.value === 'growth',
+      value: `${secondTopicPreview.value.length} 条`,
+      hint: hasSecondTopic ? '可回流素材或生成复用 Brief' : '从高表现内容长出下一轮主题',
+    },
+  ]
+})
 const crawlerArticles = computed(() => crawlerResult.value?.articles ?? [])
 const crawlerAccounts = computed(() => crawlerResult.value?.accounts ?? [])
 const crawlerSelectedAccount = computed(() => crawlerResult.value?.selectedAccount ?? null)
