@@ -740,35 +740,12 @@
           />
         </div>
 
-        <div v-if="isPipelineWorkspaceVisible('growth') && secondTopicPreview.length" class="second-topic-card">
-          <div class="second-topic-card__head">
-            <div>
-              <strong>复盘自动生成二次选题</strong>
-              <span>根据已发布内容的表现分、复用判断和复盘备注，自动生成下一轮选题素材</span>
-            </div>
-            <em>{{ secondTopicPreview.length }} 条候选</em>
-          </div>
-          <div class="second-topic-list">
-            <article v-for="candidate in secondTopicPreview" :key="candidate.id">
-              <div>
-                <span>{{ candidate.platform }} · {{ pillarLabel(candidate.pillar) }} · {{ candidate.reviewScore }}/100</span>
-                <strong>{{ candidate.title }}</strong>
-                <p>{{ candidate.reason }}</p>
-              </div>
-              <div class="second-topic-actions">
-                <button type="button" @click="createSecondTopic(candidate)">加入素材</button>
-                <button type="button" @click="createSecondTopic(candidate, true)">生成 Brief</button>
-              </div>
-            </article>
-          </div>
-        </div>
-        <div v-if="isPipelineWorkspaceVisible('growth') && !secondTopicPreview.length" class="second-topic-card">
-          <EmptyState
-            compact
-            title="还没有二次选题候选"
-            description="先在发布排期里填写表现数据和复用判断，系统会从复盘里长出下一轮选题。"
-          />
-        </div>
+        <ReviewGrowthWorkspace
+          v-if="isPipelineWorkspaceVisible('growth')"
+          :candidates="secondTopicPreview"
+          :pillar-label="pillarLabel"
+          @create="createSecondTopic"
+        />
       </GlassCard>
 
       <!-- 选题策划台 -->
@@ -1290,6 +1267,7 @@ import StatusBadge from './ui/StatusBadge.vue'
 import WechatSessionPanel from './WechatSessionPanel.vue'
 import PipelineWorkspaceNav from './pipeline/PipelineWorkspaceNav.vue'
 import PipelineOverviewGrid from './pipeline/PipelineOverviewGrid.vue'
+import ReviewGrowthWorkspace from './pipeline/ReviewGrowthWorkspace.vue'
 import { useAppStore } from '../stores/app.js'
 import { findStrategyPreset } from '../services/aiStrategies.js'
 import { authorizedFetch } from '../services/http.js'
@@ -3630,8 +3608,7 @@ function isRunSuccess(run) {
 }
 
 .material-library-card,
-.hotspot-ai-card,
-.second-topic-card {
+.hotspot-ai-card {
   display: grid;
   gap: 14px;
   margin-bottom: 16px;
@@ -3651,18 +3628,8 @@ function isRunSuccess(run) {
     linear-gradient(135deg, rgba(255, 251, 235, 0.92), rgba(236, 254, 255, 0.76));
 }
 
-.second-topic-card {
-  margin-top: 14px;
-  margin-bottom: 0;
-  border-color: rgba(245, 158, 11, 0.2);
-  background:
-    radial-gradient(circle at 12% 0%, rgba(245, 158, 11, 0.16), transparent 32%),
-    linear-gradient(135deg, rgba(255, 247, 237, 0.9), rgba(255, 255, 255, 0.82));
-}
-
 .material-library-card__head,
-.hotspot-ai-card__head,
-.second-topic-card__head {
+.hotspot-ai-card__head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -3670,16 +3637,14 @@ function isRunSuccess(run) {
 }
 
 .material-library-card__head strong,
-.hotspot-ai-card__head strong,
-.second-topic-card__head strong {
+.hotspot-ai-card__head strong {
   color: var(--text-primary);
   font-size: 16px;
   font-weight: 950;
 }
 
 .material-library-card__head span,
-.hotspot-ai-card__head span,
-.second-topic-card__head span {
+.hotspot-ai-card__head span {
   display: block;
   margin-top: 4px;
   color: var(--text-secondary);
@@ -3689,8 +3654,7 @@ function isRunSuccess(run) {
 }
 
 .material-library-card__head em,
-.hotspot-ai-card__head em,
-.second-topic-card__head em {
+.hotspot-ai-card__head em {
   flex-shrink: 0;
   padding: 5px 10px;
   border-radius: 999px;
@@ -3876,15 +3840,13 @@ function isRunSuccess(run) {
   accent-color: #0f766e;
 }
 
-.structured-material-list span,
-.second-topic-list span {
+.structured-material-list span {
   color: #0f766e;
   font-size: 11px;
   font-weight: 950;
 }
 
-.structured-material-list strong,
-.second-topic-list strong {
+.structured-material-list strong {
   display: block;
   margin-top: 4px;
   overflow: hidden;
@@ -3895,8 +3857,7 @@ function isRunSuccess(run) {
   white-space: nowrap;
 }
 
-.structured-material-list p,
-.second-topic-list p {
+.structured-material-list p {
   display: -webkit-box;
   margin-top: 4px;
   overflow: hidden;
@@ -3993,15 +3954,13 @@ function isRunSuccess(run) {
 }
 
 .hotspot-crawler-results,
-.ai-topic-draft-list,
-.second-topic-list {
+.ai-topic-draft-list {
   display: grid;
   gap: 8px;
 }
 
 .hotspot-crawler-results article,
-.ai-topic-draft-list article,
-.second-topic-list article {
+.ai-topic-draft-list article {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
@@ -4062,8 +4021,7 @@ function isRunSuccess(run) {
 .hotspot-crawler-results button,
 .hotspot-ai-actions button,
 .ai-topic-draft-actions button,
-.ai-topic-clear,
-.second-topic-actions button {
+.ai-topic-clear {
   width: max-content;
   padding: 7px 11px;
   border: 1px solid rgba(20, 184, 166, 0.22);
@@ -4088,8 +4046,7 @@ function isRunSuccess(run) {
 }
 
 .hotspot-ai-actions,
-.ai-topic-draft-actions,
-.second-topic-actions {
+.ai-topic-draft-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -4097,8 +4054,7 @@ function isRunSuccess(run) {
 }
 
 .hotspot-ai-actions button:first-child,
-.ai-topic-draft-actions button:last-child,
-.second-topic-actions button:last-child {
+.ai-topic-draft-actions button:last-child {
   border-color: transparent;
   background: linear-gradient(135deg, #14b8a6, #f59e0b);
   color: #fff;
@@ -5451,8 +5407,7 @@ function isRunSuccess(run) {
   .material-batch-bar,
   .hotspot-crawler-row,
   .hotspot-crawler-results article,
-  .ai-topic-draft-list article,
-  .second-topic-list article {
+  .ai-topic-draft-list article {
     grid-template-columns: 1fr;
   }
   .material-batch-bar {

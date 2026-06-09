@@ -55,6 +55,14 @@ Implemented first because it is the safest boundary:
 
 These components own the new workspace shell and overview cards from Phase 1. The high-coupling business sections remain in `PipelineView.vue` until their props/events can be split without scattering store actions across many files.
 
+### Phase 2b - Review Growth Extraction
+
+Implemented next because the review-growth panel has a clean boundary:
+
+- `pipeline/ReviewGrowthWorkspace.vue`
+
+This component owns the second-topic candidate list and empty state. `PipelineView.vue` still owns the store mutation through `createSecondTopic`, while the component emits `create` with the selected candidate and whether it should become a Brief.
+
 ## Phase 3 - Workflow Link Polish
 
 - Add stronger "send to next step" actions between workspaces.
