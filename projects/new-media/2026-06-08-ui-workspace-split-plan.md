@@ -63,6 +63,14 @@ Implemented next because the review-growth panel has a clean boundary:
 
 This component owns the second-topic candidate list and empty state. `PipelineView.vue` still owns the store mutation through `createSecondTopic`, while the component emits `create` with the selected candidate and whether it should become a Brief.
 
+### Phase 2c - Asset Distribution Extraction
+
+Implemented after review growth because the right rail has a clear presentation boundary:
+
+- `pipeline/AssetDistributionRail.vue`
+
+This component owns the visual distribution card and follow-up enhancer card. `PipelineView.vue` still owns the real actions: cover generation, visual strategy execution, follow-up product exports, creator enhancer runs, and settings persistence.
+
 ## Phase 3 - Workflow Link Polish
 
 - Add stronger "send to next step" actions between workspaces.
