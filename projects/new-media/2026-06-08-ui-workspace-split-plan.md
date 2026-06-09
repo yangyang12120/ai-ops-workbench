@@ -156,6 +156,15 @@ Implemented in the main pipeline compose studio:
 
 The compose workspace now starts with a lightweight Brief readiness panel. It shows the current completion percentage, the next missing input, and six practical checkpoints for source, topic, angle, audience, fact boundary, and risk level. The same pass preserves the new media AI strategy context and tightens mobile touch/overflow behavior so the creation form reads as one guided workflow instead of a long field stack.
 
+### Phase 4g - Compose Readiness Boundary
+
+Implemented as the first content-creation component seam:
+
+- `pipeline/ComposeReadinessPanel.vue`
+- `PipelineView.vue`
+
+The Brief readiness UI is now extracted from the main pipeline file into a focused presentational component. `PipelineView.vue` still owns the readiness data and real actions, while the component only renders the guided status, missing input, and material/research actions. This reduces compose workspace density without changing generation, material, or backend behavior.
+
 ## Current First Step
 
 Implement Phase 1 only. This keeps risk low, avoids backend changes, and directly fixes the pain point that one page has too many blocks at once.
