@@ -72,16 +72,6 @@ When polishing the PR operations home/dashboard, optimize for a calm working sur
 - Reduce green glow, border strength, and decorative 3D scale before adding new content. Atmosphere should support the task, not explain the product.
 - For metric and command cards, prefer smaller icons, 10-14px gaps, 10-14px radii, and one-line descriptions with truncation.
 
-## Crisis Radar Data Source Pattern
-
-When replacing demo crisis data with production-ready PR data, keep the frontend contract stable and move data derivation behind a backend snapshot endpoint:
-
-- `CrisisRadar.vue` should call `/api/pr/crisis-radar` and keep local mock data only as an offline fallback.
-- The backend snapshot should derive first from existing system data: customers, products, staff, schedules, schedule warnings, and archive index. Do not require a third-party sentiment platform before the internal loop is useful.
-- `SopKanban.vue` should reuse the same snapshot endpoint for crisis task cards. Do not import `chameleon-pr-mock-data.json` into the board path.
-- Keep the snapshot schema compatible with the old Chameleon fields: `crisisRadar.items`, `sentimentPulse`, `mediaWatch.sources`, `alertStream.items`, `crisisTimeline`, and `enums`.
-- Smoke test the endpoint with a logged-in session and a local `PR_MANAGEMENT_DIR` if the shared network directory is slow or unavailable.
-
 ## Acceptance Checklist
 
 - The PR scene fits above-the-fold better than before without hiding primary actions.
