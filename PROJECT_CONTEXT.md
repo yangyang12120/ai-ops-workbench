@@ -2,7 +2,7 @@
 
 This is the stable startup context for AI agents working on this project. Read this file first, then open only the specific plan, file, or skill needed for the current task. Do not use the full chat history as the project database.
 
-Last updated: 2026-06-08
+Last updated: 2026-06-09
 
 ## Why This File Exists
 
@@ -21,7 +21,7 @@ Current workflow reconciliation note:
 
 ## Source Of Truth
 
-- Current git repo is the directory returned by `git rev-parse --show-toplevel`; in this workspace it is `E:\npm-global\neirong-yunying-sync`.
+- Current git repo is the directory returned by `git rev-parse --show-toplevel`; in this workspace it is `E:\npm-global\neirong-yunying`.
 - Remote: `git@github.com:yangyang12120/neirong-yunying.git`
 - Branch: `master`
 - Frontend source: `<repo>\wechat-mp-rpa-ui`
@@ -34,6 +34,10 @@ Current workflow reconciliation note:
 - Active long-term frontend deployment is Cloudflare Pages from GitHub `master`, root directory `wechat-mp-rpa-ui`; do not commit generated frontend `dist`.
 - Backend runtime is server-side and must be synced/restarted separately when backend code changes.
 - For new-media backend changes, Codex owns the server-side deployment/restart because the new-media side cannot connect to the server directly. Do not stop after pushing code when backend runtime changes are needed.
+- As of 2026-06-09, production backend runtime is Tencent Lighthouse `YOUR_SERVER_IP`, path `C:\www\wechat-mp-rpa\backend`, PM2 app `xiaoyingying-api`; shared repo mirror is `C:\www\shared`.
+- On 2026-06-09, production backend deployment had to be synced through Tencent Cloud automation because the server could not reliably fetch from GitHub (`Recv failure: Connection was reset`). Check this before assuming `git pull` on the server worked.
+- Public regression checklist for the latest site-connectivity pass: `docs/audits/2026-06-09-site-area-regression-checklist.md`.
+- Current known degraded feature: `/api/codx/health` is wired and authenticated but returns 503 while the configured Codx upstream on the production host is unreachable. The frontend should show the health-gated unavailable state instead of pretending chat is usable.
 - AI calls must stay backend-only: configure `OPENAI_BASE_URL`, `OPENAI_API_KEY`, and model values in the server runtime `.env`; do not commit keys or let frontend request bodies override AI endpoint/key settings.
 - WeChat MP login state belongs to the backend RPA browser profile. Users must start login from the app's synchronized WeChat login card; logging in through a normal browser window does not update `sessions\chrome-profile`, so crawl/publish flows will still appear logged out.
 - New server quick start: `task-reports/new-server-quick-start-20260514.md`.
