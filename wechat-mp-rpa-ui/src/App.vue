@@ -82,6 +82,7 @@ const DocEditor = defineAsyncPage(() => import('./components/scene-operation/Doc
 const PrManagementWorkbench = defineAsyncPage(() => import('./components/scene-operation/PrManagementWorkbench.vue'))
 const SopEngine = defineAsyncPage(() => import('./components/scene-operation/SopEngine.vue'))
 const SopKanban = defineAsyncPage(() => import('./components/scene-operation/SopKanban.vue'))
+const CrisisRadar = defineAsyncPage(() => import('./components/scene-operation/CrisisRadar.vue'))
 const DashboardOperation = defineAsyncPage(() => import('./components/scene-operation/DashboardOperation.vue'))
 const MediaTranscriber = defineAsyncPage(() => import('./components/scene-operation/MediaTranscriber.vue'))
 const WechatPublishView = defineAsyncPage(() => import('./components/WechatPublishView.vue'))
@@ -95,6 +96,7 @@ const pageRegistry = {
   PrManagementWorkbench,
   SopEngine,
   SopKanban,
+  CrisisRadar,
   DashboardOperation,
   MediaTranscriber,
   WechatPublishView,

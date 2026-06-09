@@ -86,6 +86,14 @@ export const WORKSPACE_PAGES = {
       subtitle: '统一承接舆情、客户、监测排班和 SOP 任务推进。',
     },
     {
+      key: 'crisis-radar',
+      label: '舆情雷达',
+      shortLabel: '雷达',
+      icon: 'crisis-radar',
+      component: 'CrisisRadar',
+      subtitle: '同步客户、排班、成员和档案信号，形成舆情风险雷达。',
+    },
+    {
       key: 'dashboard',
       label: '运营总览',
       shortLabel: '总览',
