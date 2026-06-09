@@ -116,6 +116,14 @@ Implemented in the workspace navigation component:
 
 The workspace switcher now reads more like a compact compass: a subtle beam layer, active-state dot, calmer sticky surface, reduced-motion handling, and mobile horizontal chips with hidden scrollbars. It improves orientation without adding another panel or route.
 
+### Phase 4b - Overview Density Pass
+
+Implemented in the overview grid component:
+
+- `pipeline/PipelineOverviewGrid.vue`
+
+The overview now has a stronger primary entry for material research and tighter secondary cards for schedule, review, compose, and assets. The component also adds lighter hover polish, reduced-motion handling, and mobile full-width touch targets without changing the underlying workspace actions.
+
 ## Current First Step
 
 Implement Phase 1 only. This keeps risk low, avoids backend changes, and directly fixes the pain point that one page has too many blocks at once.
