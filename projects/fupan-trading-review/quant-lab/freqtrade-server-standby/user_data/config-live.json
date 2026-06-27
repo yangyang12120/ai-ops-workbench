@@ -1,0 +1,100 @@
+{
+  "$schema": "https://schema.freqtrade.io/schema.json",
+  "bot_name": "fupan-live-mainstream",
+  "initial_state": "running",
+  "dry_run": false,
+  "dry_run_wallet": 1000,
+  "cancel_open_orders_on_exit": true,
+  "trading_mode": "futures",
+  "margin_mode": "isolated",
+  "timeframe": "15m",
+  "max_open_trades": 1,
+  "stake_currency": "USDT",
+  "stake_amount": 20,
+  "tradable_balance_ratio": 0.25,
+  "fiat_display_currency": "USD",
+  "position_adjustment_enable": false,
+  "force_entry_enable": false,
+  "order_types": {
+    "entry": "limit",
+    "exit": "market",
+    "emergency_exit": "market",
+    "force_entry": "market",
+    "force_exit": "market",
+    "stoploss": "market",
+    "stoploss_on_exchange": true,
+    "stoploss_on_exchange_interval": 60
+  },
+  "unfilledtimeout": {
+    "entry": 10,
+    "exit": 10,
+    "exit_timeout_count": 0,
+    "unit": "minutes"
+  },
+  "entry_pricing": {
+    "price_side": "same",
+    "use_order_book": true,
+    "order_book_top": 1,
+    "price_last_balance": 0.0,
+    "check_depth_of_market": {
+      "enabled": false,
+      "bids_to_ask_delta": 1
+    }
+  },
+  "exit_pricing": {
+    "price_side": "other",
+    "use_order_book": true,
+    "order_book_top": 1
+  },
+  "exchange": {
+    "name": "binance",
+    "key": "",
+    "secret": "",
+    "ccxt_config": {
+      "options": {
+        "defaultType": "future",
+        "fetchCurrencies": false,
+        "adjustForTimeDifference": true,
+        "recvWindow": 10000
+      }
+    },
+    "ccxt_async_config": {
+      "options": {
+        "defaultType": "future",
+        "fetchCurrencies": false,
+        "adjustForTimeDifference": true,
+        "recvWindow": 10000
+      }
+    },
+    "pair_whitelist": [
+      "ETH/USDT:USDT",
+      "CL/USDT:USDT",
+      "XAU/USDT:USDT",
+      "MU/USDT:USDT",
+      "NVDA/USDT:USDT",
+      "AMD/USDT:USDT",
+      "SMCI/USDT:USDT",
+      "AVGO/USDT:USDT",
+      "TSM/USDT:USDT",
+      "ARM/USDT:USDT",
+      "MRVL/USDT:USDT",
+      "INTC/USDT:USDT",
+      "QCOM/USDT:USDT",
+      "DELL/USDT:USDT"
+    ],
+    "pair_blacklist": []
+  },
+  "pairlists": [
+    {
+      "method": "StaticPairList"
+    }
+  ],
+  "telegram": {
+    "enabled": false,
+    "token": "",
+    "chat_id": ""
+  },
+  "internals": {
+    "process_throttle_secs": 5
+  }
+}

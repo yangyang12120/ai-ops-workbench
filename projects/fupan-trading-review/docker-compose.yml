@@ -1,0 +1,12 @@
+services:
+  review-dashboard:
+    image: eceasy/cli-proxy-api:latest
+    container_name: fupan-review-dashboard
+    entrypoint: ["sh", "/app/tools/docker-entrypoint.sh"]
+    ports:
+      - "8765:8765"
+    environment:
+      PORT: "8765"
+    volumes:
+      - .:/app
+    restart: unless-stopped

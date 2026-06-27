@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>交易复盘驾驶舱</title>
+  <!-- UI base: Tabler v1.4.0, MIT license, https://github.com/tabler/tabler -->
+  <link rel="stylesheet" href="./vendor/tabler/tabler.min.css">
+  <link rel="stylesheet" href="./vendor/tabler-icons/tabler-icons.min.css">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="page">
+    <aside class="navbar navbar-vertical navbar-expand-lg" data-bs-theme="dark">
+      <div class="container-fluid">
+        <h1 class="navbar-brand navbar-brand-autodark">
+          <span class="brand-mark">FP</span>
+          <span>交易复盘</span>
+        </h1>
+        <div class="navbar-nav pt-lg-3">
+          <button class="nav-link active" data-section="overview">
+            <span class="nav-link-icon"><i class="ti ti-layout-dashboard"></i></span>
+            <span class="nav-link-title">总览</span>
+          </button>
+          <button class="nav-link" data-section="quant">
+            <span class="nav-link-icon"><i class="ti ti-activity-heartbeat"></i></span>
+            <span class="nav-link-title">量化监控</span>
+          </button>
+          <button class="nav-link" data-section="deep">
+            <span class="nav-link-icon"><i class="ti ti-brain"></i></span>
+            <span class="nav-link-title">深度复盘</span>
+          </button>
+          <button class="nav-link" data-section="history">
+            <span class="nav-link-icon"><i class="ti ti-history"></i></span>
+            <span class="nav-link-title">历史成交</span>
+          </button>
+          <button class="nav-link" data-section="plans">
+            <span class="nav-link-icon"><i class="ti ti-checklist"></i></span>
+            <span class="nav-link-title">交易计划</span>
+          </button>
+          <button class="nav-link" data-section="rules">
+            <span class="nav-link-icon"><i class="ti ti-ruler-measure"></i></span>
+            <span class="nav-link-title">规则沉淀</span>
+          </button>
+          <button class="nav-link" data-section="reviews">
+            <span class="nav-link-icon"><i class="ti ti-notes"></i></span>
+            <span class="nav-link-title">每日复盘</span>
+          </button>
+          <button class="nav-link" data-section="weekly">
+            <span class="nav-link-icon"><i class="ti ti-calendar-week"></i></span>
+            <span class="nav-link-title">周复盘</span>
+          </button>
+          <button class="nav-link" data-section="gallery">
+            <span class="nav-link-icon"><i class="ti ti-photo"></i></span>
+            <span class="nav-link-title">截图</span>
+          </button>
+        </div>
+        <div class="sidebar-stamp">
+          <span>数据生成</span>
+          <strong id="generatedAt">-</strong>
+        </div>
+      </div>
+    </aside>
+
+    <div class="page-wrapper">
+      <header class="page-header d-print-none">
+        <div class="container-xl">
+          <div class="row g-3 align-items-end">
+            <div class="col">
+              <div class="page-pretitle">Trading Review System</div>
+              <h2 class="page-title">交易复盘知识库</h2>
+            </div>
+            <div class="col-auto">
+              <div class="row g-2 filter-row">
+                <div class="col-auto">
+                  <label class="form-label">日期</label>
+                  <select class="form-select" id="dateFilter"></select>
+                </div>
+                <div class="col-auto">
+                  <label class="form-label">品种</label>
+                  <select class="form-select" id="contractFilter"></select>
+                </div>
+                <div class="col-auto">
+                  <label class="form-label">标签</label>
+                  <select class="form-select" id="tagFilter"></select>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="page-body">
+        <div class="container-xl">
+          <section id="overview" class="dashboard-section is-visible">
+            <div id="metricGrid" class="row row-cards"></div>
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">资金变化</h3>
+                <div class="card-subtitle">动态权益、可用资金、保证金、浮动盈亏</div>
+              </div>
+              <div class="card-body">
+                <div id="equityCurve" class="line-chart"></div>
+                <div id="equityTable" class="table-responsive mt-3"></div>
+              </div>
+            </div>
+            <div class="row row-cards">
+              <div class="col-lg-7">
+                <div class="card">
+                  <div class="card-header">
+                    <h3 class="card-title">每日盈亏</h3>
+                    <div class="card-subtitle">按已记录成交流水统计</div>
+                  </div>
+                  <div class="card-body" id="dailyPnlChart"></div>
+                </div>
+              </div>
+              <div class="col-lg-5">
+                <div class="card">
+                  <div class="card-header">
+                    <h3 class="card-title">四项评分</h3>
+                    <div class="card-subtitle">级别、失效、止盈、暂停</div>
+                  </div>
+                  <div class="card-body" id="scoreBoard"></div>
+                </div>
+              </div>
+            </div>
+            <div class="row row-cards">
+              <div class="col-lg-5">
+                <div class="card">
+                  <div class="card-header">
+                    <h3 class="card-title">问题标签</h3>
+                    <div class="card-subtitle">复盘中反复出现的执行问题</div>
+                  </div>
+                  <div class="card-body" id="issueCloud"></div>
+                </div>
+              </div>
+              <div class="col-lg-7">
+                <div class="card">
+                  <div class="card-header">
+                    <h3 class="card-title">品种表现</h3>
+                    <div class="card-subtitle">按当前记录聚合的盈亏</div>
+                  </div>
+                  <div id="contractTable" class="table-responsive"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section id="quant" class="dashboard-section">
+            <div id="quantStateGrid" class="row row-cards"></div>
+            <div id="quantTerminal" class="quant-terminal"></div>
+            <div class="section-heading">
+              <div>
+                <h3>交易对白名单</h3>
+                <p>Freqtrade 当前配置与最近运行记录</p>
+              </div>
+            </div>
+            <div id="pairHeatMap" class="row row-cards"></div>
+            <div class="row row-cards">
+              <div class="col-lg-6">
+                <div class="card">
+                  <div class="card-header">
+                    <h3 class="card-title">实盘持仓</h3>
+                    <div class="card-subtitle">来自 Freqtrade 数据库</div>
+                  </div>
+                  <div id="openTradesTable" class="table-responsive"></div>
+                </div>
+              </div>
+              <div class="col-lg-6">
+                <div class="card">
+                  <div class="card-header">
+                    <h3 class="card-title">最近实盘成交</h3>
+                    <div class="card-subtitle">观察机器人是否真实执行</div>
+                  </div>
+                  <div id="recentLiveTradesTable" class="table-responsive"></div>
+                </div>
+              </div>
+            </div>
+            <div class="row row-cards">
+              <div class="col-lg-6">
+                <div class="card">
+                  <div class="card-header">
+                    <h3 class="card-title">运行事件</h3>
+                    <div class="card-subtitle">最近日志摘要</div>
+                  </div>
+                  <div class="card-body" id="quantEvents"></div>
+                </div>
+              </div>
+              <div class="col-lg-6">
+                <div class="card">
+                  <div class="card-header">
+                    <h3 class="card-title">风险提示</h3>
+                    <div class="card-subtitle">错误、警告和网络异常</div>
+                  </div>
+                  <div class="card-body" id="quantWarnings"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section id="deep" class="dashboard-section">
+            <div class="terminal-hero">
+              <div>
+                <div class="page-pretitle">Deep Review</div>
+                <h3 id="deepTitle">交易手法深度复盘</h3>
+                <p id="deepThesis"></p>
+              </div>
+              <div id="deepScore" class="deep-score"></div>
+            </div>
+            <div id="deepReviewGrid" class="row row-cards"></div>
+          </section>
+
+          <section id="history" class="dashboard-section">
+            <div id="historyMetrics" class="row row-cards"></div>
+            <div class="row row-cards">
+              <div class="col-lg-7">
+                <div class="card">
+                  <div class="card-header">
+                    <h3 class="card-title">历史月度盈亏</h3>
+                    <div class="card-subtitle">来自旧成交明细归纳</div>
+                  </div>
+                  <div class="card-body" id="monthlyChart"></div>
+                </div>
+              </div>
+              <div class="col-lg-5">
+                <div class="card">
+                  <div class="card-header">
+                    <h3 class="card-title">历史品种排行</h3>
+                    <div class="card-subtitle">盈利与拖累来源</div>
+                  </div>
+                  <div id="historyContractRank" class="table-responsive"></div>
+                </div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">历史风险日</h3>
+                <div class="card-subtitle">需要回看当日行情与执行状态</div>
+              </div>
+              <div id="historyRiskDays" class="table-responsive"></div>
+            </div>
+          </section>
+
+          <section id="plans" class="dashboard-section">
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">成交计划表</h3>
+                <div class="card-subtitle">原计划周期、实际结果、四项评分</div>
+              </div>
+              <div id="planTable" class="table-responsive"></div>
+            </div>
+          </section>
+
+          <section id="rules" class="dashboard-section">
+            <div class="section-heading">
+              <div>
+                <h3>规则沉淀表</h3>
+                <p>每次错误都要沉淀成可执行规则</p>
+              </div>
+            </div>
+            <div id="ruleGrid" class="row row-cards"></div>
+          </section>
+
+          <section id="reviews" class="dashboard-section">
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">每日复盘</h3>
+                <div class="card-subtitle">按日期沉淀的日内记录</div>
+              </div>
+              <div class="card-body" id="reviewList"></div>
+            </div>
+          </section>
+
+          <section id="weekly" class="dashboard-section">
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">周复盘</h3>
+                <div class="card-subtitle">每周总评分与系统修正</div>
+              </div>
+              <div class="card-body" id="weeklyList"></div>
+            </div>
+          </section>
+
+          <section id="gallery" class="dashboard-section">
+            <div class="section-heading">
+              <div>
+                <h3>截图证据库</h3>
+                <p>行情截图与成交截图</p>
+              </div>
+            </div>
+            <div id="assetGallery" class="row row-cards"></div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="./vendor/tabler/tabler.min.js"></script>
+  <script src="./data.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

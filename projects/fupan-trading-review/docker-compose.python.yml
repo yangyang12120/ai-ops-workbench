@@ -1,0 +1,10 @@
+services:
+  review-dashboard:
+    build: .
+    container_name: fupan-review-dashboard
+    ports:
+      - "8765:8765"
+    volumes:
+      - .:/app
+    command: sh -c "python tools/build_dashboard.py --root /app && python -m http.server 8765 --bind 0.0.0.0 --directory /app"
+    restart: unless-stopped

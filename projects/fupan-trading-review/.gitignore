@@ -1,0 +1,16 @@
+.env
+*.env
+
+# Freqtrade runtime data and secrets
+quant-lab/freqtrade/.env
+quant-lab/freqtrade/user_data/*.sqlite
+quant-lab/freqtrade/user_data/*.sqlite-*
+quant-lab/freqtrade/user_data/logs/
+quant-lab/freqtrade/user_data/data/
+quant-lab/freqtrade/user_data/backtest_results/
+quant-lab/freqtrade/user_data/hyperopt_results/
+
+# Local caches
+__pycache__/
+*.pyc
+.pytest_cache/

@@ -34,6 +34,7 @@
         "skills/a-stock-analysis/**",
         "skills/backtest-expert/**",
         "skills/quantitative-research/**",
+        "projects/fupan-trading-review/**",
         "skills/qianniu-content-writing/**",
         "wechat-mp-rpa-ui/src/components/DashboardView.vue",
         "wechat-mp-rpa-ui/src/components/PipelineView.vue",
